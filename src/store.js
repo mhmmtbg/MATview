@@ -97,47 +97,59 @@ function cntClean(u, maxGap) {
    sıçrama bırakıyordu). Hat değişimlerinde sayacın kendisine bakılır: geri gittiyse sıfırlanma (süreklilik korunur), ham zamandan
    fazla ilerlediyse gerçek kayıp (boşluk), olağan ilerlediyse ham zamandaki boşluk (sayaç izlenir). Dönüş: cntClean ile aynı. */
 function cntCleanMap(u, maxGap, x) {
-  if (!x) return cntCleanCore(u, maxGap, null, 1, 2e-4);
+  // telemetri çözücüsü: bağımsız zaman yok; "zaman" çerçeve sırasıdır (hız = çerçeve başına sayaç artışı), çözücüye özgü kurallar açılır
+  let dec = false; if (!x) { x = new Float64Array(u.length); for (let k = 0; k < x.length; k++) x[k] = k; dec = true; }
   // hız iki geçişte: 64 örneklik pencerelerin ortancası (kaba; basamaklı sayaçta nicemlenmiş) → geniş kayma payıyla ana hat →
   // ana hattın kabul edilen örneklerinden doğrusal uydurma (kesin) → sıkı payla son geçiş. Donmuş sayaç (%100 sapma) iki geçişte de elenir.
   const n = u.length; let m0 = 1;
   { const sl = [], L = Math.min(64, Math.max(1, n >> 3)), st = Math.max(1, Math.floor(n / 200000));
     for (let k = L; k < n; k += st) { const du = u[k] - u[k - L], dx = x[k] - x[k - L]; if (du > 0 && dx > 0) sl.push(du / dx); }
     sl.sort((p, q) => p - q); if (sl.length) m0 = sl[sl.length >> 1]; }
-  const p1 = cntCleanCore(u, maxGap, x, m0, 0.1, true);
+  // çözücüde hız çerçeve başına sabit: pencere ortancası kesin (ör. +1 → 1, 1/2 sırayla → 1,5); uydurma kayıplı hatta sapabilir
+  if (dec) return cntCleanCore(u, maxGap, x, m0, 0, false, true);
+  const p1 = cntCleanCore(u, maxGap, x, m0, 0.1, true, dec);
   let m1 = m0; const S = p1.longest;
   if (S) { let sx = 0, su = 0, sxx = 0, sxu = 0, c = 0; for (const R of S.parts) for (let k = R.a; k < R.b; k++) { sx += x[k]; su += u[k]; sxx += x[k] * x[k]; sxu += x[k] * u[k]; c++; }
     const den = c * sxx - sx * sx; if (c > 8 && den > 0) { const m = (c * sxu - sx * su) / den; if (m > 0 && Math.abs(m / m0 - 1) < 0.2) m1 = m; } }
-  return cntCleanCore(u, maxGap, x, m1, 2e-4);
+  return cntCleanCore(u, maxGap, x, m1, 2e-4, false, dec);
 }
-function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack) {
+function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
   const n = u.length;
   const X = k => x ? x[k] * mU : k;   // beklenen sayaç ilerlemesi
   const r = new Float64Array(n); for (let k = 0; k < n; k++) r[k] = u[k] - X(k);
   const dd = []; for (let k = 1; k < n && dd.length < 200000; k++) dd.push(Math.abs(r[k] - r[k - 1])); dd.sort((p, q) => p - q);
   const d50 = dd.length ? dd[dd.length >> 1] : 0, d75 = dd.length ? dd[Math.floor(dd.length * 0.75)] : 0;
-  const tol = Math.max(2.5, 6 * d50, 2 * d75), K = 4, DEPTH = 64;
+  // tolerans: eşlemede ham zaman ile sayaç arasındaki titreşim (en az 2,5 sayım); çözücüde sayaç adımları (cntClean ile aynı formül)
+  // tolerans: sapmanın olağan titreşimi; eşlemede ham zaman ↔ sayaç için en az 2,5 sayım, çözücüde (hız düzeltilmiş) en az 0,75
+  const tol = Math.max(dec ? 0.75 : 2.5, 6 * d50, 2 * d75), K = 4, DEPTH = 64;
   const slack = (ka, kb) => tol + DRIFT * Math.abs(X(kb) - X(ka));
   // kararlı kesimler: her örnek kesimin BAŞINA göre denetlenir (ardışık örneğe göre değil): donmuş / yanlış hızda ilerleyen sayaç
   // örnek başına az sapsa da birikir ve hat oluşturamaz; gerçek saat kayması için DRIFT payı
   const runs = []; let a = 0;
   for (let k = 1; k <= n; k++) if (k === n || Math.abs(r[k] - r[a]) > slack(a, k)) { runs.push({a, b: k, len: k - a}); a = k; }
   // kararlı kesimler yığını: yeni kesim son DEPTH kesimden birinin hattına dönüyorsa aradakilerin hepsi bozuk
-  const near = (S, R) => Math.abs(r[R.a] - r[S.e]) <= slack(S.e, R.a), st = [];
+  const near = (S, R) => Math.abs(r[R.a] - r[S.e]) <= slack(S.e, R.a), st = []; let lostIn = 0;
   for (const R of runs) {
     if (R.len < K) continue;
     if (st.length >= 2 && !near(st[st.length - 1], R)) {
-      for (let j = st.length - 2; j >= Math.max(0, st.length - 1 - DEPTH); j--) if (near(st[j], R)) { st.length = j + 1; break; }
+      for (let j = st.length - 2; j >= Math.max(0, st.length - 1 - DEPTH); j--) {
+        if (near(st[j], R)) { st.length = j + 1; break; }
+        // çözücü kipinde (bağımsız zaman yok) bozuk kesim sürerken gerçek çerçeveler de kaybolmuş olabilir: gerçek hat biraz ileride
+        // döner. Aradaki kesimlerin hepsi bu ilerlemeden çok büyük sapıyorsa (bit hatası gibi) onlar bozuktur; yeni kesim aynı hattır.
+        if (dec) { const d = r[R.a] - r[st[j].e], ref = r[st[j].e], lim = 4 * Math.max(d, tol);
+          if (d > tol && st.slice(j + 1).every(E => Math.abs(r[E.s] - ref) > lim && Math.abs(r[E.e] - ref) > lim)) { st.length = j + 1; st[j].fwd = (st[j].fwd || 0) + d; st[j].fwdAt = st[j].fwdAt || []; st[j].fwdAt.push(R.a); break; } }
+      }
     }
     const top = st[st.length - 1];
     if (top && near(top, R)) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; }
+    else if (top && dec && top.fwdAt && top.fwdAt[top.fwdAt.length - 1] === R.a) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; lostIn += r[R.a] - r[top.parts[top.parts.length - 2].b - 1]; }
     else st.push({s: R.a, e: R.b - 1, len: R.len, parts: [R]});
   }
   // kayıt bozuk bir kesimle başlıyorsa: baştaki kısa kesim, ardından gelen daha uzun hatla bit hatası kadar farklıysa bozuk
   const bitLike = v => { v = Math.abs(v); if (v < 6) return false; const p2 = Math.pow(2, Math.round(Math.log2(v))); return Math.abs(v - p2) <= Math.max(4, v / 64); };
   while (st.length >= 2 && st[0].len < st[1].len && bitLike(r[st[1].s] - r[st[0].e])) st.shift();
   if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
-  const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = 0, longGaps = 0, resets = 0, prev = null;
+  const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, prev = null;
   for (const S of st) {
     if (prev) {
       const ka = prev.e, kb = S.s, du = u[kb] - u[ka], exp = x ? X(kb) - X(ka) : kb - ka;
@@ -146,6 +158,19 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack) {
     }
     for (const R of S.parts) for (let k = R.a; k < R.b; k++) { T[k] = u[k] + shift; ok[k] = 1; }
     prev = S;
+  }
+  // çözücü kipi: sık küçük kayıplar arasında kalan kısa kesimler (K'dan kısa) gürültü sayılmıştı; sayaç çerçeve başına en az 1 artar:
+  // komşu kabul edilenlerin arasına bu kuralla sığan değer gerçektir (bit hatası çok yukarı / aşağı, donmuş değer yeterince artmaz)
+  if (dec) {
+    const minStep = mU >= 1 ? 1 : 0, nxt = new Int32Array(n + 1); nxt[n] = -1; for (let k = n - 1; k >= 0; k--) nxt[k] = ok[k] ? k : nxt[k + 1];
+    let lst = -1;
+    for (let k = 0; k < n; k++) {
+      if (ok[k]) { lst = k; continue; }
+      const b2 = nxt[k]; if (lst < 0 || b2 < 0 || T[lst] - u[lst] !== T[b2] - u[b2]) continue;
+      const fits = v => v >= T[lst] + minStep * (k - lst) - 0.5 && v <= T[b2] - minStep * (b2 - k) + 0.5;
+      const v = u[k] + (T[lst] - u[lst]);
+      if (fits(v)) { T[k] = v; ok[k] = 1; lst = k; }
+    }
   }
   // atılan örnekler: komşu kabul edilenler arasında doğrusal; uçlarda olağan adım
   let glitch = 0, last = -1;

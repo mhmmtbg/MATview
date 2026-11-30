@@ -12,7 +12,11 @@ async function rowT(b) {
   for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] !== 1) j.push([i, t[i] - t[i - 1]]);
   return j;
 }
-(async () => {
+// iki kip: yeni (cntCleanMap, varsayılan) ve eski (cntClean; Ayarlar › Uzun bozuk / donmuş kesimlere dayanıklı ayıklama kapalı)
+const ORIG = TP.cntGlitchFix; let ROBUST = true;
+TP.cntGlitchFix = (cv, o, M, g, abs) => ORIG(cv, o, M, g, abs, ROBUST);
+async function main() {
+  S.cntRobust = ROBUST; console.log('--- ' + (ROBUST ? 'yeni ayıklama (varsayılan)' : 'eski ayıklama'));
   const b0 = fs.readFileSync(D + 'kayit.bin'), b = Buffer.from(b0);
   let o = 0; for (let k = 0; k < 300; k++) { o += 12800; if (!(b[o] === 0xC3 && b[o + 1] === 0x5A)) o = b.indexOf(Buffer.from([0xC3, 0x5A]), o - 20); }
   b[o + 159] ^= 0x5A; b[o + 160] ^= 0x3C;
@@ -67,10 +71,11 @@ async function rowT(b) {
     let e5 = 0, w5 = 0; for (let k = 0; k < 30000; k++) if (!bad.has(k)) { const e = Math.abs(n5[k] - tru[k]); if (e > 0) e5++; if (e > w5) w5 = e; }
     console.log('gerçekçi bozulma:', n5[29999] - n5[0], 'beklenen', tru[29999] - tru[0], '· sağlam çerçevede hata', e5, 'en çok', w5, '·', f5.glitch, 'bozuk');
     if (n5[29999] - n5[0] !== tru[29999] - tru[0] || w5 > 3 || e5 > 50) { console.log('HATA: gerçekçi bozulmada zaman sayaç farkından sapıyor'); process.exit(1); } }
-  console.log('sayaç dayanıklılığı OK');
-})().catch(e => { console.error(e); process.exit(1); });
+  console.log('sayaç dayanıklılığı OK (' + (ROBUST ? 'yeni' : 'eski') + ')');
+}
+(async () => { ROBUST = true; await main(); ROBUST = false; await main(); })().catch(e => { console.error(e); process.exit(1); });
 // ana uygulamadaki kopya (store.js) telemetri modülündekiyle aynı olmalı
 { const t = fs.readFileSync(path.join(__dirname, '../src/tlm/telemetri.html'), 'utf8'), s = fs.readFileSync(path.join(__dirname, '../src/store.js'), 'utf8');
   const cut = (x, a, b) => x.slice(x.indexOf(a), x.indexOf(b, x.indexOf(a)));
-  const A = cut(t, 'function cntLane(', 'return on;') + cut(t, 'function cntClean(', 'function cntGlitchFix('), B = cut(s, 'function cntLane(', 'return on;') + cut(s, 'function cntClean(', '/* "Zaman ekseni yap" eşlemesi için');
+  const A = cut(t, 'function cntLane(', 'return on;') + cut(t, 'function cntClean(', 'function cntGlitchFix('), B = cut(s, 'function cntLane(', 'return on;') + cut(s, 'function cntClean(', 'function makeTimeMap(');
   if (A.length < 500 || A !== B) { console.log('HATA: store.js sayaç temizleme kopyası telemetri modülünden farklı'); process.exit(1); } }

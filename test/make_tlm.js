@@ -81,6 +81,7 @@ function slotBytes(q, n) {
 const cntT = TP.parseType(S.counterType || 'uint16'), cntB = cntT ? cntT.bits / 8 : 2;
 const fd = fs.openSync(path.join(OUT, 'kayit.bin'), 'w'), raw = new Uint8Array(FL);
 let written = 0, lost = 0;
+const BURST = process.env.MV_CNT_BURST ? process.env.MV_CNT_BURST.split(',').map(Number) : null; let bsd = 12345; const brnd = () => (bsd = (bsd * 16807) % 2147483647) / 2147483647;
 for (let k = 0; k < NF; k++) {
   const ty = S.frameIdEnabled && S.frameTypes.length > 1 && k % 4 === 3 ? 1 : 0, c = comp[ty], L = new Uint8Array(FL), dv = new DataView(L.buffer), t = k * T;
   encodeDefs(L, dv, c.defs.filter(d => d.ctx === 'frame'), k);
@@ -89,7 +90,8 @@ for (let k = 0; k < NF; k++) {
     L.set(data, d.byte); L.fill(0xAA, d.byte + data.length, d.byte + cap); L[d.byte + cap] = (k >> 8) & 255; L[d.byte + cap + 1] = k & 255;
   }
   c.streams.forEach(sd => { const q = slots.get(sd.slotByte); if (q.done !== k) { L.set(slotBytes(q, q.len), sd.slotByte); q.done = k; } });
-  if (S.counterEnabled) { let v = BigInt(k); for (let b = 0; b < cntB; b++) { const byte = Number(v & 255n); v >>= 8n; L[S.counterIndex + (S.counterEndian === 'big' ? cntB - 1 - b : b)] = byte; } }
+  // isteğe bağlı sayaç bozma (varsayılan yok): MV_CNT_BURST="baş,son,olasılık,bit" — bu çerçevelerde sayacın biti rastgele ters okunur
+  if (S.counterEnabled) { let cv = k; if (BURST && k >= BURST[0] && k < BURST[1] && brnd() < BURST[2]) cv ^= 1 << BURST[3]; let v = BigInt(cv); for (let b = 0; b < cntB; b++) { const byte = Number(v & 255n); v >>= 8n; L[S.counterIndex + (S.counterEndian === 'big' ? cntB - 1 - b : b)] = byte; } }
   if (S.frameIdEnabled) L[S.frameIdIndex] = TP.parseByteValue(S.frameTypes[ty].id);
   if (S.transpose) { for (let cc = 0; cc < C; cc++) for (let r = 0; r < R; r++) raw[r * C + cc] = L[cc * R + r]; } else raw.set(L);
   raw.set(hdr, S.headerPos === 'end' ? FL - hdr.length : 0);

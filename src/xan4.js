@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.68', d: 'Telemetri çözücüsü: uzun bozuk / donmuş sayaç kesimlerine dayanıklı', items: [
+    'Telemetri çözücüsü ham zamanı (t) çerçeve sayacından hesaplarken artık “zaman ekseni yap” ile aynı dayanıklı ayıklamayı kullanır: bir bitin dakikalarca yarı yarıya yanlış okunduğu uzun bozuk kesimler (önceden 3000 çerçeveden uzunsa 2^b çerçevelik kalıcı sahte sıçrama, ör. bit 13 için 8192) ve sayacın donduğu kesimler ayıklanır. Bozuk kesimin içinde gerçek kayıp varsa kaybın tam yeri belirsizdir (çevresi de bozuk); toplam süre ve kesim sonrası zaman doğrudur.',
+    'Geri alınabilir: Telemetri › Ayarlar › Çerçeve sayacı › “Uzun bozuk / donmuş kesimlere dayanıklı ayıklama” (varsayılan açık). Kapatınca 2.67 ve öncesindeki ayıklama kullanılır.'
+  ]},
   {v: '2.67', d: '“Zaman ekseni yap”: donmuş sayaçta kayma düzeltildi', items: [
     'Sayaç bir süre donduğunda (zaman ilerlerken aynı değer, ya da ileride bir değerde takılı kalma) eşleme bu kesimi gerçek hat sanıp sonrasını kaydırıyordu: 2.53–2.55\'te yaklaşık −200 s, 2.58–2.65\'te 100 s, 2.66\'da 350 s mertebesinde (kayıttaki düzene göre değişir). Artık bir hattaki her örnek hattın başlangıcına göre denetlenir: donmuş ya da yanlış hızda ilerleyen kesim kararlı hat oluşturamaz, atılır ve aradaki zaman kanalın kendi zamanına göre doldurulur.',
     'Sayacın hızı iki geçişte bulunur (kaba tahmin → ana hattan doğrusal uydurma): örneklemeden yavaş artan (basamaklı) sayaçlarda da kayma yok.'
