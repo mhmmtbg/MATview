@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.67', d: '“Zaman ekseni yap”: donmuş sayaçta kayma düzeltildi', items: [
+    'Sayaç bir süre donduğunda (zaman ilerlerken aynı değer, ya da ileride bir değerde takılı kalma) eşleme bu kesimi gerçek hat sanıp sonrasını kaydırıyordu: 2.53–2.55\'te yaklaşık −200 s, 2.58–2.65\'te 100 s, 2.66\'da 350 s mertebesinde (kayıttaki düzene göre değişir). Artık bir hattaki her örnek hattın başlangıcına göre denetlenir: donmuş ya da yanlış hızda ilerleyen kesim kararlı hat oluşturamaz, atılır ve aradaki zaman kanalın kendi zamanına göre doldurulur.',
+    'Sayacın hızı iki geçişte bulunur (kaba tahmin → ana hattan doğrusal uydurma): örneklemeden yavaş artan (basamaklı) sayaçlarda da kayma yok.'
+  ]},
   {v: '2.66', d: '“Zaman ekseni yap”: uzun bozuk sayaç kesimlerinde kayma düzeltildi', items: [
     '“Bu kanalı dosyanın zaman ekseni yap”: sayaçta bir bit dakikalarca yarı yarıya yüksek okunduğunda (uzun bozuk kesim) eşleme, kesim 3000 örnekten uzunsa bozuk değerleri gerçek sanıp kalıcı sahte sıçrama bırakıyordu (bit 15 için 327,68 s, iki kesimde 655,36 s). Sayaçlar farklı birimlerde farklı sıklıkta örneklendiği için hangi sayacın seçildiğine göre sonuç değişiyor, yeniden uygulamak kanalları kaydırıyordu. Yeni ayıklama hatları kanalın kendi (ham) zamanına göre bulur; eski hatta geri dönen kesim süresi ne olursa olsun bozuk sayılır. Gerçek kayıplar boşluk, sayaç sıfırlanması süreklilik olarak kalır; ham zamandaki sahte boşlukta sayaç izlenir.',
     'Büyük .mat tarama önbelleği artık yalnız bellekte: uygulama her açıldığında boş başlar (2.65\'in kalıcı önbelleği açılışta silinir). Önbellek zaman bilgisi tutmaz; aynı oturumda aynı dosya yeniden açılınca tarama atlanır.'

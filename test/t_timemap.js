@@ -6,7 +6,7 @@ const src = fs.readFileSync(path.join(__dirname, '../src/store.js'), 'utf8');
 const makeTimeMap = new Function(src.slice(src.indexOf('function cntLane'), src.indexOf('class Channel')) + ';return makeTimeMap;')();
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 let bad = 0;
-function test(nm, N, truth, obs, keep, expResets) {
+function test(nm, N, truth, obs, keep, expResets, lim) {
   let worst = 0, resets = 0;
   for (let s = 1; s <= 4; s++) {
     seed = s * 7919; const xs = [], ys = [], tr = [];
@@ -14,7 +14,7 @@ function test(nm, N, truth, obs, keep, expResets) {
     const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}); resets = M.resets;
     for (let i = 0; i < xs.length; i += 3) worst = Math.max(worst, Math.abs(M.fwd(xs[i]) - tr[i]));
   }
-  const ok = worst < 1e-6 && (expResets == null || resets === expResets);
+  const ok = worst < (lim || 1e-6) && (expResets == null || resets === expResets);
   console.log((ok ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + worst.toFixed(4) + ' s · sıfırlanma ' + resets); if (!ok) bad++;
 }
 const N = 100000, B = (bits, p, ranges) => k => { let c = 540000 + k; for (const [a, b] of ranges) if (k >= a && k < b && rnd() < p) c ^= 1 << bits; return c; }, id = k => 540000 + k;
@@ -34,6 +34,20 @@ test('düzensiz örnekleme + uzun kesim', N, id, B(15, 0.7, [[20000, 36000]]), i
 test('gerçek sıfırlanma (süreklilik)', N, id, k => k < 50000 ? 540000 + k : k - 50000, null, 1);
 test('gerçek sıfırlanma + uzun kesim', N, id, k => { let c = k < 50000 ? 540000 + k : k - 50000; if (k >= 20000 && k < 36000 && rnd() < 0.7) c ^= 1 << 15; return c; }, null, 1);
 test('tekil bit hataları', N, id, k => { let c = 540000 + k; if (k % 97 === 5) c ^= 1 << 13; return c; }, null, 0);
+// donmuş sayaç (zaman ilerlerken aynı değer) ve görseldeki gerçek kayıt düzeni: 540–700 s bozuk bloklar, 700–770 s donmuş,
+// 770–780 s veri yok, 780–950 s ileride bir değerde donmuş, 950 s sonra ana hat (2.53–2.66: −207 / 109 / 357 s kayma)
+test('donmuş sayaç (70 s)', N, id, k => k >= 30000 && k < 37000 ? 570000 : 540000 + k, null, 0);
+test('ileride donmuş sayaç (170 s)', N, id, k => k >= 30000 && k < 47000 ? 563000 : 540000 + k, null, 0);
+{ let s2 = 3; const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647, xs = [], ys = [], tr = [];
+  for (let k = 0; k < 215000; k++) { const t = k * 0.01, tru = 496000 + k; let c = tru; if (t >= 770 && t < 780) continue;
+    if (t >= 540 && t < 700) { const q = r2(); if (q < 0.45) c = tru ^ (1 << 15); else if (q < 0.6) c = tru + 25000 - ((k * 7) % 900); }
+    else if (t >= 700 && t < 770) c = 563000; else if (t >= 780 && t < 950) c = 588000 + (t > 880 && t < 900 ? Math.round(300 * Math.sin(t)) : 0);
+    else if ((t >= 1150 && t < 1160) || (t >= 1900 && t < 1915) || (t >= 2000 && t < 2050)) { if (r2() < 0.5) c = tru ^ (1 << 15); } else if (t >= 1650 && t < 1700) { if (r2() < 0.6) c = tru - 10000; }
+    xs.push(t); ys.push(c * 0.01); tr.push(tru * 0.01); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}); let w = 0; for (let i = 0; i < xs.length; i += 3) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  console.log((w < 1e-6 ? '✓ ' : '✗ ') + 'görseldeki kayıt düzeni (bozuk + donmuş + boşluk)'.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 1e-6) bad++; }
+// basamaklı sayaç: 100 Hz okunan, saniyede 10 artan (0,1 s birim) sayaç; uzun bozuk kesimle
+test('basamaklı sayaç (10 sayım/s, 100 Hz okuma)', N, k => 54000 + Math.floor(k / 10), k => { let c = 54000 + Math.floor(k / 10); if (k >= 20000 && k < 36000 && rnd() < 0.7) c ^= 1 << 13; return c; }, null, 0, 0.0101);   // basamak içi ara değer ≤ 1 sayım
 // ham zamanda sahte boşluk (sayaç kesintisiz): sayaç izlenir
 { const xs = [], ys = []; for (let k = 0; k < 40000; k++) { xs.push(k * 0.01 + (k >= 20000 ? 300 : 0)); ys.push((500000 + k) * 0.01); }
   const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}), e = Math.abs((M.fwd(xs[30000]) - M.fwd(xs[10000])) - 200);

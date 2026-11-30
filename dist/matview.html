@@ -4868,18 +4868,31 @@ function cntClean(u, maxGap) {
    sıçrama bırakıyordu). Hat değişimlerinde sayacın kendisine bakılır: geri gittiyse sıfırlanma (süreklilik korunur), ham zamandan
    fazla ilerlediyse gerçek kayıp (boşluk), olağan ilerlediyse ham zamandaki boşluk (sayaç izlenir). Dönüş: cntClean ile aynı. */
 function cntCleanMap(u, maxGap, x) {
+  if (!x) return cntCleanCore(u, maxGap, null, 1, 2e-4);
+  // hız iki geçişte: 64 örneklik pencerelerin ortancası (kaba; basamaklı sayaçta nicemlenmiş) → geniş kayma payıyla ana hat →
+  // ana hattın kabul edilen örneklerinden doğrusal uydurma (kesin) → sıkı payla son geçiş. Donmuş sayaç (%100 sapma) iki geçişte de elenir.
+  const n = u.length; let m0 = 1;
+  { const sl = [], L = Math.min(64, Math.max(1, n >> 3)), st = Math.max(1, Math.floor(n / 200000));
+    for (let k = L; k < n; k += st) { const du = u[k] - u[k - L], dx = x[k] - x[k - L]; if (du > 0 && dx > 0) sl.push(du / dx); }
+    sl.sort((p, q) => p - q); if (sl.length) m0 = sl[sl.length >> 1]; }
+  const p1 = cntCleanCore(u, maxGap, x, m0, 0.1, true);
+  let m1 = m0; const S = p1.longest;
+  if (S) { let sx = 0, su = 0, sxx = 0, sxu = 0, c = 0; for (const R of S.parts) for (let k = R.a; k < R.b; k++) { sx += x[k]; su += u[k]; sxx += x[k] * x[k]; sxu += x[k] * u[k]; c++; }
+    const den = c * sxx - sx * sx; if (c > 8 && den > 0) { const m = (c * sxu - sx * su) / den; if (m > 0 && Math.abs(m / m0 - 1) < 0.2) m1 = m; } }
+  return cntCleanCore(u, maxGap, x, m1, 2e-4);
+}
+function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack) {
   const n = u.length;
-  let mU = 1;   // ortanca hız (u / s)
-  if (x) { const sl = []; for (let k = 1; k < n && sl.length < 200000; k++) { const du = u[k] - u[k - 1], dx = x[k] - x[k - 1]; if (du > 0 && dx > 0) sl.push(du / dx); } sl.sort((p, q) => p - q); if (sl.length) mU = sl[sl.length >> 1]; }
   const X = k => x ? x[k] * mU : k;   // beklenen sayaç ilerlemesi
   const r = new Float64Array(n); for (let k = 0; k < n; k++) r[k] = u[k] - X(k);
   const dd = []; for (let k = 1; k < n && dd.length < 200000; k++) dd.push(Math.abs(r[k] - r[k - 1])); dd.sort((p, q) => p - q);
   const d50 = dd.length ? dd[dd.length >> 1] : 0, d75 = dd.length ? dd[Math.floor(dd.length * 0.75)] : 0;
-  const tol = Math.max(1.5, 6 * d50, 2 * d75), K = 4, DEPTH = 16, DRIFT = 2e-4;
+  const tol = Math.max(2.5, 6 * d50, 2 * d75), K = 4, DEPTH = 64;
   const slack = (ka, kb) => tol + DRIFT * Math.abs(X(kb) - X(ka));
-  // ardışık örnekleri sürekli olan kesimler
+  // kararlı kesimler: her örnek kesimin BAŞINA göre denetlenir (ardışık örneğe göre değil): donmuş / yanlış hızda ilerleyen sayaç
+  // örnek başına az sapsa da birikir ve hat oluşturamaz; gerçek saat kayması için DRIFT payı
   const runs = []; let a = 0;
-  for (let k = 1; k <= n; k++) if (k === n || Math.abs(r[k] - r[k - 1]) > slack(k - 1, k)) { runs.push({a, b: k, len: k - a}); a = k; }
+  for (let k = 1; k <= n; k++) if (k === n || Math.abs(r[k] - r[a]) > slack(a, k)) { runs.push({a, b: k, len: k - a}); a = k; }
   // kararlı kesimler yığını: yeni kesim son DEPTH kesimden birinin hattına dönüyorsa aradakilerin hepsi bozuk
   const near = (S, R) => Math.abs(r[R.a] - r[S.e]) <= slack(S.e, R.a), st = [];
   for (const R of runs) {
@@ -4894,6 +4907,7 @@ function cntCleanMap(u, maxGap, x) {
   // kayıt bozuk bir kesimle başlıyorsa: baştaki kısa kesim, ardından gelen daha uzun hatla bit hatası kadar farklıysa bozuk
   const bitLike = v => { v = Math.abs(v); if (v < 6) return false; const p2 = Math.pow(2, Math.round(Math.log2(v))); return Math.abs(v - p2) <= Math.max(4, v / 64); };
   while (st.length >= 2 && st[0].len < st[1].len && bitLike(r[st[1].s] - r[st[0].e])) st.shift();
+  if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
   const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = 0, longGaps = 0, resets = 0, prev = null;
   for (const S of st) {
     if (prev) {
@@ -8532,7 +8546,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '2.66';
+const APP_VER = '2.67';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -8986,6 +9000,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.67', d: '“Zaman ekseni yap”: donmuş sayaçta kayma düzeltildi', items: [
+    'Sayaç bir süre donduğunda (zaman ilerlerken aynı değer, ya da ileride bir değerde takılı kalma) eşleme bu kesimi gerçek hat sanıp sonrasını kaydırıyordu: 2.53–2.55\'te yaklaşık −200 s, 2.58–2.65\'te 100 s, 2.66\'da 350 s mertebesinde (kayıttaki düzene göre değişir). Artık bir hattaki her örnek hattın başlangıcına göre denetlenir: donmuş ya da yanlış hızda ilerleyen kesim kararlı hat oluşturamaz, atılır ve aradaki zaman kanalın kendi zamanına göre doldurulur.',
+    'Sayacın hızı iki geçişte bulunur (kaba tahmin → ana hattan doğrusal uydurma): örneklemeden yavaş artan (basamaklı) sayaçlarda da kayma yok.'
+  ]},
   {v: '2.66', d: '“Zaman ekseni yap”: uzun bozuk sayaç kesimlerinde kayma düzeltildi', items: [
     '“Bu kanalı dosyanın zaman ekseni yap”: sayaçta bir bit dakikalarca yarı yarıya yüksek okunduğunda (uzun bozuk kesim) eşleme, kesim 3000 örnekten uzunsa bozuk değerleri gerçek sanıp kalıcı sahte sıçrama bırakıyordu (bit 15 için 327,68 s, iki kesimde 655,36 s). Sayaçlar farklı birimlerde farklı sıklıkta örneklendiği için hangi sayacın seçildiğine göre sonuç değişiyor, yeniden uygulamak kanalları kaydırıyordu. Yeni ayıklama hatları kanalın kendi (ham) zamanına göre bulur; eski hatta geri dönen kesim süresi ne olursa olsun bozuk sayılır. Gerçek kayıplar boşluk, sayaç sıfırlanması süreklilik olarak kalır; ham zamandaki sahte boşlukta sayaç izlenir.',
     'Büyük .mat tarama önbelleği artık yalnız bellekte: uygulama her açıldığında boş başlar (2.65\'in kalıcı önbelleği açılışta silinir). Önbellek zaman bilgisi tutmaz; aynı oturumda aynı dosya yeniden açılınca tarama atlanır.'
