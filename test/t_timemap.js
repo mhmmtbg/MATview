@@ -46,6 +46,11 @@ test('ileride donmuş sayaç (170 s)', N, id, k => k >= 30000 && k < 47000 ? 563
     xs.push(t); ys.push(c * 0.01); tr.push(tru * 0.01); }
   const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}); let w = 0; for (let i = 0; i < xs.length; i += 3) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
   console.log((w < 1e-6 ? '✓ ' : '✗ ') + 'görseldeki kayıt düzeni (bozuk + donmuş + boşluk)'.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 1e-6) bad++; }
+// karışık bozuk blok (bit 15 / 14 / 11, +~20000 düzeyi) + donma + veri boşluğu (kullanıcı kaydı, 2.68: +20,48 s kayma)
+test('karışık bozuk blok + donma + boşluk', 260000, k => 494000 + k, k => { const tru = 494000 + k; let c = tru;
+  if (k >= 55000 && k < 71500) { const q = rnd(); if (q < 0.35) c = tru ^ (1 << 15); else if (q < 0.5) c = tru ^ (1 << 14); else if (q < 0.6) c = tru ^ (1 << 11); else if (q < 0.7) c = tru + 20000 + (k % 500); }
+  else if (k >= 71500 && k < 83500) c = 564000; else if ((k >= 189000 && k < 190500) || (k >= 222000 && k < 223000)) { if (rnd() < 0.6) c = tru ^ (1 << (rnd() < 0.5 ? 15 : 11)); }
+  return c; }, k => !(k >= 83500 && k < 95000), 0);
 // basamaklı sayaç: 100 Hz okunan, saniyede 10 artan (0,1 s birim) sayaç; uzun bozuk kesimle
 test('basamaklı sayaç (10 sayım/s, 100 Hz okuma)', N, k => 54000 + Math.floor(k / 10), k => { let c = 54000 + Math.floor(k / 10); if (k >= 20000 && k < 36000 && rnd() < 0.7) c ^= 1 << 13; return c; }, null, 0, 0.0101);   // basamak içi ara değer ≤ 1 sayım
 // ham zamanda sahte boşluk (sayaç kesintisiz): sayaç izlenir

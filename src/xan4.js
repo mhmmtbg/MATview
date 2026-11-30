@@ -52,6 +52,9 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.69', d: 'Sayaç ayıklama: bit hatasının sahte kayıp sayılması düzeltildi', items: [
+    'Telemetri çözücüsü (2.68) uzun, karışık bozuk kesimlerde (birden çok bit) bir bitin ters okunduğu bozuk hattı — ör. bit 11 için tam 2048 çerçeve ileride — “bozuk kesim içinde gerçek kayıp” sayabiliyor, ardından kalıcı +20,48 s kayma bırakıyordu (iki imleç arası 420 s yerine 440 s). Artık tam ±2^b ilerleme kayıp sayılmaz; bozuk kesimin sonunda geri dönmeden biten kısa bit hatası hatları da atılır; geri dönüş eski tüm hatlarda aranır (64 kesim sınırı kalktı). Aynı düzeltme “zaman ekseni yap” eşlemesinde de geçerli.'
+  ]},
   {v: '2.68', d: 'Telemetri çözücüsü: uzun bozuk / donmuş sayaç kesimlerine dayanıklı', items: [
     'Telemetri çözücüsü ham zamanı (t) çerçeve sayacından hesaplarken artık “zaman ekseni yap” ile aynı dayanıklı ayıklamayı kullanır: bir bitin dakikalarca yarı yarıya yanlış okunduğu uzun bozuk kesimler (önceden 3000 çerçeveden uzunsa 2^b çerçevelik kalıcı sahte sıçrama, ör. bit 13 için 8192) ve sayacın donduğu kesimler ayıklanır. Bozuk kesimin içinde gerçek kayıp varsa kaybın tam yeri belirsizdir (çevresi de bozuk); toplam süre ve kesim sonrası zaman doğrudur.',
     'Geri alınabilir: Telemetri › Ayarlar › Çerçeve sayacı › “Uzun bozuk / donmuş kesimlere dayanıklı ayıklama” (varsayılan açık). Kapatınca 2.67 ve öncesindeki ayıklama kullanılır.'

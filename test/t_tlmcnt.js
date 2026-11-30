@@ -71,6 +71,20 @@ async function main() {
     let e5 = 0, w5 = 0; for (let k = 0; k < 30000; k++) if (!bad.has(k)) { const e = Math.abs(n5[k] - tru[k]); if (e > 0) e5++; if (e > w5) w5 = e; }
     console.log('gerçekçi bozulma:', n5[29999] - n5[0], 'beklenen', tru[29999] - tru[0], '· sağlam çerçevede hata', e5, 'en çok', w5, '·', f5.glitch, 'bozuk');
     if (n5[29999] - n5[0] !== tru[29999] - tru[0] || w5 > 3 || e5 > 50) { console.log('HATA: gerçekçi bozulmada zaman sayaç farkından sapıyor'); process.exit(1); } }
+  // v2.69 (yalnız yeni ayıklama): gerçek kayıt düzeni — 165 s karışık bozuk blok (bit 15 / 14 / 11 ve +~20000 düzeyi),
+  // ardından 120 s donmuş sayaç ve 115 s kayıp, daha sonra kısa bozuk kümeler. Bit 11 (+2048) hattı "kayıp" sayılıp kalıcı
+  // 20,48 s kayma bırakıyordu (kullanıcı: 420 s yerine 440 s).
+  if (ROBUST) { let sd6 = 1; const r6 = () => (sd6 = (sd6 * 16807) % 2147483647) / 2147483647; let w6 = 0;
+    for (const sdv of [7919, 15838, 23757, 31676]) { sd6 = sdv; const cv6 = [], tr6 = [];
+      for (let k = 0; k < 260000; k++) { const tru = 494000 + k; let c = tru;
+        if (k >= 55000 && k < 71500) { const q = r6(); if (q < 0.35) c = tru ^ (1 << 15); else if (q < 0.5) c = tru ^ (1 << 14); else if (q < 0.6) c = tru ^ (1 << 11); else if (q < 0.7) c = tru + 20000 + (k % 500); }
+        else if (k >= 71500 && k < 83500) c = 564000; else if (k >= 83500 && k < 95000) continue;
+        else if ((k >= 189000 && k < 190500) || (k >= 222000 && k < 223000)) { if (r6() < 0.6) c = tru ^ (1 << (r6() < 0.5 ? 15 : 11)); }
+        cv6.push(c); tr6.push(tru); }
+      const o6 = cv6.map((_, k) => k), f6 = TP.cntGlitchFix(cv6, o6, 2 ** 32, 1000, false), n6 = o6.map(f6.map);
+      for (let i = 0; i < cv6.length; i++) { const kk = tr6[i] - 494000; if (kk < 55000 || kk >= 95000) w6 = Math.max(w6, Math.abs((n6[i] - n6[0]) - (tr6[i] - tr6[0]))); } }
+    console.log('karışık bozuk blok + donma + kayıp: blok dışı en büyük hata', w6);
+    if (w6 > 0) { console.log('HATA: karışık bozuk blokta kalıcı kayma'); process.exit(1); } }
   console.log('sayaç dayanıklılığı OK (' + (ROBUST ? 'yeni' : 'eski') + ')');
 }
 (async () => { ROBUST = true; await main(); ROBUST = false; await main(); })().catch(e => { console.error(e); process.exit(1); });

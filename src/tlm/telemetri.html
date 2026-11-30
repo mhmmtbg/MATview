@@ -2742,26 +2742,39 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
   const runs = []; let a = 0;
   for (let k = 1; k <= n; k++) if (k === n || Math.abs(r[k] - r[a]) > slack(a, k)) { runs.push({a, b: k, len: k - a}); a = k; }
   // kararlı kesimler yığını: yeni kesim son DEPTH kesimden birinin hattına dönüyorsa aradakilerin hepsi bozuk
+  const isPow2 = v => { v = Math.abs(v); if (v < 8) return false; const p2 = Math.pow(2, Math.round(Math.log2(v))); return Math.abs(v - p2) <= tol + 1; };
   const near = (S, R) => Math.abs(r[R.a] - r[S.e]) <= slack(S.e, R.a), st = []; let lostIn = 0;
+  // hat değeri → yığındaki kesim: DEPTH'ten eski kesimlere de anında dönüş (uzun, karışık bozuk kesimlerde yığın büyür)
+  const hk = v => Math.round(v / (2 * tol)), lanes = new Map();
+  const reg = i => { const E = st[i], k2 = hk(r[E.e]); let a2 = lanes.get(k2); if (!a2) lanes.set(k2, a2 = []); a2.push(E); };
+  const findLane = R => { const k2 = hk(r[R.a]); let best = -1;
+    for (const kk of [k2 - 1, k2, k2 + 1]) { const a2 = lanes.get(kk); if (!a2) continue;
+      for (const E of a2) { const j = st.indexOf(E, Math.max(0, best + 1)); if (j > best && j < st.length - 1 && near(E, R)) best = j; } }
+    return best; };
   for (const R of runs) {
     if (R.len < K) continue;
     if (st.length >= 2 && !near(st[st.length - 1], R)) {
-      for (let j = st.length - 2; j >= Math.max(0, st.length - 1 - DEPTH); j--) {
+      const jh = findLane(R); if (jh >= 0 && jh < st.length - 1 - DEPTH) st.length = jh + 1;   // DEPTH'ten eski hat
+      else for (let j = st.length - 2; j >= Math.max(0, st.length - 1 - DEPTH); j--) {
         if (near(st[j], R)) { st.length = j + 1; break; }
         // çözücü kipinde (bağımsız zaman yok) bozuk kesim sürerken gerçek çerçeveler de kaybolmuş olabilir: gerçek hat biraz ileride
         // döner. Aradaki kesimlerin hepsi bu ilerlemeden çok büyük sapıyorsa (bit hatası gibi) onlar bozuktur; yeni kesim aynı hattır.
         if (dec) { const d = r[R.a] - r[st[j].e], ref = r[st[j].e], lim = 4 * Math.max(d, tol);
-          if (d > tol && st.slice(j + 1).every(E => Math.abs(r[E.s] - ref) > lim && Math.abs(r[E.e] - ref) > lim)) { st.length = j + 1; st[j].fwd = (st[j].fwd || 0) + d; st[j].fwdAt = st[j].fwdAt || []; st[j].fwdAt.push(R.a); break; } }
+          // tam ±2^b ilerleme bit hatasıdır (ör. bit 11 → 2048 çerçeve sahte kayıp), gerçek kayıp sayılmaz
+          if (d > tol && !isPow2(d) && st.slice(j + 1).every(E => Math.abs(r[E.s] - ref) > lim && Math.abs(r[E.e] - ref) > lim)) { st.length = j + 1; st[j].fwd = (st[j].fwd || 0) + d; st[j].fwdAt = st[j].fwdAt || []; st[j].fwdAt.push(R.a); break; } }
       }
     }
     const top = st[st.length - 1];
-    if (top && near(top, R)) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; }
-    else if (top && dec && top.fwdAt && top.fwdAt[top.fwdAt.length - 1] === R.a) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; lostIn += r[R.a] - r[top.parts[top.parts.length - 2].b - 1]; }
-    else st.push({s: R.a, e: R.b - 1, len: R.len, parts: [R]});
+    if (top && near(top, R)) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; reg(st.length - 1); }
+    else if (top && dec && top.fwdAt && top.fwdAt[top.fwdAt.length - 1] === R.a) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; lostIn += r[R.a] - r[top.parts[top.parts.length - 2].b - 1]; reg(st.length - 1); }
+    else { st.push({s: R.a, e: R.b - 1, len: R.len, parts: [R]}); reg(st.length - 1); }
   }
   // kayıt bozuk bir kesimle başlıyorsa: baştaki kısa kesim, ardından gelen daha uzun hatla bit hatası kadar farklıysa bozuk
   const bitLike = v => { v = Math.abs(v); if (v < 6) return false; const p2 = Math.pow(2, Math.round(Math.log2(v))); return Math.abs(v - p2) <= Math.max(4, v / 64); };
   while (st.length >= 2 && st[0].len < st[1].len && bitLike(r[st[1].s] - r[st[0].e])) st.shift();
+  // geri dönmeden biten bozuk hat (ör. bozuk kesimin sonunda, hemen ardından gerçek bir kesinti / donma): önceki hattan tam ±2^b
+  // sapan ve ondan kısa kesim bozuktur (dönüşü sıfırlanma sanılıp kalıcı kayma bırakıyordu)
+  for (let i = 1; i < st.length; i++) if (st[i].len < st[i - 1].len && isPow2(r[st[i].s] - r[st[i - 1].e])) { st.splice(i, 1); i--; }
   if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
   const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, prev = null;
   for (const S of st) {
