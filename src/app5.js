@@ -1,5 +1,6 @@
 /* ===== Arayüz katmanı: ikonlar, grafik üstü kontroller, menüler, karşılama ===== */
 const IC = {
+  range: '<path d="M3 2v11h11"/><path d="M6 4h2M6 10h2M7 4v6"/><path d="M10 7h3"/>',
   open: '<path d="M2 4.5h4l1.5 1.5H14v7.5H2z"/>', file: '<path d="M4 1.5h5l3 3v10H4zM9 1.5v3h3"/>',
   bin: '<path d="M3 2h10v12H3zM6 5h1M9 5h1M6 8h1M9 8h1M6 11h1M9 11h1"/>', unv: '<path d="M2 14V9M5 14V4M8 14V7M11 14V2M14 14V8"/>',
   settings: '<path d="M2 4h8M12 4h2M2 8h2M6 8h8M2 12h6M10 12h4M10 2.5v3M4 6.5v3M8 10.5v3"/>', time: '<circle cx="8" cy="8" r="6"/><path d="M8 4v4l3 2"/>',
@@ -117,11 +118,53 @@ function syncOverlay(P) {
   const sig = P.axes.length + '|' + (P.legend ? 1 : 0) + (P.lgSize || 'm') + (P.lgCorner || 'tr') + P.gridCols() + '|' + P.axes.map(a => (a === P.active ? 'A' : '') + (a.lgMin ? 'm' : '') + a.traces.map(t => t.label + t.color + (t.dash ? 'd' + t.dash.join('') : '') + (t.visible ? 1 : 0) + (t.yr ? 'R' : '')).join('|') + ':' + (a.active || 0)).join(';');
   if (sig !== ov._sig) { ov._sig = sig; buildOv(P, ov); }
   if (P === S.plot && typeof acBarSync === 'function') acBarSync(P, ov);
+  if (P._rng) { if (!P.axes.includes(P._rng.ax)) { P._rng.el.remove(); P._rng = null; } else P._rng.fill(false); }
   for (const p of ov._parts) { p.upd(); if (p.cor && p.ax.rect) { const r = p.ax.rect; p.cor.style.left = r.x + r.w - 12 + 'px'; p.cor.style.top = r.y + r.h - 12 + 'px'; } }
 }
 // lejant katla / aç (tek alt grafik) ve tümünü (L değil: L kement; Ctrl+L değil: adres çubuğu) — araç çubuğundaki Lejant düğmesi
 function toggleLegend(P, ax) { ax.lgMin = !ax.lgMin; if (P._ov) P._ov._sig = ''; P.invalidate(); }
 function toggleAllLegends(P) { P = P || curPlot(); const any = P.axes.some(a => !a.lgMin); for (const a of P.axes) a.lgMin = any; if (P._ov) P._ov._sig = ''; P.invalidate(); toast(any ? 'Lejantlar katlandı' : 'Lejantlar açıldı', 1500); }
+/* ---------- eksen aralığı penceresi: X / Y (sağ Y) en küçük – en büyük elle; grafiğin üstünde yarı saydam, kapanmaz (yeniden uygulanabilir) ---------- */
+function axRangePanel(P, ax) {
+  const host = P.cv.parentElement; if (P._rng) P._rng.el.remove();
+  const num = v => { if (typeof v !== 'string') return NaN; v = v.trim().replace(/\s/g, ''); if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(v)) v = v.replace(/\./g, ''); return v === '' ? NaN : Number(v.replace(',', '.')); };
+  const fv = v => isFinite(v) ? String(+v.toPrecision(9)) : '';
+  const inp = () => h('input', {type: 'text', inputmode: 'decimal', spellcheck: 'false', style: 'width:96px'});
+  const xa = inp(), xb = inp(), ya = inp(), yb = inp(), y2a = inp(), y2b = inp(), msg = h('div', {class: 'rmsg'});
+  const right = () => P.hasRight(ax);
+  const r2 = h('div', {class: 'rrow'}, h('span', {class: 'rl'}, 'Sağ Y'), y2a, h('span', {}, '–'), y2b);
+  const fill = (force) => { const fo = document.activeElement; if (!force && el.contains(fo) && fo.tagName === 'INPUT') return;
+    xa.value = fv(ax.xlim[0]); xb.value = fv(ax.xlim[1]); ya.value = fv(ax.ylim[0]); yb.value = fv(ax.ylim[1]);
+    const R = right(); r2.style.display = R ? '' : 'none'; if (R) { y2a.value = fv(ax.ylim2[0]); y2b.value = fv(ax.ylim2[1]); } };
+  const done = m => { msg.textContent = m || ''; P.invalidate(); P.onChange('view'); fill(true); };
+  const apply = () => {
+    const X0 = num(xa.value), X1 = num(xb.value), Y0 = num(ya.value), Y1 = num(yb.value), errs = [];
+    P.pushView();
+    if (isFinite(X0) || isFinite(X1)) { const lo = isFinite(X0) ? X0 : ax.xlim[0], hi = isFinite(X1) ? X1 : ax.xlim[1]; if (hi > lo && !(ax.xlog && lo <= 0)) { const cl = P.opts.clamp; P.opts.clamp = false; P.setXlim(ax, lo, hi); P.opts.clamp = cl; } else errs.push('X'); }
+    if (isFinite(Y0) || isFinite(Y1)) { const lo = isFinite(Y0) ? Y0 : ax.ylim[0], hi = isFinite(Y1) ? Y1 : ax.ylim[1]; if (hi > lo && !(ax.ylog && lo <= 0)) P.setYlim(ax, lo, hi); else errs.push('Y'); }
+    if (right()) { const A = num(y2a.value), B = num(y2b.value); if (isFinite(A) || isFinite(B)) { const lo = isFinite(A) ? A : ax.ylim2[0], hi = isFinite(B) ? B : ax.ylim2[1]; if (hi > lo) P.setYlim2(ax, lo, hi); else errs.push('sağ Y'); } }
+    done(errs.length ? errs.join(', ') + ': en büyük, en küçükten büyük olmalı' : 'Uygulandı' + (P.linkX && P.axes.length > 1 ? ' (X tüm alt grafiklerde)' : '')); };
+  const robust = () => { P.pushView(); const a = robustYRange(ax, false); if (a) P.setYlim(ax, a[0], a[1]); if (right()) { const b = P._r(ax, () => robustYRange(ax, true)); if (b) P.setYlim2(ax, b[0], b[1]); } done(a ? 'Y: görünen verinin %0,5–%99,5 aralığı (aykırılar dışarıda)' : 'Görünen aralıkta veri yok'); };
+  const auto = () => { P.pushView(); ax.yAuto = true; ax.yAuto2 = true; done('Y otomatik'); };
+  const fitX = () => { P.pushView(); const yA = ax.yAuto, yA2 = ax.yAuto2, yl = ax.ylim.slice(), yl2 = (ax.ylim2 || [0, 1]).slice(); P.fitAll(true); ax.yAuto = yA; ax.yAuto2 = yA2; if (!yA) ax.ylim = yl; if (yA2 === false) ax.ylim2 = yl2; done('X tüm veri'); };
+  const btn = (t, fn, ttl, pr) => h('button', {class: pr ? 'primary' : '', title: ttl || '', onclick: e => { e.stopPropagation(); fn(); }}, t);
+  const close = () => { el.remove(); if (P._rng && P._rng.el === el) P._rng = null; };
+  const grip = h('div', {class: 'rhead', title: 'Tutup sürükleyerek taşı'}, h('b', {}, 'Eksen aralığı' + (P.axes.length > 1 ? ' · alt grafik ' + (P.axes.indexOf(ax) + 1) : '')), h('button', {class: 'ib', title: 'Kapat', 'aria-label': 'Kapat', onclick: e => { e.stopPropagation(); close(); }}));
+  grip.lastChild.innerHTML = ic('close', 12);
+  const el = h('div', {class: 'axrng', role: 'dialog', 'aria-label': 'Eksen aralığı'}, grip,
+    h('div', {class: 'rrow'}, h('span', {class: 'rl'}, 'X'), xa, h('span', {}, '–'), xb),
+    h('div', {class: 'rrow'}, h('span', {class: 'rl'}, 'Y'), ya, h('span', {}, '–'), yb), r2,
+    h('div', {class: 'rbtn'}, btn('Uygula', apply, 'Enter', true), btn('Aykırısız Y', robust, 'Görünen X aralığındaki verinin %0,5–%99,5 yüzdelikleri: tek tük astronomik gürültü değerleri ölçeği bozmaz'), btn('Otomatik Y', auto, 'Y ekseni yeniden veriye göre ölçeklenir'), btn('Tüm X', fitX, 'X ekseni tüm veriyi gösterir (Y ayarı korunur)')), msg);
+  el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); apply(); } else if (e.key === 'Escape') close(); });
+  el.addEventListener('pointerdown', e => e.stopPropagation()); el.addEventListener('wheel', e => e.stopPropagation(), {passive: true});
+  el.addEventListener('pointerenter', () => fill(false));
+  const r = ax.rect || {x: 0, y: 0}; el.style.left = (r.x + 8) + 'px'; el.style.top = (r.y + 34) + 'px';
+  grip.onpointerdown = e => { if (e.target.closest('button')) return; e.preventDefault(); grip.setPointerCapture(e.pointerId); const x0 = e.clientX - el.offsetLeft, y0 = e.clientY - el.offsetTop;
+    grip.onpointermove = ev => { el.style.left = Math.max(0, Math.min(host.clientWidth - 60, ev.clientX - x0)) + 'px'; el.style.top = Math.max(0, Math.min(host.clientHeight - 30, ev.clientY - y0)) + 'px'; };
+    grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; }; };
+  host.append(el); P._rng = {el, ax, fill}; fill(true); xa.focus(); xa.select();
+  return el;
+}
 function buildOv(P, ov) {
   ov.replaceChildren(); ov._parts = []; const n = P.axes.length, main = P === S.plot;
   const mk = (ico, title, fn) => { const b = h('button', {class: 'ib', title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(); }}); b.innerHTML = ic(ico, 14); return b; };
@@ -132,6 +175,7 @@ function buildOv(P, ov) {
     if (main && ax.traces.some(t => t.ch)) bar.append(mk('unv', 'Bu alt grafiğin spektrumunu hesapla (PSD/FFT)', () => graphSpectrum(ax)), mk('sgram', 'Bu alt grafiğin spektrogramını hesapla', () => graphSpectrogram(ax)));
     if (n > 1) bar.append(mk('up', 'Yukarı taşı', () => moveAxes(P, ax, -1)), mk('down', 'Aşağı taşı', () => moveAxes(P, ax, 1)), mk('expand', 'Yüksekliği büyüt / normale döndür', () => { ax.hw = (ax.hw || 1) > 1.5 ? 1 : 2.5; P.invalidate(); }));
     if (P.legend && ax.traces.length) bar.append(mk('layers', ax.lgMin ? 'Lejantı aç' : 'Lejantı katla', () => toggleLegend(P, ax)));
+    bar.append(mk('range', 'Eksen aralıklarını elle ayarla (X / Y en küçük – en büyük, aykırıları yok say)', () => axRangePanel(P, ax)));
     if (i > 0 && main) bar.append(mk('merge', 'Bir üstteki alt grafikle birleştir (aynı eksen)', () => mergeUp(P, ax)));
     const cor = h('div', {class: 'axcorner', title: 'Köşeden sürükle: bu alt grafiğin yüksekliği ve genişliği · çift tık: varsayılan boyut', role: 'separator', 'aria-label': 'Alt grafiği boyutlandır'});
     cor.onpointerdown = e => {

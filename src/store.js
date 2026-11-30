@@ -181,19 +181,35 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
     const back = u[E.s] - u[P.e] < -tol || u[N.s] - u[E.e] < -tol, direct = u[N.s] - u[P.e] >= -tol;
     if (back && direct) { st.splice(i, 1); i = Math.max(0, i - 2); }
   }
-  if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
-  // eşlemede ileri sıçramanın fazlası ham değerde tam ±2^b ise (ör. saniye cinsinden saatte bit 9 → 512 s) bit hatasıdır, zaman
-  // geçmemiştir: süreklilik korunur. Hat geri dönünce (−2^b) geri gitme zaten süreklilikle bağlanır; yoksa +2^b zaman ekleniyordu.
   // [lo, hi] (sayaç birimi) içinde ham değerde 2^b olan sapma; yoksa 0. Aradaki atılmış örnekler ham zamandaki sahte boşluğu da
   // içerebildiğinden gerçek ilerleme 0 ile beklenen arasında kabul edilir, ancak 2^b sapmanın en çok %2 üstünde
   const bitJ = (lo, hi) => { lo *= unit; hi *= unit; if (!(hi >= 64 * unit && hi > 4 * tol * unit)) return 0;
     const p2 = Math.pow(2, Math.ceil(Math.log2(Math.max(lo, 1e-9)))); return p2 <= hi && p2 >= 64 * unit ? p2 / unit : 0; };
+  // eşlemede: iki uzun hat arasında kısa kesimler dizisi (uzun bozuk bölgede rastlantıyla oluşan 4–5 örneklik "hatlar") — uzun hatlar
+  // doğrudan doğal bağlanıyorsa (sayaç geri gitmiyor, ham zamanın izin verdiğinden fazla ilerlemiyor) aradakiler bozuktur; yoksa
+  // her biri sahte boşluk / sıfırlanma olarak zaman ekliyordu (2.71: 60 s bozuk kesimde ~1700 s)
+  if (!dec) for (let i = 0; i < st.length - 2; i++) {
+    const P = st[i];
+    for (let j = i + 2; j < Math.min(st.length, i + 2 + DEPTH); j++) {
+      const N = st[j]; let mid = 0, mx = 0; for (let q = i + 1; q < j; q++) { mid += st[q].len; mx = Math.max(mx, st[q].len); }
+      if (mx >= 4 * K || mx >= P.len || mid >= P.len) break;
+      if (N.len <= mx) continue;
+      const du = u[N.s] - u[P.e], ex = Math.max(X(N.s) - X(P.e), N.s - P.e);
+      const ok2 = du >= -tol && du <= ex + tol || unit && (du < -tol ? bitJ(-du - tol, Math.min(-du + ex, -du * 2) + tol) : bitJ(du - ex - tol, du + tol));
+      if (ok2) { st.splice(i + 1, j - i - 1); break; }
+    }
+  }
+  if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
+  // eşlemede ileri sıçramanın fazlası ham değerde tam ±2^b ise (ör. saniye cinsinden saatte bit 9 → 512 s) bit hatasıdır, zaman
+  // geçmemiştir: süreklilik korunur. Hat geri dönünce (−2^b) geri gitme zaten süreklilikle bağlanır; yoksa +2^b zaman ekleniyordu.
   const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, bitJumps = 0, prev = null;
   for (const S of st) {
     if (prev) {
       const ka = prev.e, kb = S.s, du = u[kb] - u[ka], exp = x ? X(kb) - X(ka) : kb - ka;
-      const ex = Math.max(exp, kb - ka), pb = du < -tol && unit && !dec ? bitJ(-du - tol, Math.min(-du + ex, -du * 1.02) + tol) : 0;
-      if (pb) { shift = (T[ka] - u[ka]) + pb; bitJumps++; }   // −2^b bit hatası: önceki hattın kayması korunur
+      const ex = Math.max(exp, kb - ka), pb = du < -tol && unit && !dec ? bitJ(-du - tol, Math.min(-du + ex, -du * 2) + tol) : 0;
+      // geri gitme gerçek boşluk olamaz: aradaki (atılmış örnekler, sahte boşluk) gerçek ilerleme 0 … ham zaman aralığında herhangi
+      // bir değer olabilir; −2^b ile açıklanıyorsa bit hatasının dönüşüdür (2.71'de %2 sınırı: uzun bozuk kesimden dönüşte +5 s)
+      if (pb) { shift = (T[ka] - u[ka]) + pb; bitJumps++; }
       else if (du < -tol) { shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
       else if (du - exp > tol && du > (kb - ka) + tol) {
         // bit hatası: önceki hattın kayması korunur, yalnız 2^b düşülür (aradaki zaman sayacın kendi ilerlemesinden; ham zamandaki

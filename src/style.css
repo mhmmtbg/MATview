@@ -128,7 +128,12 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .pov>*{position:absolute;pointer-events:auto}
 .ib{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;line-height:0;border:1px solid var(--border);border-radius:3px;background:var(--panel);color:var(--fg)}
 .ib:hover{background:var(--hover);color:var(--accent)}
-.axbar{display:flex;gap:2px;opacity:0}.axbar.show,.axbar:focus-within{opacity:1}.axbar.act:not(.show){opacity:.5}
+.axbar{display:flex;gap:2px;opacity:0;transition:opacity .12s}.axbar.show,.axbar:focus-within{opacity:.45}.axbar.act:not(.show){opacity:.3}.axbar:hover{opacity:.75}
+.axrng{position:absolute;z-index:4;display:flex;flex-direction:column;gap:4px;padding:4px 8px 6px;background:var(--panel);border:1px solid var(--border);border-radius:4px;font-size:12px;opacity:.55;transition:opacity .12s}
+.axrng:hover,.axrng:focus-within{opacity:.75}
+.axrng .rhead{display:flex;align-items:center;gap:8px;justify-content:space-between;cursor:move;user-select:none}.axrng .rhead .ib{width:18px;height:18px}
+.axrng .rrow{display:flex;align-items:center;gap:4px}.axrng .rl{width:38px;color:var(--muted)}.axrng input{font-variant-numeric:tabular-nums}
+.axrng .rbtn{display:flex;gap:4px;flex-wrap:wrap}.axrng .rbtn button{padding:2px 7px}.axrng .rmsg{color:var(--muted);min-height:14px;max-width:300px}
 .lgd{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:3px;padding:2px;font-size:12px}
 .lrow{display:flex;align-items:center;gap:6px;padding:1px 4px;cursor:pointer;white-space:nowrap;border-radius:2px}
 .lrow:hover{background:var(--hover)}.lrow .nm{overflow:hidden;text-overflow:ellipsis}.lrow .ex{color:var(--muted);font-variant-numeric:tabular-nums}

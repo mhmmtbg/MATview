@@ -431,8 +431,14 @@ class Plot {
     ctx.font = '11px system-ui,sans-serif'; let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
     const bw = w + 14, bh = lines.length * 15 + 8; let bx = x + 10, by = y - bh - 8;
     if (bx + bw > r.x + r.w) bx = x - bw - 10; if (by < r.y) by = y + 10; if (by + bh > r.y + r.h) by = r.y + r.h - bh;
-    ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.lineWidth = 1; ctx.strokeStyle = c.tr.color; ctx.strokeRect(bx + .5, by + .5, bw, bh);
-    ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    // açıklama kutusu tutulup taşınabilir (c.lbl: varsayılan yere göre kayma); yarı saydam: alttaki eğri görünür
+    const mv = c.lbl && (c.lbl.dx || c.lbl.dy);
+    if (mv) { bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx + c.lbl.dx)); by = Math.max(r.y, Math.min(r.y + r.h - bh, by + c.lbl.dy));
+      const ex = Math.max(bx, Math.min(bx + bw, x)), ey = Math.max(by, Math.min(by + bh, y)); ctx.strokeStyle = c.tr.color; ctx.lineWidth = 1; ctx.globalAlpha = .7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); }
+    c._box = {ax, x: bx, y: by, w: bw, h: bh};
+    const hot = this._lblHot === c || (this.drag && this.drag.kind === 'curlbl' && this.drag.c === c);
+    ctx.globalAlpha = hot ? .85 : .62; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = hot ? 1 : .8; ctx.lineWidth = 1; ctx.strokeStyle = c.tr.color; ctx.strokeRect(bx + .5, by + .5, bw, bh);
+    ctx.globalAlpha = 1; ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     lines.forEach((l, i) => { ctx.fillText(l, bx + 7, by + 12 + i * 15); });
     ctx.restore();
   }
@@ -444,9 +450,9 @@ class Plot {
     cv.addEventListener('pointermove', e => this._move(e));
     cv.addEventListener('pointerup', e => this._up(e));
     cv.addEventListener('pointercancel', e => this._up(e));
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } });
+    cv.addEventListener('pointerleave', () => { if (this._lblHot) { this._lblHot = null; this.invalidate(); } this.hover = null; this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } });
     cv.addEventListener('wheel', e => this._wheel(e), {passive: false});
-    cv.addEventListener('dblclick', e => { const h = this.hit(e); if (h && this.mode !== 'cursor') this.fitAll(false); });
+    cv.addEventListener('dblclick', e => { const [px, py] = this.pos(e), lc = this._lblAt(px, py); if (lc) { lc.lbl = null; this.invalidate(); return; } const h = this.hit(e); if (h && this.mode !== 'cursor') this.fitAll(false); });
     cv.addEventListener('contextmenu', e => e.preventDefault());
   }
   pos(e) { const b = this.cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
@@ -487,7 +493,11 @@ class Plot {
     else { this.zoomX(ax, f, cx); this.zoomY(ax, f, cy); if (right) this.zoomY2(ax, f, cy2); }
     this.invalidate(); this.onChange('view');
   }
+  // imleç açıklama kutusu (en üstteki önce)
+  _lblAt(px, py) { for (let k = this.cursors.length - 1; k >= 0; k--) { const c = this.cursors[k], b = c._box; if (b && this.axes.includes(b.ax) && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return c; } return null; }
   _down(e) {
+    { const [px0, py0] = this.pos(e), lc = e.button === 0 ? this._lblAt(px0, py0) : null;
+      if (lc) { this.cv.setPointerCapture(e.pointerId); const o = lc.lbl || {dx: 0, dy: 0}; this.drag = {kind: 'curlbl', c: lc, ax: lc.axes, x0: px0, y0: py0, ox: o.dx || 0, oy: o.dy || 0, moved: false}; this.invalidate(); return; } }
     const h = this.hit(e); if (!h) return; this.cv.setPointerCapture(e.pointerId);
     const {ax, px, py} = h; const rb = e.button === 2; if (this.active !== ax) { this.active = ax; this.onChange('active'); this.invalidate(); }
     this.drag = {ax, zone: h.zone, x0: px, y0: py, x1: px, y1: py, xl: ax.xlim.slice(), yl: ax.ylim.slice(), yl2: (ax.ylim2 || [0, 1]).slice(), moved: false, btn: e.button, shift: e.shiftKey};
@@ -508,6 +518,7 @@ class Plot {
   _move(e) {
     const d = this.drag;
     if (!d) {
+      { const [px0, py0] = this.pos(e), lc = this._lblAt(px0, py0); if (lc !== (this._lblHot || null)) { this._lblHot = lc; this.invalidate(); } if (lc) { this.cv.style.cursor = 'move'; this.onHover(null); return; } }
       const h = this.hit(e);
       if (h && h.zone === 'plot') { const x = this.pxX(h.ax, h.px), y = this.pxY(h.ax, h.py); this.onHover({x, y, ax: h.ax}); if (this.crosshair && this.hoverX !== x) { this.hoverX = x; this.invalidate(); } } else { this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } }
       this.cv.style.cursor = !h ? 'default' : h.zone === 'y' || h.zone === 'y2' ? 'ns-resize' : h.zone === 'x' ? 'ew-resize' : ({pan: 'grab', zoom: 'zoom-in', cursor: 'crosshair', box: 'crosshair', lasso: 'crosshair'}[this.mode] || 'default');
@@ -515,6 +526,7 @@ class Plot {
     }
     const [px, py] = this.pos(e); d.x1 = px; d.y1 = py;
     if (Math.abs(px - d.x0) + Math.abs(py - d.y0) > 3) d.moved = true;
+    if (d.kind === 'curlbl') { d.c.lbl = {dx: d.ox + px - d.x0, dy: d.oy + py - d.y0}; this.invalidate(); return; }
     const ax = d.ax, r = ax.rect;
     if (d.kind === 'pan') {
       const dx = px - d.x0, dy = py - d.y0;
@@ -539,6 +551,7 @@ class Plot {
     const d = this.drag; if (!d) return; this.drag = null; this.cv.style.cursor = '';
     try { this.cv.releasePointerCapture(e.pointerId); } catch (_) {}
     const ax = d.ax;
+    if (d.kind === 'curlbl') { this.invalidate(); return; }
     if (d.kind === 'rubber') {
       const w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
       if (d.mode === 'zoom') {
@@ -677,6 +690,20 @@ function trYRange(tr, ax) {
   for (let i = i0; i < i1; i++) { const v = y[i]; if (!isFinite(v)) continue; if (ax.ylog && v <= 0) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
   if (tr.area && isFinite(lo) && !ax.ylog) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
   return isFinite(lo) ? [lo, hi] : null;
+}
+// görünen X aralığında aykırı değerleri (ör. astronomik gürültü) dışarıda bırakan Y aralığı: %0,5–%99,5 yüzdelikleri
+function robustYRange(ax, right, lo = 0.005, hi = 0.995) {
+  const v = [], M = 1e308;
+  for (const tr of ax.traces) {
+    if (!tr.visible || !!tr.yr !== !!right) continue;
+    if (tr.kind === 'ts') { const ch = tr.ch; if (!ch.data) continue; const i0 = Math.max(0, Math.floor(ch.timeIdx(ax.xlim[0]))), i1 = Math.min(ch.n, Math.ceil(ch.timeIdx(ax.xlim[1])) + 1), st = Math.max(1, Math.floor((i1 - i0) / 200000));
+      for (let i = i0; i < i1; i += st) { const y = ch.data[i]; if (ch.del && ch.del[i]) continue; if (y >= -M && y <= M && (!ax.ylog || y > 0)) v.push(y); } }
+    else if (tr.x && tr.y) { const st = Math.max(1, Math.floor(tr.x.length / 200000)); for (let i = 0; i < tr.x.length; i += st) { const x = tr.x[i], y = tr.y[i]; if (x >= ax.xlim[0] && x <= ax.xlim[1] && y >= -M && y <= M && (!ax.ylog || y > 0)) v.push(y); } }
+  }
+  if (v.length < 2) return null; const a = Float64Array.from(v).sort(), q = f => a[Math.min(a.length - 1, Math.max(0, Math.round(f * (a.length - 1))))];
+  let l = q(lo), h = q(hi); if (!(h > l)) { const d = Math.abs(l) * 0.05 || 1; l -= d; h += d; }
+  if (ax.ylog) { const la = Math.log10(l), lb = Math.log10(h), p = (lb - la) * 0.05 || 0.5; return [Math.pow(10, la - p), Math.pow(10, lb + p)]; }
+  const p = (h - l) * 0.05; return [l - p, h + p];
 }
 function drawTrace(ctx, tr, ax, P, T) {
   const r = ax.rect; ctx.lineWidth = tr.width || 1; ctx.strokeStyle = tr.color; ctx.fillStyle = tr.color; ctx.lineJoin = 'round';

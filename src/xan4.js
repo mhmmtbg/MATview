@@ -52,6 +52,12 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.72', d: 'Eksen aralığı penceresi, taşınabilir imleç kutuları; zaman ekseni dönüş düzeltmesi', items: [
+    'Alt grafik çubuğuna “Eksen aralığı” düğmesi: X ve Y (varsa sağ Y) en küçük / en büyük elle yazılır (virgül de olur, Enter uygular, Esc kapatır). “Aykırısız Y” görünen aralıktaki verinin %0,5–%99,5 yüzdeliklerine ölçekler: tek tük astronomik gürültü değerleri için defalarca yakınlaştırmak gerekmez. “Otomatik Y”, “Tüm X” (Y ayarı korunur). Pencere grafiğin üstünde kalır, başlığından sürüklenir, değerleri yakınlaştırdıkça güncellenir; Ctrl+Z ile geri alınır.',
+    'Alt grafik çubuğu ve eksen aralığı penceresi yarı saydam; üzerine gelince %75 opak (alttaki grafik görünür).',
+    'İmleç açıklama kutusu tutulup sürüklenerek taşınır (noktaya ince bir çizgiyle bağlı kalır), çift tık varsayılan yerine döndürür; kutu yarı saydam.',
+    '“Zaman ekseni yap”: takılı bitin geri dönüşünden önce uzun bozuk kesim (atılmış örnekler) ve çözücü zamanında sahte boşluk varsa dönüş 2^b sayılmıyor, sıfırlanma sayılıp ~5 s ekleniyordu (raporda imleçler arası 425 s, saat ve sayaç 419,6 s). Geri gitmede aradaki gerçek ilerleme 0 ile ham zaman aralığı arasında kabul edilir. Uzun bozuk kesimde rastlantıyla oluşan 4–15 örneklik sahte hatlar, iki uzun hat doğrudan bağlanabiliyorsa atılır (önceden her biri boşluk / sıfırlanma olarak zaman ekleyebiliyordu).',
+  ]},
   {v: '2.71', d: 'Zaman ekseni: saat parametresinde bit hatası sıçramaları zaman sayılmıyor', items: [
     '“Zaman ekseni yap” ile seçilen saat parametresinde (ör. saniye cinsinden sistem saati) bir bit uzun süre takılı kalınca (bit 9 → +512 s, bit 7 → +128 s) ileri sıçrama gerçek boşluk, geri dönüşü ise sıfırlanma (süreklilik) sayılıyordu: arada kalan aralığa kalıcı +2^b s ekleniyordu (raporda imleçler arası 927 s, sayaç ~407 s). Ham değerde tam 2^b olan sapma artık bit hatası sayılır; zaman sayacın kendi ilerlemesinden alınır, ham zamandaki sahte boşluk eklenmez.',
     'Eşlemenin hız uydurması ham zamandaki boşluklarda parçalara bölünür: çok sayıda sahte kayıp (çözücü ayıklaması kapalı) eğimi saptırmaz.',

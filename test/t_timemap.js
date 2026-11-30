@@ -89,5 +89,15 @@ for (const stuck of [1, 0]) { const xs = [], ys = [], tr = [], skip = []; let fa
   const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
   const nm = 'sık sahte boşluk + bit 9 takılı ' + stuck + ' + gerçek 300 s';
   console.log((w < 0.02 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s · bit hatası ' + M.bitJumps); if (w >= 0.02) bad++; }
+// bit 9 takılı kesimden dönüş, öncesinde 15–60 s çok bitli bozuk değer ve içinde sahte boşluk (2.71: dönüş sıfırlanma sayılıp +5,3 s)
+for (const [stuck, garb] of [[1, 15], [0, 15], [1, 60], [0, 60]]) { const xs = [], ys = [], tr = [], skip = []; let fake = 0, q = 99;
+  for (let i = 0; i < 300000; i++) { const tau = i * 0.005, sys = 5600 + tau; let y = sys;
+    if (tau >= 400 && tau < 900) y = (stuck ? Math.floor(sys) | 512 : Math.floor(sys) & ~512) + (sys - Math.floor(sys));
+    if (tau >= 900 - garb && tau < 900) { q = (q * 48271) % 2147483647; y = sys + ((q % 2) ? 1 : -1) * (1 << (4 + q % 7)); }
+    if (Math.abs(tau - (900 - garb / 2)) < 0.0025) fake += 5.3; if (i % 20000 === 7) fake += 1.1;
+    xs.push(1.01 * tau + fake); ys.push(y); tr.push(sys); skip.push(y !== sys); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  const nm = 'bit 9 takılı ' + stuck + ' dönüşü, ' + garb + ' s bozuk + sahte boşluk';
+  console.log((w < 0.02 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 0.02) bad++; }
 if (bad) { console.log('HATALI', bad); process.exit(1); }
 console.log('OK');
