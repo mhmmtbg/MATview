@@ -68,5 +68,26 @@ test('basamaklı sayaç (10 sayım/s, 100 Hz okuma)', N, k => 54000 + Math.floor
 { const xs = [], ys = []; for (let k = 0; k < 40000; k++) { xs.push(k * 0.01 + (k >= 20000 ? 300 : 0)); ys.push((500000 + k) * 0.01); }
   const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}), e = Math.abs((M.fwd(xs[30000]) - M.fwd(xs[10000])) - 200);
   console.log((e < 1e-6 ? '✓ ' : '✗ ') + 'ham zamanda sahte 300 s boşluk: sayaç izlenir'.padEnd(46) + ' fark hatası ' + e); if (e >= 1e-6) bad++; }
+// saniye cinsinden sistem saati (200 Hz, 0,005 s adım): tam saniye kısmında bit 9 uzun süre takılı (1 / 0: ±512 s) ve bozuk kesim içinde
+// ham zamanda sahte boşluklar (dönüş eski hatla aynı düzeyde değil); ayrıca bit 7 (+128 s) kısa sıçramalar. 2.70: +512 s kalıcı fark.
+for (const [lead, stuck] of [[400, 1], [60, 1], [400, 0], [60, 0]]) { const xs = [], ys = [], tr = [], skip = []; let fake = 0; seed = 4242;
+  for (let i = 0; i < 300000; i++) { const tau = i * 0.005, sys = 5600 + tau; let y = sys, b = false;
+    if (tau >= lead && tau < lead + 500) { y = (stuck ? Math.floor(sys) | 512 : Math.floor(sys) & ~512) + (sys - Math.floor(sys)); b = y !== sys; if (i % 20000 === 0) fake += 5.3; }
+    if (tau >= 1200 && tau < 1200.4) { y = (Math.floor(sys) ^ 128) + (sys - Math.floor(sys)); b = true; }
+    xs.push(1.01 * tau + fake); ys.push(y); tr.push(sys); skip.push(b); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  const nm = 'saniye saati: bit 9 takılı ' + stuck + ' (' + lead + ' s) + sahte boşluk';
+  console.log((w < 0.02 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s · bit hatası ' + M.bitJumps); if (w >= 0.02) bad++; }
+// raporlanan oran (ham zaman / satır ≈ 1,5): sık sahte boşluklar (her ~3 s'de 0,5–9 s) + bit 9 takılı + bit 7 sıçramaları;
+// gerçek boşluk (saat 300 s ileri, ham zaman yalnız 0,005 s) korunmalı (2^b değil)
+for (const stuck of [1, 0]) { const xs = [], ys = [], tr = [], skip = []; let fake = 0, q = 777;
+  for (let i = 0; i < 400000; i++) { let tau = i * 0.005; if (tau >= 1500) tau += 300; const sys = 5600 + tau; let y = sys;
+    if (tau >= 300 && tau < 1100) y = (stuck ? Math.floor(sys) | 512 : Math.floor(sys) & ~512) + (sys - Math.floor(sys));
+    if ((tau >= 700 && tau < 700.5) || (tau >= 1300 && tau < 1301)) y = (Math.floor(y) ^ 128) + (y - Math.floor(y));
+    if (i % 600 === 0) { q = (q * 48271) % 2147483647; fake += 0.5 + (q % 850) / 100; }
+    xs.push(i * 0.005 + fake); ys.push(y); tr.push(sys); skip.push(y !== sys); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  const nm = 'sık sahte boşluk + bit 9 takılı ' + stuck + ' + gerçek 300 s';
+  console.log((w < 0.02 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s · bit hatası ' + M.bitJumps); if (w >= 0.02) bad++; }
 if (bad) { console.log('HATALI', bad); process.exit(1); }
 console.log('OK');

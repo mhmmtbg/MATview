@@ -373,7 +373,7 @@ async function tlmDiagReport(f, opt) {
     'Birim ve parametre adları gizlidir (A1, A2 …). Ölçüm değeri yoktur' + (opt.cursors ? '; imleç noktalarında yalnız çerçeve no / sayaç / zaman değerleri vardır.' : '.'), '');
   const rowT = ui => { let p = f.tlm.rowT.get(ui); if (!p) { p = cl.request('rowt', {sid: ss.id, u: ui}).then(r => r.v); f.tlm.rowT.set(ui, p); } return p; };
   L.push('== Kayıt ==', 'Çözülen çerçeve: ' + fmtCnt(ss.frames) + ' · zaman aralığı (kayıplar dahil): ' + fmtCnt(ss.span) + ' çerçeve = ' + sec(ss.span * T),
-    (f.tmap ? 'ZAMAN EKSENİ: parametre ' + an(f.tmap.src) + ' × ' + f.tmap.scale + (f.tmap.off ? ' (ilk değer 0)' : '') + ' · ' + f.tmap.n + ' eşleme noktası, ' + f.tmap.drop + ' atlanan değer (aşağıdaki süre / zamanlar sayaç zamanıdır; imleç noktalarındaki MATView zamanı eşlenmiş zamandır)\n' : '') +
+    (f.tmap ? 'ZAMAN EKSENİ: parametre ' + an(f.tmap.src) + ' × ' + f.tmap.scale + (f.tmap.off ? ' (ilk değer 0)' : '') + ' · ' + f.tmap.n + ' eşleme noktası, ' + f.tmap.drop + ' atlanan değer' + (f.tmap.resets != null ? ' · ' + f.tmap.resets + ' geri gitme (süreklilik), ' + (f.tmap.bitJumps || 0) + ' bit hatası sıçraması (2^b, zaman sayılmadı), ileri boşluk toplamı ' + sec((f.tmap.lost || 0) * (f.tmap.unit || 1) / (f.tmap.scale || 1)) : '') + ' (aşağıdaki süre / zamanlar sayaç zamanıdır; imleç noktalarındaki MATView zamanı eşlenmiş zamandır)\n' : '') +
     'Çerçeve periyodu: ' + num(T * 1000) + ' ms (' + hz(1 / T) + ')' + (D.periodSet === false ? ' — Ayarlar’da tanımlı değil, VARSAYILAN 10 ms kullanıldı' : ''),
     'Çerçeve sayacı: ' + (D.counter ? D.counter + ' (kayıp çerçeveler sayaçtan hesaplanır)' : 'yok (çerçeveler art arda sayılır, kayıp çerçeve bilinemez)') + ' · kayıp çerçeve: ' + fmtCnt(D.lost || 0) + ' · atlanan bayt: ' + fmtCnt(D.skipped || 0) + (D.unknownId ? ' · tanınmayan çerçeve tipi: ' + fmtCnt(D.unknownId) : ''),
     'Sayaç: ' + (D.lostRaw != null ? fmtCnt(D.cntGlitch || 0) + ' bozuk okunmuş değer düzeltildi, ' + fmtCnt(D.cntLong || 0) + ' doğrulanmış uzun kesinti kayıp sayıldı' + (D.cntResets ? ', ' + fmtCnt(D.cntResets) + ' sayaç sıfırlanması' : '') + ' (kayıp ' + fmtCnt(D.lostRaw || 0) + ' → ' + fmtCnt(D.lost || 0) + ')' + (D.absBase ? ' · zaman sayaç değerinden başlar (' + fmtCnt(D.absBase) + ' × periyot)' : '') + ' · ' : 'sayaç düzeltmesi: değişiklik yok · ') + fmtCnt(D.cntDup || 0) + ' tekrar (zaman ilerlemedi) · ' + fmtCnt(D.cntJumps || 0) + ' makul olmayan sıçrama (kayıp sayılmadı) · kayıp kabul edilen en büyük boşluk ' + (D.cntMaxGap ? fmtCnt(D.cntMaxGap) + ' çerçeve = ' + sec(D.cntMaxGap * T) : '—'),
@@ -464,7 +464,7 @@ async function tlmDiagReport(f, opt) {
     const P = S.plot, cs = (P.cursors || []).map((c, k) => [c, k]).filter(([c]) => c.tr && c.tr.ch && c.tr.ch.file === f);
     L.push('', '== İmleç noktaları (' + cs.length + ') ==');
     if (!cs.length) L.push('(bu kaydın kanallarında imleç yok)');
-    const cnt = new Map();
+    const cnt = new Map(), dg = new Map();
     for (const [c, k] of cs) {
       const ch = c.tr.ch, col = ch.tlmCol, ui = ss.units.findIndex(u => u.cols.includes(col)), u = ss.units[ui], g = rows[ui] || [];
       const i = Math.max(0, Math.min(ch.n - 1, c.i != null ? c.i : Math.round(ch.timeIdx(c.x)))), spp = Math.max(1, col.perFrame | 0);
@@ -476,15 +476,30 @@ async function tlmDiagReport(f, opt) {
       if (ci >= 0 && row != null) { const key = ui + '/' + ci; if (!cnt.has(key)) { try { cnt.set(key, (await cl.request('col', {sid: ss.id, u: ui, c: ci})).v); } catch (_) { cnt.set(key, null); } }
         const v = cnt.get(key); if (v && v[row] != null) L.push('  çerçeve sayacı (frame_counter) bu satırda: ' + num(v[row])); }
       L.push('  eşit aralıklı yaymada olacak zaman: ' + sec(i * ss.span * T / ch.n) + ' · satır no × periyotta: ' + (row != null ? sec(row * T) : '—'));
+      L.push('  çözücü zamanı (eşleme öncesi): ' + sec(ch.tRaw(i)));
+      const M = f.tmap; if (M && M.xs) { const xr = ch.tRaw(i); let lo = 0, hi = M.n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (M.xs[m] < xr) lo = m + 1; else hi = m; }
+        if (lo > 0 && Math.abs(M.xs[lo - 1] - xr) < Math.abs(M.xs[lo] - xr)) lo--;
+        L.push('  zaman ekseni parametresi ' + an(M.src) + ' en yakın değeri (çözücü zamanı ' + sec(M.xs[lo]) + '): ham ' + (M.yr ? num(M.yr[lo]) : '—') + ' · ayıklanmış ' + num(M.ys[lo])); }
+      let cv0 = null; { const cv = ci >= 0 && row != null && cnt.get(ui + '/' + ci); if (cv && cv[row] != null) cv0 = cv[row]; }
+      // satırı olmayan (akış / koşullu) parametre: en uzun birimin aynı çözücü zamanındaki satırının sayacı
+      if (cv0 == null && gi >= 0) { const gu = ss.units[gi], gc = gu ? gu.cols.findIndex(x => x.counter) : -1, g3 = rows[gi];
+        if (gc >= 0 && g3 && g3.length) { const fr = ch.tRaw(i) / T; let lo = 0, hi = g3.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (g3[m] < fr) lo = m + 1; else hi = m; }
+          const key = gi + '/' + gc; if (!cnt.has(key)) { try { cnt.set(key, (await cl.request('col', {sid: ss.id, u: gi, c: gc})).v); } catch (_) { cnt.set(key, null); } }
+          const v = cnt.get(key); if (v && v[lo] != null) { cv0 = v[lo]; L.push('  çerçeve sayacı (en yakın satır ' + (lo + 1) + ', ' + an(gu.name) + '): ' + num(cv0)); } } }
+      dg.set(c, {row, cnt: cv0});
       // saat adaylarının bu andaki değeri (aynı çerçeve: satır zamanından en yakın satır)
       for (const r of (tlmDiagReport._clocks || []).slice(0, 6)) {
-        const g2 = rows[r.ui]; if (!g2 || !g2.length) continue; const fr = ch.t(i) / T; let lo = 0, hi = g2.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (g2[m] < fr) lo = m + 1; else hi = m; }
+        const g2 = rows[r.ui]; if (!g2 || !g2.length) continue; const fr = ch.tRaw(i) / T; let lo = 0, hi = g2.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (g2[m] < fr) lo = m + 1; else hi = m; }
         let v; try { v = (await cl.request('col', {sid: ss.id, u: r.ui, c: r.col.i})).v; } catch (_) { continue; }
         L.push('  saat adayı ' + an(ss.units[r.ui].name + '/' + r.col.name) + ' bu anda: ' + num(v[lo]));
       }
     }
     if (cs.length >= 2) {
-      const a = cs[0][0], b = cs[cs.length - 1][0], ta = a.tr.ch.t(a.i), tb = b.tr.ch.t(b.i); L.push('Fark (son − ilk imleç, MATView, sayaç zamanıyla): ' + sec(tb - ta));
+      const a = cs[0][0], b = cs[cs.length - 1][0], ta = a.tr.ch.tRaw(a.i), tb = b.tr.ch.tRaw(b.i), da = dg.get(a) || {}, db = dg.get(b) || {};
+      L.push('Fark (son − ilk imleç), kaynağa göre:', '  MATView (gösterilen' + (f.tmap ? ', zaman ekseni eşlemesiyle' : '') + '): ' + sec(b.tr.ch.t(b.i) - a.tr.ch.t(a.i)),
+        '  çözücü zamanı (kayıplar dahil, eşleme öncesi): ' + sec(tb - ta));
+      if (da.cnt != null && db.cnt != null) L.push('  ham çerçeve sayacı farkı × periyot: ' + sec((db.cnt - da.cnt) * T));
+      if (da.row != null && db.row != null && a.tr.ch.g === b.tr.ch.g) L.push('  birim satır farkı × periyot (kayıp yok sayılırsa): ' + sec((db.row - da.row) * T));
       if (gi >= 0) { const g = rows[gi], lb = x => { let lo = 0, hi = g.length; while (lo < hi) { const m = (lo + hi) >> 1; if (g[m] < x) lo = m + 1; else hi = m; } return lo; };
         const ra = lb(ta / T), rb = lb(tb / T);
         L.push('Aynı aralıkta çözülen çerçeve: ' + fmtCnt(rb - ra) + ' → kayıplar sayılmasaydı fark ' + sec((rb - ra) * T) + ' · aradaki kayıp çerçeve: ' + fmtCnt(Math.round((tb - ta) / T) - (rb - ra))); }

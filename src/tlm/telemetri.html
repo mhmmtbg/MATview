@@ -2710,7 +2710,7 @@ function cntClean(u, maxGap) {
    bozuktur (ör. bir bitin dakikalarca yarı yarıya yüksek okunması; cntClean'in 3000 örneklik geri dönüş sınırı burada kalıcı sahte
    sıçrama bırakıyordu). Hat değişimlerinde sayacın kendisine bakılır: geri gittiyse sıfırlanma (süreklilik korunur), ham zamandan
    fazla ilerlediyse gerçek kayıp (boşluk), olağan ilerlediyse ham zamandaki boşluk (sayaç izlenir). Dönüş: cntClean ile aynı. */
-function cntCleanMap(u, maxGap, x) {
+function cntCleanMap(u, maxGap, x, unit) {
   // telemetri çözücüsü: bağımsız zaman yok; "zaman" çerçeve sırasıdır (hız = çerçeve başına sayaç artışı), çözücüye özgü kurallar açılır
   let dec = false; if (!x) { x = new Float64Array(u.length); for (let k = 0; k < x.length; k++) x[k] = k; dec = true; }
   // hız iki geçişte: 64 örneklik pencerelerin ortancası (kaba; basamaklı sayaçta nicemlenmiş) → geniş kayma payıyla ana hat →
@@ -2723,11 +2723,19 @@ function cntCleanMap(u, maxGap, x) {
   if (dec) return cntCleanCore(u, maxGap, x, m0, 0, false, true);
   const p1 = cntCleanCore(u, maxGap, x, m0, 0.1, true, dec);
   let m1 = m0; const S = p1.longest;
-  if (S) { let sx = 0, su = 0, sxx = 0, sxu = 0, c = 0; for (const R of S.parts) for (let k = R.a; k < R.b; k++) { sx += x[k]; su += u[k]; sxx += x[k] * x[k]; sxu += x[k] * u[k]; c++; }
-    const den = c * sxx - sx * sx; if (c > 8 && den > 0) { const m = (c * sxu - sx * su) / den; if (m > 0 && Math.abs(m / m0 - 1) < 0.2) m1 = m; } }
-  return cntCleanCore(u, maxGap, x, m1, 2e-4, false, dec);
+  // uydurma ham zamandaki boşluklarda (gerçek ya da sahte kayıp) parçalara bölünür: her parça kendi ortalamasına göre (sahte boşluk
+  // ana hatta kalsa da eğimi saptırmaz)
+  if (S) { const dxs = []; for (let k = 1; k < n && dxs.length < 50000; k += Math.max(1, Math.floor(n / 50000))) { const d = x[k] - x[k - 1]; if (d > 0) dxs.push(d); }
+    dxs.sort((p, q) => p - q); const gapX = 5 * (dxs.length ? dxs[dxs.length >> 1] : Infinity);
+    let Sxx = 0, Sxu = 0, c = 0, a0 = -1, sx = 0, su = 0, sxx = 0, sxu = 0, cs = 0, x0 = 0, u0 = 0;
+    const flush = () => { if (cs > 1) { Sxx += sxx - sx * sx / cs; Sxu += sxu - sx * su / cs; c += cs; } sx = su = sxx = sxu = cs = 0; };
+    for (const R of S.parts) for (let k = R.a; k < R.b; k++) {
+      if (k === R.a || a0 < 0 || x[k] - x[k - 1] > gapX || x[k] <= x[k - 1]) { flush(); x0 = x[k]; u0 = u[k]; a0 = k; }
+      const xx = x[k] - x0, uu = u[k] - u0; sx += xx; su += uu; sxx += xx * xx; sxu += xx * uu; cs++; }
+    flush(); if (c > 8 && Sxx > 0) { const m = Sxu / Sxx; if (m > 0 && Math.abs(m / m0 - 1) < 0.2) m1 = m; } }
+  return cntCleanCore(u, maxGap, x, m1, 2e-4, false, dec, unit);
 }
-function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
+function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   const n = u.length;
   const X = k => x ? x[k] * mU : k;   // beklenen sayaç ilerlemesi
   const r = new Float64Array(n); for (let k = 0; k < n; k++) r[k] = u[k] - X(k);
@@ -2788,12 +2796,25 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
     if (back && direct) { st.splice(i, 1); i = Math.max(0, i - 2); }
   }
   if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
-  const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, prev = null;
+  // eşlemede ileri sıçramanın fazlası ham değerde tam ±2^b ise (ör. saniye cinsinden saatte bit 9 → 512 s) bit hatasıdır, zaman
+  // geçmemiştir: süreklilik korunur. Hat geri dönünce (−2^b) geri gitme zaten süreklilikle bağlanır; yoksa +2^b zaman ekleniyordu.
+  // [lo, hi] (sayaç birimi) içinde ham değerde 2^b olan sapma; yoksa 0. Aradaki atılmış örnekler ham zamandaki sahte boşluğu da
+  // içerebildiğinden gerçek ilerleme 0 ile beklenen arasında kabul edilir, ancak 2^b sapmanın en çok %2 üstünde
+  const bitJ = (lo, hi) => { lo *= unit; hi *= unit; if (!(hi >= 64 * unit && hi > 4 * tol * unit)) return 0;
+    const p2 = Math.pow(2, Math.ceil(Math.log2(Math.max(lo, 1e-9)))); return p2 <= hi && p2 >= 64 * unit ? p2 / unit : 0; };
+  const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, bitJumps = 0, prev = null;
   for (const S of st) {
     if (prev) {
       const ka = prev.e, kb = S.s, du = u[kb] - u[ka], exp = x ? X(kb) - X(ka) : kb - ka;
-      if (du < -tol) { shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
-      else if (du - exp > tol && du > (kb - ka) + tol) { lost += du - Math.max(exp, kb - ka); if (du - exp > maxGap) longGaps++; }   // sayaç fazla ilerledi: kayıp
+      const ex = Math.max(exp, kb - ka), pb = du < -tol && unit && !dec ? bitJ(-du - tol, Math.min(-du + ex, -du * 1.02) + tol) : 0;
+      if (pb) { shift = (T[ka] - u[ka]) + pb; bitJumps++; }   // −2^b bit hatası: önceki hattın kayması korunur
+      else if (du < -tol) { shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
+      else if (du - exp > tol && du > (kb - ka) + tol) {
+        // bit hatası: önceki hattın kayması korunur, yalnız 2^b düşülür (aradaki zaman sayacın kendi ilerlemesinden; ham zamandaki
+        // sahte boşluk eklenmez)
+        const pj = unit && !dec ? bitJ(du - ex - tol, Math.min(du, (du - exp) * 1.02) + tol) : 0;
+        if (pj) { shift = (T[ka] - u[ka]) - pj; bitJumps++; }
+        else { lost += du - Math.max(exp, kb - ka); if (du - exp > maxGap) longGaps++; } }   // sayaç fazla ilerledi: kayıp
     }
     for (const R of S.parts) for (let k = R.a; k < R.b; k++) { T[k] = u[k] + shift; ok[k] = 1; }
     prev = S;
@@ -2821,7 +2842,7 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
     last = k;
   }
   if (last < 0) { for (let k = 0; k < n; k++) T[k] = u[0] + k; } else for (let q = last + 1; q < n; q++) T[q] = T[last] + (x ? X(q) - X(last) : q - last);
-  return {T, glitch, lost, longGaps, resets};
+  return {T, glitch, lost, longGaps, resets, bitJumps};
 }
 function cntGlitchFix(cv, old, M, maxGap, abs, robust) {
   var n = cv.length, sd = function (a) { a = ((a % M) + M) % M; return a >= M / 2 ? a - M : a; }, k;

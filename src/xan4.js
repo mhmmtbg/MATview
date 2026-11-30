@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.71', d: 'Zaman ekseni: saat parametresinde bit hatası sıçramaları zaman sayılmıyor', items: [
+    '“Zaman ekseni yap” ile seçilen saat parametresinde (ör. saniye cinsinden sistem saati) bir bit uzun süre takılı kalınca (bit 9 → +512 s, bit 7 → +128 s) ileri sıçrama gerçek boşluk, geri dönüşü ise sıfırlanma (süreklilik) sayılıyordu: arada kalan aralığa kalıcı +2^b s ekleniyordu (raporda imleçler arası 927 s, sayaç ~407 s). Ham değerde tam 2^b olan sapma artık bit hatası sayılır; zaman sayacın kendi ilerlemesinden alınır, ham zamandaki sahte boşluk eklenmez.',
+    'Eşlemenin hız uydurması ham zamandaki boşluklarda parçalara bölünür: çok sayıda sahte kayıp (çözücü ayıklaması kapalı) eğimi saptırmaz.',
+    'Zaman tanılama raporu: imleçlerde çözücü zamanı ve zaman ekseni parametresinin ham / ayıklanmış değeri; imleçler arası fark kaynağa göre (MATView, çözücü, ham sayaç, satır sayısı); eşlemenin geri gitme / bit hatası / boşluk sayıları. Saat adaylarının imleç anındaki değeri ve “aynı aralıkta çözülen çerçeve” zaman ekseni eşlemesi varken yanlış (eşlenmiş zamanla) aranıyordu, düzeltildi.',
+  ]},
   {v: '2.70', d: 'Sayaç ayıklama: sahte boşluk yanındaki sıçramalar', items: [
     '“Zaman ekseni yap” (ve telemetri çözücüsü): kısa bir bozuk hattın ikinci parçası “eski hatta dönüş” sayılıp aradaki uzun doğru kesim atılabiliyordu (ör. sahte boşluğun hemen ardından 1 s bozuk, 29 s doğru, 0,5 s yine bozuk); artık aradakiler ancak dönülen hattan uzun değilse bozuk sayılır. İki komşusundan kısa ve tutulması sayacın geri gitmesini gerektiren ara kesim de bozuk sayılır. Sistemin kendi zaman sayacıyla yapılan benzetimde (çözücü zamanı %1 hızlı ve ~330 s sahte boşluklu; saatte bit 11 / 17 hataları) sağlam örneklerde hata 0.'
   ]},

@@ -38,6 +38,13 @@ async def main():
         units = await pg.evaluate("S.files.find(f => f.tlm).tlm.ss.units.map(u => u.name)")
         leak = [u for u in units if len(u) > 2 and u in rep] + [n.split('/')[1] for n in names if n.split('/')[1] in rep]
         ok(not leak, 'raporda ad kalmamalı: %s' % leak)
+        # 2.71: zaman ekseni (çerçeve sayacı) eşlemesi varken imleçlerde çözücü zamanı / eşleme değeri ve kaynağa göre fark
+        await pg.evaluate("document.querySelector('#mclose').click()")
+        await pg.evaluate("(async () => { const f = S.files.find(f => f.tlm); const c = f.channels.find(c => c.tlmCol.counter); f.tmap = await timeFromChannel(c, 0.01, 'none'); refreshAll(); })()")
+        await pg.click('#btnSet'); await pg.click('#btnTdiag'); await pg.wait_for_selector('.mx-rep', timeout=60000)
+        rep = await pg.inner_text('.mx-rep'); print(rep[rep.find('ZAMAN EKSENİ'):][:300]); print(rep[rep.find('== İmleç'):])
+        ok('bit hatası sıçraması' in rep and 'çözücü zamanı (eşleme öncesi)' in rep and 'zaman ekseni parametresi' in rep, 'eşlemeli imleç bilgisi')
+        ok('kaynağa göre' in rep and 'ham çerçeve sayacı farkı' in rep, 'kaynağa göre fark')
         ok(not errs, 'sayfa hatası ' + str(errs)); await b.close()
     print('faz31:', 'OK' if not fail else f'{len(fail)} HATA'); sys.exit(1 if fail else 0)
 asyncio.run(main())
