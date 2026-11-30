@@ -52,6 +52,9 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.70', d: 'Sayaç ayıklama: sahte boşluk yanındaki sıçramalar', items: [
+    '“Zaman ekseni yap” (ve telemetri çözücüsü): kısa bir bozuk hattın ikinci parçası “eski hatta dönüş” sayılıp aradaki uzun doğru kesim atılabiliyordu (ör. sahte boşluğun hemen ardından 1 s bozuk, 29 s doğru, 0,5 s yine bozuk); artık aradakiler ancak dönülen hattan uzun değilse bozuk sayılır. İki komşusundan kısa ve tutulması sayacın geri gitmesini gerektiren ara kesim de bozuk sayılır. Sistemin kendi zaman sayacıyla yapılan benzetimde (çözücü zamanı %1 hızlı ve ~330 s sahte boşluklu; saatte bit 11 / 17 hataları) sağlam örneklerde hata 0.'
+  ]},
   {v: '2.69', d: 'Sayaç ayıklama: bit hatasının sahte kayıp sayılması düzeltildi', items: [
     'Telemetri çözücüsü (2.68) uzun, karışık bozuk kesimlerde (birden çok bit) bir bitin ters okunduğu bozuk hattı — ör. bit 11 için tam 2048 çerçeve ileride — “bozuk kesim içinde gerçek kayıp” sayabiliyor, ardından kalıcı +20,48 s kayma bırakıyordu (iki imleç arası 420 s yerine 440 s). Artık tam ±2^b ilerleme kayıp sayılmaz; bozuk kesimin sonunda geri dönmeden biten kısa bit hatası hatları da atılır; geri dönüş eski tüm hatlarda aranır (64 kesim sınırı kalktı). Aynı düzeltme “zaman ekseni yap” eşlemesinde de geçerli.'
   ]},

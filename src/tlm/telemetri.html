@@ -2754,14 +2754,17 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
   for (const R of runs) {
     if (R.len < K) continue;
     if (st.length >= 2 && !near(st[st.length - 1], R)) {
-      const jh = findLane(R); if (jh >= 0 && jh < st.length - 1 - DEPTH) st.length = jh + 1;   // DEPTH'ten eski hat
+      // aradakiler ancak dönülen hattan (yeni parça dahil) uzun değilse bozuktur: kısa bozuk hat uzun doğru hattı silemez
+      // (ör. sahte boşluktan sonra 10 örnek bozuk, 290 doğru, 5 yine bozuk: ikinci bozuk parça "dönüş" sayılıp doğru kesim atılıyordu)
+      const canPop = j => { let m = 0; for (let q = j + 1; q < st.length; q++) m += st[q].len; return m <= st[j].len + R.len; };
+      const jh = findLane(R); if (jh >= 0 && jh < st.length - 1 - DEPTH) { if (canPop(jh)) st.length = jh + 1; }   // DEPTH'ten eski hat
       else for (let j = st.length - 2; j >= Math.max(0, st.length - 1 - DEPTH); j--) {
-        if (near(st[j], R)) { st.length = j + 1; break; }
+        if (near(st[j], R)) { if (canPop(j)) st.length = j + 1; break; }
         // çözücü kipinde (bağımsız zaman yok) bozuk kesim sürerken gerçek çerçeveler de kaybolmuş olabilir: gerçek hat biraz ileride
         // döner. Aradaki kesimlerin hepsi bu ilerlemeden çok büyük sapıyorsa (bit hatası gibi) onlar bozuktur; yeni kesim aynı hattır.
         if (dec) { const d = r[R.a] - r[st[j].e], ref = r[st[j].e], lim = 4 * Math.max(d, tol);
           // tam ±2^b ilerleme bit hatasıdır (ör. bit 11 → 2048 çerçeve sahte kayıp), gerçek kayıp sayılmaz
-          if (d > tol && !isPow2(d) && st.slice(j + 1).every(E => Math.abs(r[E.s] - ref) > lim && Math.abs(r[E.e] - ref) > lim)) { st.length = j + 1; st[j].fwd = (st[j].fwd || 0) + d; st[j].fwdAt = st[j].fwdAt || []; st[j].fwdAt.push(R.a); break; } }
+          if (d > tol && !isPow2(d) && canPop(j) && st.slice(j + 1).every(E => Math.abs(r[E.s] - ref) > lim && Math.abs(r[E.e] - ref) > lim)) { st.length = j + 1; st[j].fwd = (st[j].fwd || 0) + d; st[j].fwdAt = st[j].fwdAt || []; st[j].fwdAt.push(R.a); break; } }
       }
     }
     const top = st[st.length - 1];
@@ -2775,6 +2778,15 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec) {
   // geri dönmeden biten bozuk hat (ör. bozuk kesimin sonunda, hemen ardından gerçek bir kesinti / donma): önceki hattan tam ±2^b
   // sapan ve ondan kısa kesim bozuktur (dönüşü sıfırlanma sanılıp kalıcı kayma bırakıyordu)
   for (let i = 1; i < st.length; i++) if (st[i].len < st[i - 1].len && isPow2(r[st[i].s] - r[st[i - 1].e])) { st.splice(i, 1); i--; }
+  // iki komşusundan da kısa ara kesim: onu tutmak sayacın geri gitmesini (sıfırlanma) gerektiriyor, atmak komşuları doğal (ileri)
+  // bağlıyorsa bozuktur — ör. donma / sahte boşluk yanındaki büyük sıçrama; dönüş hattı ham zamandaki boşluk yüzünden eski hatla aynı
+  // düzeyde olmadığından geri dönüş kuralı yakalamıyordu. Gerçek sıfırlanmada atmak da geri gitmeyi gidermez: korunur.
+  for (let i = 1; i < st.length - 1; i++) {
+    const P = st[i - 1], E = st[i], N = st[i + 1];
+    if (!(E.len < P.len && E.len < N.len)) continue;
+    const back = u[E.s] - u[P.e] < -tol || u[N.s] - u[E.e] < -tol, direct = u[N.s] - u[P.e] >= -tol;
+    if (back && direct) { st.splice(i, 1); i = Math.max(0, i - 2); }
+  }
   if (wantStack) return {longest: st.reduce((A, B) => !A || B.len > A.len ? B : A, null)};
   const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, prev = null;
   for (const S of st) {

@@ -51,6 +51,17 @@ test('karışık bozuk blok + donma + boşluk', 260000, k => 494000 + k, k => { 
   if (k >= 55000 && k < 71500) { const q = rnd(); if (q < 0.35) c = tru ^ (1 << 15); else if (q < 0.5) c = tru ^ (1 << 14); else if (q < 0.6) c = tru ^ (1 << 11); else if (q < 0.7) c = tru + 20000 + (k % 500); }
   else if (k >= 71500 && k < 83500) c = 564000; else if ((k >= 189000 && k < 190500) || (k >= 222000 && k < 223000)) { if (rnd() < 0.6) c = tru ^ (1 << (rnd() < 0.5 ? 15 : 11)); }
   return c; }, k => !(k >= 83500 && k < 95000), 0);
+// sistemin kendi zaman sayacı (kullanıcı görseli; 0,01 s çözünürlük, 10 Hz): çözücü zamanı %1 hızlı ve ~330 s sahte boşluklu; sistem
+// saatinde bit 11 bozuk hat (20,48 s), tekil sıçramalar, sahte boşluğun hemen yanında bit 17 sıçraması (10 örnek bozuk, 290 doğru, 5 bozuk)
+// ve ayrıca donma. Sağlam örnekler sistem saatine gitmeli; donuk örneklerin zamanı bilinemez (ölçülmez).
+for (const frz of [false, true]) { let s3 = 3; const r3 = () => (s3 = (s3 * 16807) % 2147483647) / 2147483647, xs = [], ys = [], tr = [], skip = [];
+  for (let i = 0; i < 26000; i++) { const tau = i * 0.1, sys = 5000 + tau; let y = Math.round(sys * 100), b = false;
+    if (tau >= 596 && tau < 626) { y ^= 1 << 11; b = true; } if (frz && tau >= 1930 && tau < 1960) { y = 693000; b = true; }
+    if ((tau >= 1960 && tau < 1961) || (tau >= 1990 && tau < 1990.5)) { y ^= 1 << 17; b = true; } if (r3() < 0.002) { y ^= 1 << (10 + Math.floor(r3() * 8)); b = true; }
+    xs.push(4940 + 1.0101 * tau + (tau >= 1960 ? 330 : 0)); ys.push(y / 100); tr.push(sys); skip.push(b); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}); let w = 0; for (let i = 0; i < xs.length; i++) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  const nm = 'sistem saati: %1 hız + sahte boşluk + bit 11/17' + (frz ? ' + donma' : '');
+  console.log((w < 1e-6 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 1e-6) bad++; }
 // basamaklı sayaç: 100 Hz okunan, saniyede 10 artan (0,1 s birim) sayaç; uzun bozuk kesimle
 test('basamaklı sayaç (10 sayım/s, 100 Hz okuma)', N, k => 54000 + Math.floor(k / 10), k => { let c = 54000 + Math.floor(k / 10); if (k >= 20000 && k < 36000 && rnd() < 0.7) c ^= 1 << 13; return c; }, null, 0, 0.0101);   // basamak içi ara değer ≤ 1 sayım
 // ham zamanda sahte boşluk (sayaç kesintisiz): sayaç izlenir
