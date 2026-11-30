@@ -108,7 +108,8 @@ async function timeDiagReport(f, opt) {
   vars.forEach((v, i) => {
     if (!v.numeric || withCh.has(i)) return;
     let why;
-    if (tset.has(i) || CNT.test(leaf(v))) why = 'zaman / sayaç vektörü (kanal olarak listelenmez)';
+    if (typeof MATVID_RE !== 'undefined' && MATVID_RE.test(v.name)) why = 'kamera videosu (sol panelde Kamera grubunda)';
+    else if (tset.has(i) || CNT.test(leaf(v))) why = 'zaman / sayaç vektörü (kanal olarak listelenmez)';
     else if (v.count < 2) why = 'tek değer (' + dims(v) + ')';
     else if (v.dims.length > 2) why = (v.dims.length) + ' boyutlu dizi';
     else if (v.clsName === 'uint8' && Math.min(v.dims[0], v.dims[1]) > 1) why = 'byte dizisi (uint8 matris)';

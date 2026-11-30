@@ -206,7 +206,7 @@ async function importFile(file, onProgress) {
   }
   // dosya düzeyi temel uzunluk (cnt'siz kanallar için)
   let baseN = 0;
-  for (const v of mat.vars) if (v.numeric && Math.min(...v.dims) === 1) baseN = Math.max(baseN, v.count);
+  for (const v of mat.vars) if (v.numeric && Math.min(...v.dims) === 1 && !MATVID_RE.test(v.name)) baseN = Math.max(baseN, v.count);
   f.baseN = baseN;
   const sibCache = new Map();   // yapı (ya da düz değişkenler) → o yapıdaki zaman / sayaç vektörlerinin uzunlukları
   const isV = w => w && w.numeric && w.count >= 2 && w.dims.length === 2 && Math.min(w.dims[0], w.dims[1]) === 1;
@@ -223,7 +223,7 @@ async function importFile(file, onProgress) {
     return st;
   };
   for (let vi = 0; vi < mat.vars.length; vi++) {
-    const v = mat.vars[vi]; if (!v.numeric || v.count < 2) continue;
+    const v = mat.vars[vi]; if (!v.numeric || v.count < 2 || MATVID_RE.test(v.name)) continue;
     const full = v.name, m = v.top ? null : DEV_RE.exec(full);
     let pre, dev, rest;
     if (v.top) { pre = v.top; dev = v.top; rest = full.slice(v.top.length + 1) || full; } else if (m) { pre = m[1]; dev = m[2] + m[3] + '_' + m[4]; rest = m[5]; } else { const k = full.indexOf('_'); pre = k > 0 ? full.slice(0, k) : full; dev = pre; rest = k > 0 ? full.slice(k + 1) : full; }
@@ -261,7 +261,29 @@ async function importFile(file, onProgress) {
   f.gcache = gcache;
   await detectTimeVec(f);
   applyTiming(f);
+  try { const vs = await matVideos(mat); if (vs.length) f.videos = vs; } catch (e) { console.warn('kamera videosu okunamadı', e); }
   return f;
+}
+// telemetri tek .mat'ine gömülü kamera videoları (MATView_video_<k>[_pN], _sync, _name; telemetri yazıcısı writeMatVideos)
+const MATVID_RE = /^MATView_video_\d+(_p\d+|_sync|_name)?$/;
+async function matVideos(mat) {
+  const by = new Map();
+  mat.vars.forEach(v => { const m = /^MATView_video_(\d+)(?:_(p\d+|sync|name))?$/.exec(v.name); if (!m || v.top) return;
+    const k = +m[1]; if (!by.has(k)) by.set(k, {parts: [], sync: null, name: null}); const e = by.get(k);
+    if (!m[2]) e.parts.push([1, v]); else if (m[2][0] === 'p') e.parts.push([+m[2].slice(1), v]); else e[m[2]] = v; });
+  const out = [];
+  for (const [k, e] of [...by].sort((a, b) => a[0] - b[0])) {
+    if (!e.parts.length) continue;
+    e.parts.sort((a, b) => a[0] - b[0]);
+    const blobs = []; for (const [, v] of e.parts) blobs.push(await MAT.rawBlob(mat, v));
+    const blob = new Blob(blobs, {type: 'video/mp4'});
+    let name = 'video ' + k;
+    if (e.name) { try { name = new TextDecoder().decode(Uint8Array.from(await MAT.load(mat, e.name))); } catch (_) {} }
+    let sync = null, dur = 0;
+    if (e.sync && e.sync.dims[1] === 2) { const d = await MAT.load(mat, e.sync), K = e.sync.dims[0]; if (K >= 2) { sync = {vid: d.slice(0, K), tel: d.slice(K, 2 * K)}; dur = sync.vid[K - 1]; } }
+    out.push({name, blob, sync, dur: dur || undefined, summary: (blob.size / 1048576).toFixed(1) + ' MB · .mat içinden' + (sync ? ' · kanal zamanıyla eşli' : ''), fromMat: true});
+  }
+  return out;
 }
 // Dosyada zaman vektörü varsa (zaman_s, zaman, time, t, …; MATView'in kaydettiği .mat dahil) örnekleme ondan alınır.
 // Kayıp çerçeve boşlukları paket haritasına (g) çevrilir: boşluktan sonraki örnekler doğru zamanda kalır.
@@ -271,12 +293,32 @@ const TIME_RE = /^(zaman(_s)?|time(_s|_sec)?|t|ts|timestamps?|tvec|t_s|sure_s)$/
 //  2) aynı yapıdaki zaman alanı "<yapı>.t", "<yapı>.zaman_s" … (telemetri tek .mat: birim başına zaman)
 //  3) dosya düzeyinde zaman değişkeni (t, zaman_s, time …)
 // Kullanılan zaman değişkenleri kanal olarak listelenmez.
+// k. en küçük eleman (0 tabanlı), yerinde quickselect (Hoare bölme); a değişir. NaN içermemeli.
+function kthSmallest(a, k) {
+  let lo = 0, hi = a.length - 1;
+  while (hi > lo) {
+    const piv = a[(lo + hi) >> 1]; let i = lo, j = hi;
+    while (i <= j) { while (a[i] < piv) i++; while (a[j] > piv) j--; if (i <= j) { const x = a[i]; a[i] = a[j]; a[j] = x; i++; j--; } }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else return a[k];
+  }
+  return a[k];
+}
 function analyzeTime(t, vi, name) {
   const n = t.length; if (n < 2) return null;
   const d = new Float64Array(Math.min(n - 1, 200000)), st = Math.max(1, Math.floor((n - 1) / d.length));
   for (let k = 0; k < d.length; k++) { const i = k * st; d[k] = t[i + 1] - t[i]; }
-  const ds = Float64Array.from(d).sort(); let dt = ds[ds.length >> 1];
-  if (!(dt > 0)) { let j = 0; while (j < ds.length && !(ds[j] > 0)) j++; dt = ds[(j + ds.length) >> 1]; }   // çok sayıda yinelenen zaman: artan adımların medyanı
+  // medyan adım: sıralama yerine doğrusal seçim (sonuç sıralı dizinin aynı elemanı; büyük dosyada açılışı hızlandırır). NaN varsa sıralama.
+  let dt, hasNaN = false; for (let k = 0; k < d.length; k++) if (d[k] !== d[k]) { hasNaN = true; break; }
+  if (hasNaN) { const ds = Float64Array.from(d).sort(); dt = ds[ds.length >> 1];
+    if (!(dt > 0)) { let j = 0; while (j < ds.length && !(ds[j] > 0)) j++; dt = ds[(j + ds.length) >> 1]; } }
+  else {
+    dt = kthSmallest(Float64Array.from(d), d.length >> 1);
+    if (!(dt > 0)) {   // çok sayıda yinelenen zaman: artan adımların medyanı (sıralı dizide (j + L) >> 1. eleman, j = pozitif olmayanların sayısı)
+      let j = 0; for (let k = 0; k < d.length; k++) if (!(d[k] > 0)) j++;
+      const pos = new Float64Array(d.length - j); let q = 0; for (let k = 0; k < d.length; k++) if (d[k] > 0) pos[q++] = d[k];
+      const r = ((j + d.length) >> 1) - j; dt = pos.length && r < pos.length ? kthSmallest(pos, r) : NaN;
+    }
+  }
   if (!(dt > 0) || !isFinite(dt)) return null;
   // artmalı (yinelenen zamanlar olabilir); büyük sıçramalar = kayıp paketler
   const gaps = []; let bad = 0, dup = 0; for (let i = 1; i < n; i++) { const q = t[i] - t[i - 1]; if (q === 0) dup++; else if (!(q > 0)) { if (++bad > n * 0.001) return null; } else if (q > 1.5 * dt) gaps.push(i); }
@@ -326,6 +368,12 @@ async function detectTimeVec(f) {
     }
     pref.set(v.name, r); return r;
   };
+  // aday zaman vektörleri paralel ön yüklenir (büyük dosyada birim başına bir t okuması; sırayla beklemek açılışı uzatıyordu)
+  { const want = new Set(); if (glob >= 0) want.add(glob);
+    for (const ch of f.channels) { const v = vars[ch.varIdx]; if (!v) continue; const st = v.top ? structT.get(v.top) : prefT(v);
+      for (const ti of [byName.get(v.name + '_t'), byName.get(v.name + '_zaman_s'), byName.get(v.name + '_time'), st]) if (ti != null && ti !== ch.varIdx && vars[ti].count === ch.n) want.add(ti); }
+    const list = [...want]; let k = 0;
+    await Promise.all(Array.from({length: Math.min(8, list.length)}, async () => { while (k < list.length) await tvOf(list[k++]); })); }
   for (const ch of f.channels) {
     const v = vars[ch.varIdx]; if (!v) continue;
     const st = v.top ? structT.get(v.top) : prefT(v);

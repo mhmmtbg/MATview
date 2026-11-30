@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.65', d: 'Tek .mat\'te kamera videosu; büyük .mat daha hızlı açılıyor', items: [
+    'Telemetri tek .mat (Çöz ve dosyalara yaz › Tek .mat ve MATView\'den “Tüm kaydı tek .mat olarak kaydet”) artık kamera videolarını da içerir: MATView_video_<k> (MP4 baytları; 2 GB\'ı aşarsa parçalı), _sync (video ↔ kanal zamanı) ve _name. MATView .mat\'i açınca videolar sol panelde dosyanın Kamera grubunda, kanal zamanıyla eşli oynar; video belleğe kopyalanmadan dosyadan okunur. Önceden video .mat\'e yazılmıyordu.',
+    'Büyük .mat (1,5 GB üstü) açılışı hızlandı: yapıların değişken başlıkları paralel taranıyor (yerel diskte ~2 kat; ağ klasörü ya da virüs tarayıcısı gibi yavaş okumada daha çok), zaman vektörleri paralel okunuyor ve zaman adımı sıralama yerine doğrusal seçimle bulunuyor. 8 GB / 4500 parametreli örnek dosya 3,5 s yerine 1,5 s\'de açıldı.',
+    'Aynı büyük dosya (ad, boyut ve değişiklik zamanı aynı) yeniden açılınca başlık taraması önbellekten gelir (örnekte 1,3 s → 5 ms). Dosya değişirse yeniden taranır; son 30 dosya tutulur.'
+  ]},
   {v: '2.64', d: '2 GB\'ı aşan .mat yapıları: kanallar eksik açılıyordu', items: [
     '.mat okuyucu 2 GB\'tan büyük bir yapıda (ör. büyük telemetri kaydının tek .mat\'inde bir birim) yapının boyutunu yanlış hesaplıyor (32 bit taşma), o yapıyı ve dosyada ondan sonra gelen tüm değişkenleri atlıyordu; kanalların bir kısmı açılmıyordu. Düzeltildi: mevcut dosyalar yeniden kaydetmeden eksiksiz açılır. Aynı düzeltme .mat içeriği düzenleyicisinde de.',
     'Tek .mat / birim .mat yazıcısı: MATLAB MAT v5\'te 2 GB\'tan büyük değişkeni yükleyemediği için 2 GB\'ı aşan birimler artık yapı yerine Birim_ad düz değişkenleri olarak yazılır (önceden sınır 4 GB idi).'

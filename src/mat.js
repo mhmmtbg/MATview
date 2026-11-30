@@ -121,8 +121,8 @@ const MAT = (() => {
     const nt = readTag(dv, o, le); let name = ''; for (let i = 0; i < nt.size; i++) name += String.fromCharCode(dv.getUint8(nt.data + i)); o = nt.next;
     return {t, dv, cls: flags & 0xFF, complex: !!(flags & 0x800), dims, name, o};
   }
-  async function walkLazy(file, off, le, prefix, top, out, depth) {
-    let b = await rd(file, off, 512); let hd = hdrOf(b, le); if (!hd) return -1;
+  async function walkLazy(file, off, le, prefix, top, out, depth, b0) {
+    let b = b0 || await rd(file, off, 512); let hd = hdrOf(b, le); if (!hd) return -1;
     const end = off + hd.t.next; if (hd.empty) return end;
     const name = prefix || hd.name, cls = hd.cls, dims = hd.dims, count = dims.reduce((a, c) => a * c, 1);
     const info = {name, cls, clsName: CLS[cls] || ('cls' + cls), dims, complex: hd.complex, numeric: NUMERIC.has(cls), count, off, endOff: end, compressed: false};
@@ -149,21 +149,63 @@ const MAT = (() => {
     }
     return end;
   }
-  async function openLazy(file, pre) {
-    const le = !(pre[126] === 0x4D && pre[127] === 0x49), head = new TextDecoder('latin1').decode(pre.subarray(0, 116)), vars = [];
+  /* Tarama: üst düzey değişkenler sırayla (her birinin boyutu bir sonrakinin yerini verir), yapıların içi PARALEL
+     (WALK_PAR yapı aynı anda; her yapının alanları kendi içinde sırayla). Okuma gecikmesi yüksek depolamada
+     (ağ klasörü, virüs tarayıcı) açılışı en çok bu hızlandırır. Değişken sırası korunur. */
+  const WALK_PAR = 16;
+  async function openLazy(file, pre, onProgress) {
+    const le = !(pre[126] === 0x4D && pre[127] === 0x49), head = new TextDecoder('latin1').decode(pre.subarray(0, 116));
+    const items = [], jobs = [];
     let o = 128;
     while (o + 8 <= file.size) {
-      const tb = await rd(file, o, 8), t = readTag(new DataView(tb.buffer), 0, le), next = o + t.next;
+      const hb = await rd(file, o, 512), t = readTag(new DataView(hb.buffer, hb.byteOffset, hb.byteLength), 0, le), next = o + t.next;
       if (t.type === 15) {
-        const d0 = o + t.data, info = parseMatrix(await inflate(file.slice(d0, d0 + t.size), 600), le, false);
-        if (info) { info.compOff = d0; info.compSize = t.size; info.compressed = true; vars.push(info);
-          if ((info.cls === 1 || info.cls === 2) && t.size < 1.2e9) { try { walkContainer(await inflate(file.slice(d0, d0 + t.size)), le, info.name, info.name, vars, 0); } catch (e) { info.walkErr = String(e.message || e); } } }
-      } else if (t.type === 14) await walkLazy(file, o, le, null, null, vars, 0);
+        const d0 = o + t.data, info = parseMatrix(await inflate(file.slice(d0, d0 + t.size), 600), le, false), out = [];
+        if (info) { info.compOff = d0; info.compSize = t.size; info.compressed = true; out.push(info);
+          if ((info.cls === 1 || info.cls === 2) && t.size < 1.2e9) { try { walkContainer(await inflate(file.slice(d0, d0 + t.size)), le, info.name, info.name, out, 0); } catch (e) { info.walkErr = String(e.message || e); } } }
+        items.push(out);
+      } else if (t.type === 14) {
+        const out = []; items.push(out);
+        const hd = hdrOf(hb, le);
+        if (hd && !hd.empty && (hd.cls === 1 || hd.cls === 2)) jobs.push({o, hb, out});   // yapı / hücre: sonra paralel
+        else await walkLazy(file, o, le, null, null, out, 0, hb);                        // tek değişken: başlık zaten okundu
+      }
       if (next <= o) break;
       o = next;
     }
+    let k = 0, done = 0;
+    await Promise.all(Array.from({length: Math.min(WALK_PAR, jobs.length)}, async () => {
+      while (k < jobs.length) { const j = jobs[k++]; await walkLazy(file, j.o, le, null, null, j.out, 0, j.hb); done++; if (onProgress) onProgress(done / jobs.length); }
+    }));
+    const vars = items.flat();
     return {file, lazy: true, le, vars, header: head.trim()};
   }
+  /* Tarama dizini önbelleği (IndexedDB): büyük dosya aynı ad + boyut + değişiklik zamanıyla yeniden açılınca başlıklar
+     yeniden taranmaz. Yalnız sıkıştırılmamış dosyalar (değişkenler dosya içi konumlarıyla tutulur, veri tutulmaz); en çok 30 dosya. */
+  const IDX = (() => {
+    let dbp = null;
+    const db = () => dbp || (dbp = new Promise((res, rej) => {
+      if (typeof indexedDB === 'undefined') return rej(new Error('IndexedDB yok'));
+      const q = indexedDB.open('matview-matidx', 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('idx');
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+    }));
+    const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('idx', mode), st = t.objectStore('idx'), r = fn(st); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
+    const key = f => f && f.name != null && f.lastModified ? [f.name, f.size, f.lastModified, 'v1'].join('|') : null;
+    return {
+      key,
+      async get(f) { const k = key(f); if (!k) return null; try { return await tx('readonly', st => st.get(k)) || null; } catch (_) { return null; } },
+      async put(f, m) {
+        const k = key(f); if (!k || m.vars.some(v => v.inline || v.compressed)) return;
+        try {
+          await tx('readwrite', st => st.put({at: Date.now(), le: m.le, header: m.header, vars: m.vars}, k));
+          const all = await tx('readonly', st => st.getAll()), keys = await tx('readonly', st => st.getAllKeys());
+          if (keys.length > 30) { const old = keys.map((kk, i) => [all[i].at, kk]).sort((a, b) => a[0] - b[0]).slice(0, keys.length - 30); await tx('readwrite', st => { old.forEach(x => st.delete(x[1])); return null; }); }
+        } catch (_) {}
+      },
+      async clear() { try { await tx('readwrite', st => st.clear()); } catch (_) {} }
+    };
+  })();
   async function lazyBytes(m, v) {
     if (v.compressed) return inflate(m.file.slice(v.compOff, v.compOff + v.compSize));
     if (v.endOff - v.off > 2.1e9) throw new Error(v.name + ' tek parçada okunamayacak kadar büyük (' + ((v.endOff - v.off) / 1e9).toFixed(1) + ' GB)');
@@ -177,7 +219,10 @@ const MAT = (() => {
       const big = file.size > 1.5e9; // çok büyük dosyalar parça parça okunur
       const m = await H5.open(file, big ? null : new Uint8Array(await file.arrayBuffer())); m.h5 = true; return m;
     }
-    if (file.size >= api.lazyMin) return openLazy(file, pre);
+    if (file.size >= api.lazyMin) {
+      if (api.idxCache) { const c = await IDX.get(file); if (c && c.vars && c.vars.length) return {file, lazy: true, le: c.le, vars: c.vars, header: c.header, fromIdx: true}; }
+      const m = await openLazy(file, pre, api.onScan); if (api.idxCache) IDX.put(file, m); return m;
+    }
     const buf = await file.arrayBuffer();
     const u8 = new Uint8Array(buf);
     const head = new TextDecoder('latin1').decode(u8.subarray(0, 116));
@@ -204,6 +249,20 @@ const MAT = (() => {
     return {buf, u8, le, vars, header: head.trim()};
   }
 
+  // uint8 / int8 değişkenin ham baytları Blob olarak (video gibi büyük veriler; dönüştürme / kopya yok: sıkıştırmasız dosyada File.slice)
+  async function rawBlob(m, v) {
+    if (m.h5 || v.inline) return new Blob([Uint8Array.from(await load(m, v))]);
+    if (v.compressed) {
+      const b = await inflate(m.file ? m.file.slice(v.compOff, v.compOff + v.compSize) : m.u8.subarray(v.compOff, v.compOff + v.compSize));
+      const hd = hdrOf(b, m.le), dt = readTag(hd.dv, hd.o, m.le);
+      if (dt.type === 2 || dt.type === 1) return new Blob([b.subarray(dt.data, dt.data + dt.size)]);
+      return new Blob([Uint8Array.from(parseMatrix(b, m.le, true).data)]);
+    }
+    const b = m.lazy ? await rd(m.file, v.off, 1024) : m.u8.subarray(v.off, Math.min(v.endOff, v.off + 1024));
+    const hd = hdrOf(b, m.le), dt = readTag(hd.dv, hd.o, m.le);
+    if (dt.type === 2 || dt.type === 1) { const a = v.off + dt.data, e = a + dt.size; return m.lazy ? m.file.slice(a, e) : new Blob([m.u8.subarray(a, e)]); }
+    return new Blob([Uint8Array.from(await load(m, v))]);
+  }
   async function load(m, v) {
     if (m.h5) return H5.load(m, v);
     if (v.inline) return parseMatrix(v.inline, m.le, true).data;
@@ -272,7 +331,7 @@ const MAT = (() => {
     return out;
   }
   globalThis.MATinflate = inflate; globalThis.MATreadNumeric = readNumeric;
-  const api = {open, load, inflate, readAll, lazyMin: 1.5e9};
+  const api = {open, load, rawBlob, inflate, readAll, lazyMin: 1.5e9, idxCache: true, onScan: null, IDX};
   return api;
 })();
 if (typeof module !== 'undefined') module.exports = MAT;

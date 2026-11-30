@@ -3536,9 +3536,54 @@ async function writeMatAll(units, sink, fname, opt) {
       await writeFieldData(w, g, tick, pf, opt.cancelled);
     }
   }
+  if (opt.videos && opt.videos.length) await writeMatVideos(w, opt.videos, log, fname);
   await w.close();
 }
 TP.writeMatAll = writeMatAll;
+/* Kamera videoları tek .mat'e (MATView açınca Kamera grubunda kanal zamanıyla eşli oynatır):
+     MATView_video_<k>        uint8 N×1  MP4 dosyasının baytları (2 GB'ı aşarsa _p1, _p2 … parçaları; sırayla birleştirilir)
+     MATView_video_<k>_sync   K×2 double [video_s, kanal_zamanı_s] kare eşlemesi (varsa)
+     MATView_video_<k>_name   uint8 1×L  videonun adı (UTF-8; MATLAB'de char(x'))
+   MATLAB'de MP4'ü dışa almak: fid = fopen('v.mp4','w'); fwrite(fid, MATView_video_1, 'uint8'); fclose(fid);
+   videos: [{name, size, sync: {vid, tel} | null, write: async (w) => yazıcıya MP4 baytları}] */
+async function writeMatVideos(w, videos, log, fname) {
+  var pad = async function (n) { var p = pad8(n) - n; if (p) await w.write(new Uint8Array(p)); };
+  for (var vi = 0; vi < videos.length; vi++) {
+    var V = videos[vi], base = 'MATView_video_' + (vi + 1), total = V.size;
+    if (!(total > 0)) continue;
+    var nmB = utf8enc.encode(V.name || ('video' + (vi + 1)));
+    await w.write(matHead(base + '_name', 9, 1, nmB.length, nmB.length, 2).head); await w.write(nmB); await pad(nmB.length);
+    if (V.sync && V.sync.vid && V.sync.vid.length) {
+      var K = V.sync.vid.length, sd = new Float64Array(2 * K); sd.set(V.sync.vid, 0); sd.set(V.sync.tel, K);
+      await w.write(matHead(base + '_sync', 6, K, 2, sd.byteLength, 9).head); await w.write(new Uint8Array(sd.buffer));
+    }
+    var max = TP.MAT_VAR_MAX, nP = Math.max(1, Math.ceil(total / max)), sz = [];
+    for (var pi0 = 0; pi0 < nP; pi0++) sz.push(Math.min(max, total - pi0 * max));
+    var pi = 0, left = sz[0], wrote = 0;
+    var pname = function (i) { return nP === 1 ? base : base + '_p' + (i + 1); };
+    await w.write(matHead(pname(0), 9, sz[0], 1, sz[0], 2).head);
+    var sw = {
+      write: async function (u8) {
+        while (u8.length && pi < nP) {
+          var n = Math.min(left, u8.length); await w.write(u8.subarray(0, n)); u8 = u8.subarray(n); left -= n; wrote += n;
+          if (left === 0) { await pad(sz[pi]); pi++; if (pi < nP) { left = sz[pi]; await w.write(matHead(pname(pi), 9, sz[pi], 1, sz[pi], 2).head); } }
+        }
+      },
+      close: async function () {}
+    };
+    await V.write(sw);
+    if (wrote !== total) throw new Error(V.name + ': video yazılırken boyut tutmadı (' + wrote + ' / ' + total + ' bayt)');
+    log('BİLGİ', fname + ': kamera videosu ' + (V.name || '') + ' → ' + base + (nP > 1 ? ' (' + nP + ' parça)' : '') + ', ' + fmtBytes(total) + (V.sync ? ', kanal zamanıyla eşli' : ''));
+  }
+}
+function blobVideoSrc(v) {
+  return { name: v.name, size: v.blob.size, sync: v.sync || null, write: async function (w) { var B = 16 << 20; for (var o = 0; o < v.blob.size; o += B) await w.write(new Uint8Array(await v.blob.slice(o, Math.min(v.blob.size, o + B)).arrayBuffer())); } };
+}
+function mwVideoSrc(t, Tper) {
+  if (!t._vflushed) { t.dp.flush(); t.mw.useTs = t.dp.mode !== 'annexb'; t._vflushed = true; }
+  if (!t.mw.sizes.length) return null;
+  return { name: t.name, size: t.mw.header().length + t.mw.rs.size, sync: t.mw.syncMap(Tper), write: async function (w) { await w.write(t.mw.header()); await t.mw.rs.writeTo(w); } };
+}
 /* Bellekte Blob üreten tek dosyalık hedef (MATView'den "tek .mat indir") */
 function BlobSink() { this.parts = []; this.files = []; }
 BlobSink.prototype.open = async function (name) {
@@ -3599,15 +3644,15 @@ async function sessionCmd(msg, prog) {
   }
   if (msg.cmd === 'mat') {
     var sk = new BlobSink(), nm = fileSafe(ss.name) + '_tum.mat';
-    try { await writeMatAll(ss.units, sk, nm, { T: ss.T, cancelled: function () { return CANCELS.has(msg.rq); } }); } finally { CANCELS.delete(msg.rq); }
+    try { await writeMatAll(ss.units, sk, nm, { T: ss.T, videos: (ss.videos || []).map(blobVideoSrc), cancelled: function () { return CANCELS.has(msg.rq); } }); } finally { CANCELS.delete(msg.rq); }
     var r = await sk.finish();
     return { blob: r.blob, name: nm };
   }
   if (msg.cmd === 'matTo') {
-    var tot = matAllSize(ss.units, ss.T), lastP = 0, nm2 = msg.name || fileSafe(ss.name) + '_tum.mat';
+    var tot = matAllSize(ss.units, ss.T) + (ss.videos || []).reduce(function (a, v) { return a + v.blob.size + 512; }, 0), lastP = 0, nm2 = msg.name || fileSafe(ss.name) + '_tum.mat';
     var sk2 = new StreamSink(msg.native ? { native: msg.native } : msg.fh ? { fh: msg.fh } : {}, function (b) { var t = Date.now(); if (prog && t - lastP > 200) { lastP = t; prog(Math.min(1, b / tot)); } });
     var t0 = Date.now();
-    try { await writeMatAll(ss.units, sk2, nm2, { T: ss.T, cancelled: function () { return CANCELS.has(msg.rq); } }); }
+    try { await writeMatAll(ss.units, sk2, nm2, { T: ss.T, videos: (ss.videos || []).map(blobVideoSrc), cancelled: function () { return CANCELS.has(msg.rq); } }); }
     catch (e) { if (sk2.abort) { try { await sk2.abort(); } catch (_) {} } throw e; }
     finally { CANCELS.delete(msg.rq); }
     return { name: nm2, bytes: sk2.bytes, ms: Date.now() - t0, store: ss.store.mode };
@@ -4446,7 +4491,7 @@ async function runJob(job, post) {
       else log('UYARI', vt.name + ': oynatılabilir video karesi bulunamadı (' + videoSummary(vt.dp, null) + ')');
     }
     var sid = ++SESSION_SEQ;
-    SESSIONS.set(sid, { store: store, units: outUnits, T: Tper, name: recName, counterOut: counterOut });
+    SESSIONS.set(sid, { store: store, units: outUnits, T: Tper, name: recName, counterOut: counterOut, videos: vids });
     stats.elapsed = Date.now() - T0;
     log('BİLGİ', 'Tamamlandı. ' + outUnits.length + ' etiket MATView\'e aktarılmaya hazır' + (vids.length ? ', ' + vids.length + ' video' : '') + '. Toplam süre ' + (stats.elapsed / 1000).toFixed(1) + ' sn.');
     flushLogs();
@@ -4481,7 +4526,8 @@ async function runJob(job, post) {
     while (usedNames.has(sm2.toLowerCase())) sm2 = sm + '_' + smk++;
     usedNames.add(sm2.toLowerCase());
     curFile = sm2 + '.mat'; tick(0);
-    await writeMatAll(outUnits, sink, sm2 + '.mat', { T: Tper, tick: tick, log: log });
+    var smVids = []; rawOuts.forEach(function (t) { if (t.dp) { var vs = mwVideoSrc(t, Tper); if (vs) smVids.push(vs); } });
+    await writeMatAll(outUnits, sink, sm2 + '.mat', { T: Tper, tick: tick, log: log, videos: smVids });
     written.push(sm2 + '.mat');
     log('BİLGİ', sm2 + '.mat: tüm etiketler tek dosyada (' + outUnits.length + ' yapı)');
   }
@@ -4494,7 +4540,7 @@ async function runJob(job, post) {
     written.push(rb2 + '.bin');
     log('BİLGİ', rb2 + '.bin: ' + t.rs.frames + ' çerçeveden ' + fmtBytes(t.rs.size) + ' (' + t.rs.size + ' byte) ham veri yazıldı');
     if (t.dp) {
-      t.dp.flush(); t.mw.useTs = t.dp.mode !== 'annexb';
+      if (!t._vflushed) { t.dp.flush(); t.mw.useTs = t.dp.mode !== 'annexb'; t._vflushed = true; }
       if (t.mw.sizes.length) {
         curFile = rb2 + '.mp4'; tick(0);
         await t.mw.writeTo(await sink.open(rb2 + '.mp4'));
