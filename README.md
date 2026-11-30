@@ -40,7 +40,7 @@ Dosyaların gelişi:
 
 Kamera videoları tek .mat'e de yazılır: `MATView_video_<k>` (MP4 baytları, uint8 N×1; 2 GB'ı aşarsa `_p1`, `_p2` … parçaları), `MATView_video_<k>_sync` (K×2: video saniyesi, kanal zamanı) ve `MATView_video_<k>_name` (ad, UTF-8 uint8). MATView .mat'i açınca bunları sol panelde dosyanın **Kamera** grubunda kanal zamanıyla eşli oynatır (video belleğe kopyalanmadan dosyadan okunur). MATLAB'de MP4'ü dışa almak: `fid = fopen('v.mp4','w'); fwrite(fid, MATView_video_1, 'uint8'); fclose(fid);`
 
-**Büyük .mat açılışı**: 1,5 GB üstü dosyalarda yalnız değişken başlıkları taranır; yapıların içi paralel taranır ve aynı dosya (ad + boyut + değişiklik zamanı) yeniden açılınca tarama sonucu önbellekten gelir (son 30 dosya). Zaman vektörleri paralel okunur.
+**Büyük .mat açılışı**: 1,5 GB üstü dosyalarda yalnız değişken başlıkları taranır; yapıların içi paralel taranır ve aynı oturumda aynı dosya (ad + boyut + değişiklik zamanı) yeniden açılınca tarama sonucu bellekteki önbellekten gelir (son 30 dosya; uygulama her açıldığında boş). Zaman vektörleri paralel okunur.
 
 **Canlı bağlantı (seri port / UDP)**: *Aç ▸ Telemetri: canlı bağlantı* ile seri port (COM; baud, veri biti, eşlik, dur biti, akış denetimi) ya da Ethernet UDP (port, yerel IP, kaynak IP süzgeci, multicast) üzerinden gelen akış canlı çözülür. `MATView.exe` bunu kendi içinde yapar (127.0.0.1 üzerinde anahtarlı yerel köprü); tarayıcıda seri port Web Serial ile, UDP indirilebilen küçük bir köprü betiğiyle çalışır.
 

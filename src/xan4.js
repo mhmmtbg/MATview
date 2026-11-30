@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.66', d: '“Zaman ekseni yap”: uzun bozuk sayaç kesimlerinde kayma düzeltildi', items: [
+    '“Bu kanalı dosyanın zaman ekseni yap”: sayaçta bir bit dakikalarca yarı yarıya yüksek okunduğunda (uzun bozuk kesim) eşleme, kesim 3000 örnekten uzunsa bozuk değerleri gerçek sanıp kalıcı sahte sıçrama bırakıyordu (bit 15 için 327,68 s, iki kesimde 655,36 s). Sayaçlar farklı birimlerde farklı sıklıkta örneklendiği için hangi sayacın seçildiğine göre sonuç değişiyor, yeniden uygulamak kanalları kaydırıyordu. Yeni ayıklama hatları kanalın kendi (ham) zamanına göre bulur; eski hatta geri dönen kesim süresi ne olursa olsun bozuk sayılır. Gerçek kayıplar boşluk, sayaç sıfırlanması süreklilik olarak kalır; ham zamandaki sahte boşlukta sayaç izlenir.',
+    'Büyük .mat tarama önbelleği artık yalnız bellekte: uygulama her açıldığında boş başlar (2.65\'in kalıcı önbelleği açılışta silinir). Önbellek zaman bilgisi tutmaz; aynı oturumda aynı dosya yeniden açılınca tarama atlanır.'
+  ]},
   {v: '2.65', d: 'Tek .mat\'te kamera videosu; büyük .mat daha hızlı açılıyor', items: [
     'Telemetri tek .mat (Çöz ve dosyalara yaz › Tek .mat ve MATView\'den “Tüm kaydı tek .mat olarak kaydet”) artık kamera videolarını da içerir: MATView_video_<k> (MP4 baytları; 2 GB\'ı aşarsa parçalı), _sync (video ↔ kanal zamanı) ve _name. MATView .mat\'i açınca videolar sol panelde dosyanın Kamera grubunda, kanal zamanıyla eşli oynar; video belleğe kopyalanmadan dosyadan okunur. Önceden video .mat\'e yazılmıyordu.',
     'Büyük .mat (1,5 GB üstü) açılışı hızlandı: yapıların değişken başlıkları paralel taranıyor (yerel diskte ~2 kat; ağ klasörü ya da virüs tarayıcısı gibi yavaş okumada daha çok), zaman vektörleri paralel okunuyor ve zaman adımı sıralama yerine doğrusal seçimle bulunuyor. 8 GB / 4500 parametreli örnek dosya 3,5 s yerine 1,5 s\'de açıldı.',

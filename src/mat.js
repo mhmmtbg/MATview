@@ -180,30 +180,23 @@ const MAT = (() => {
     const vars = items.flat();
     return {file, lazy: true, le, vars, header: head.trim()};
   }
-  /* Tarama dizini önbelleği (IndexedDB): büyük dosya aynı ad + boyut + değişiklik zamanıyla yeniden açılınca başlıklar
-     yeniden taranmaz. Yalnız sıkıştırılmamış dosyalar (değişkenler dosya içi konumlarıyla tutulur, veri tutulmaz); en çok 30 dosya. */
+  /* Tarama dizini önbelleği: büyük dosya aynı oturumda aynı ad + boyut + değişiklik zamanıyla yeniden açılınca başlıklar yeniden
+     taranmaz. YALNIZ BELLEKTE: uygulama her açıldığında boş başlar (2.65'teki kalıcı IndexedDB önbelleği açılışta silinir).
+     Yalnız sıkıştırılmamış dosyalar (değişkenler dosya içi konumlarıyla, veri tutulmaz); en çok 30 dosya. */
   const IDX = (() => {
-    let dbp = null;
-    const db = () => dbp || (dbp = new Promise((res, rej) => {
-      if (typeof indexedDB === 'undefined') return rej(new Error('IndexedDB yok'));
-      const q = indexedDB.open('matview-matidx', 1);
-      q.onupgradeneeded = () => q.result.createObjectStore('idx');
-      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
-    }));
-    const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('idx', mode), st = t.objectStore('idx'), r = fn(st); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
-    const key = f => f && f.name != null && f.lastModified ? [f.name, f.size, f.lastModified, 'v1'].join('|') : null;
+    const mem = new Map();
+    try { if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('matview-matidx'); } catch (_) {}
+    const key = f => f && f.name != null && f.lastModified ? [f.name, f.size, f.lastModified].join('|') : null;
     return {
       key,
-      async get(f) { const k = key(f); if (!k) return null; try { return await tx('readonly', st => st.get(k)) || null; } catch (_) { return null; } },
+      async get(f) { const k = key(f); const c = k && mem.get(k); return c ? {le: c.le, header: c.header, vars: c.vars.map(v => Object.assign({}, v, {dims: v.dims.slice()}))} : null; },
       async put(f, m) {
         const k = key(f); if (!k || m.vars.some(v => v.inline || v.compressed)) return;
-        try {
-          await tx('readwrite', st => st.put({at: Date.now(), le: m.le, header: m.header, vars: m.vars}, k));
-          const all = await tx('readonly', st => st.getAll()), keys = await tx('readonly', st => st.getAllKeys());
-          if (keys.length > 30) { const old = keys.map((kk, i) => [all[i].at, kk]).sort((a, b) => a[0] - b[0]).slice(0, keys.length - 30); await tx('readwrite', st => { old.forEach(x => st.delete(x[1])); return null; }); }
-        } catch (_) {}
+        mem.delete(k); mem.set(k, {le: m.le, header: m.header, vars: m.vars.map(v => Object.assign({}, v, {dims: v.dims.slice()}))});
+        while (mem.size > 30) mem.delete(mem.keys().next().value);
       },
-      async clear() { try { await tx('readwrite', st => st.clear()); } catch (_) {} }
+      async clear() { mem.clear(); },
+      get size() { return mem.size; }
     };
   })();
   async function lazyBytes(m, v) {

@@ -72,5 +72,5 @@ async function rowT(b) {
 // ana uygulamadaki kopya (store.js) telemetri modülündekiyle aynı olmalı
 { const t = fs.readFileSync(path.join(__dirname, '../src/tlm/telemetri.html'), 'utf8'), s = fs.readFileSync(path.join(__dirname, '../src/store.js'), 'utf8');
   const cut = (x, a, b) => x.slice(x.indexOf(a), x.indexOf(b, x.indexOf(a)));
-  const A = cut(t, 'function cntLane(', 'return on;') + cut(t, 'function cntClean(', 'function cntGlitchFix('), B = cut(s, 'function cntLane(', 'return on;') + cut(s, 'function cntClean(', 'function makeTimeMap(');
+  const A = cut(t, 'function cntLane(', 'return on;') + cut(t, 'function cntClean(', 'function cntGlitchFix('), B = cut(s, 'function cntLane(', 'return on;') + cut(s, 'function cntClean(', '/* "Zaman ekseni yap" eşlemesi için');
   if (A.length < 500 || A !== B) { console.log('HATA: store.js sayaç temizleme kopyası telemetri modülünden farklı'); process.exit(1); } }

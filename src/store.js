@@ -90,6 +90,61 @@ function cntClean(u, maxGap) {
   if (a < 0) { for (k = 0; k < n; k++) T[k] = u[0] + k; } else for (q = a + 1; q < n; q++) T[q] = T[a] + (q - a);
   return { T: T, glitch: glitch, lost: lost, longGaps: longGaps, resets: resets };
 }
+/* "Zaman ekseni yap" eşlemesi için sayaç temizleme (yalnız MATView). Hatlar HAM ZAMANA göre sapmayla bulunur:
+   r = u - m·x (u: sayaç / olağan adım, x: kanalın kendi zamanı, m: ortanca hız); ham zaman kayıp çerçeveleri ve düzensiz örneklemeyi
+   zaten içerdiğinden gerçek hat düz kalır. Kararlı kesimlerden biri eski bir hatta geri dönüyorsa aradakiler süresi ne olursa olsun
+   bozuktur (ör. bir bitin dakikalarca yarı yarıya yüksek okunması; cntClean'in 3000 örneklik geri dönüş sınırı burada kalıcı sahte
+   sıçrama bırakıyordu). Hat değişimlerinde sayacın kendisine bakılır: geri gittiyse sıfırlanma (süreklilik korunur), ham zamandan
+   fazla ilerlediyse gerçek kayıp (boşluk), olağan ilerlediyse ham zamandaki boşluk (sayaç izlenir). Dönüş: cntClean ile aynı. */
+function cntCleanMap(u, maxGap, x) {
+  const n = u.length;
+  let mU = 1;   // ortanca hız (u / s)
+  if (x) { const sl = []; for (let k = 1; k < n && sl.length < 200000; k++) { const du = u[k] - u[k - 1], dx = x[k] - x[k - 1]; if (du > 0 && dx > 0) sl.push(du / dx); } sl.sort((p, q) => p - q); if (sl.length) mU = sl[sl.length >> 1]; }
+  const X = k => x ? x[k] * mU : k;   // beklenen sayaç ilerlemesi
+  const r = new Float64Array(n); for (let k = 0; k < n; k++) r[k] = u[k] - X(k);
+  const dd = []; for (let k = 1; k < n && dd.length < 200000; k++) dd.push(Math.abs(r[k] - r[k - 1])); dd.sort((p, q) => p - q);
+  const d50 = dd.length ? dd[dd.length >> 1] : 0, d75 = dd.length ? dd[Math.floor(dd.length * 0.75)] : 0;
+  const tol = Math.max(1.5, 6 * d50, 2 * d75), K = 4, DEPTH = 16, DRIFT = 2e-4;
+  const slack = (ka, kb) => tol + DRIFT * Math.abs(X(kb) - X(ka));
+  // ardışık örnekleri sürekli olan kesimler
+  const runs = []; let a = 0;
+  for (let k = 1; k <= n; k++) if (k === n || Math.abs(r[k] - r[k - 1]) > slack(k - 1, k)) { runs.push({a, b: k, len: k - a}); a = k; }
+  // kararlı kesimler yığını: yeni kesim son DEPTH kesimden birinin hattına dönüyorsa aradakilerin hepsi bozuk
+  const near = (S, R) => Math.abs(r[R.a] - r[S.e]) <= slack(S.e, R.a), st = [];
+  for (const R of runs) {
+    if (R.len < K) continue;
+    if (st.length >= 2 && !near(st[st.length - 1], R)) {
+      for (let j = st.length - 2; j >= Math.max(0, st.length - 1 - DEPTH); j--) if (near(st[j], R)) { st.length = j + 1; break; }
+    }
+    const top = st[st.length - 1];
+    if (top && near(top, R)) { top.parts.push(R); top.e = R.b - 1; top.len += R.len; }
+    else st.push({s: R.a, e: R.b - 1, len: R.len, parts: [R]});
+  }
+  // kayıt bozuk bir kesimle başlıyorsa: baştaki kısa kesim, ardından gelen daha uzun hatla bit hatası kadar farklıysa bozuk
+  const bitLike = v => { v = Math.abs(v); if (v < 6) return false; const p2 = Math.pow(2, Math.round(Math.log2(v))); return Math.abs(v - p2) <= Math.max(4, v / 64); };
+  while (st.length >= 2 && st[0].len < st[1].len && bitLike(r[st[1].s] - r[st[0].e])) st.shift();
+  const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = 0, longGaps = 0, resets = 0, prev = null;
+  for (const S of st) {
+    if (prev) {
+      const ka = prev.e, kb = S.s, du = u[kb] - u[ka], exp = x ? X(kb) - X(ka) : kb - ka;
+      if (du < -tol) { shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
+      else if (du - exp > tol && du > (kb - ka) + tol) { lost += du - Math.max(exp, kb - ka); if (du - exp > maxGap) longGaps++; }   // sayaç fazla ilerledi: kayıp
+    }
+    for (const R of S.parts) for (let k = R.a; k < R.b; k++) { T[k] = u[k] + shift; ok[k] = 1; }
+    prev = S;
+  }
+  // atılan örnekler: komşu kabul edilenler arasında doğrusal; uçlarda olağan adım
+  let glitch = 0, last = -1;
+  for (let k = 0; k < n; k++) {
+    if (!ok[k]) { glitch++; continue; }
+    if (last < 0) { for (let q = 0; q < k; q++) T[q] = T[k] - (x ? X(k) - X(q) : k - q); }
+    else if (k - last > 1) { const span = x ? X(k) - X(last) : 0;   // ham zamana göre (kayıp / düzensiz aralıklar korunur)
+      for (let q = last + 1; q < k; q++) T[q] = T[last] + (span > 0 ? (X(q) - X(last)) / span : (q - last) / (k - last)) * (T[k] - T[last]); }
+    last = k;
+  }
+  if (last < 0) { for (let k = 0; k < n; k++) T[k] = u[0] + k; } else for (let q = last + 1; q < n; q++) T[q] = T[last] + (x ? X(q) - X(last) : q - last);
+  return {T, glitch, lost, longGaps, resets};
+}
 function makeTimeMap(xs0, ys0, info) {
   info = info || {};
   // geçerli noktalar (aynı x'te tekrarlar tek)
@@ -103,7 +158,7 @@ function makeTimeMap(xs0, ys0, info) {
   // örnek başına sayaç: bozuk değerler (bit hataları, kısa süre anlamsız kesimler) ayıklanır, ileri sıçrama gerçek boşluktur
   // (MATLAB'de plot(sayaç, x) ile aynı), geri gitmede (sıfırlanma) süreklilik korunur
   const u = new Float64Array(n); for (let i = 0; i < n; i++) u[i] = Y0[i] / s0;
-  const cc = cntClean(u, 1000), Xa = Float64Array.from(X0), Ya = new Float64Array(n), N = n;
+  const cc = cntCleanMap(u, 1000, X0), Xa = Float64Array.from(X0), Ya = new Float64Array(n), N = n;
   for (let i = 0; i < n; i++) Ya[i] = cc.T[i] * s0;
   if (info.zero) { const y0 = Ya[0]; for (let i = 0; i < N; i++) Ya[i] -= y0; info.off = -y0; }
   const seg = (A, v) => { let lo = 0, hi = N - 2; while (lo < hi) { const md = (lo + hi + 1) >> 1; if (A[md] <= v) lo = md; else hi = md - 1; } return lo; };
