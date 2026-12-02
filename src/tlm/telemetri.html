@@ -2820,20 +2820,39 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   // eşlemede ileri sıçramanın fazlası ham değerde tam ±2^b ise (ör. saniye cinsinden saatte bit 9 → 512 s) bit hatasıdır, zaman
   // geçmemiştir: süreklilik korunur. Hat geri dönünce (−2^b) geri gitme zaten süreklilikle bağlanır; yoksa +2^b zaman ekleniyordu.
   const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, bitJumps = 0, prev = null;
+  // ev: eşlemede son kayma olayı. Bit hatası çifti iki ayrı karar olarak görülebilir (ileri sıçrama boşluk sanılır, dönüşü 2^b
+  // tanınır ya da tersi): o zaman bozuk hat kalıcı ±2^b kayma bırakıyordu (2.74: imleçler arası 424 s, saat 420 s, fark tam 4 s).
+  // Dönüş, önceki olayın tersi olarak açıklanıyorsa ikisi birlikte geri alınır: bozuk hattın zamanı düzeltilir, eski kayma sürer.
+  let ev = null;
   for (const S of st) {
     if (prev) {
       const ka = prev.e, kb = S.s, du = u[kb] - u[ka], exp = x ? X(kb) - X(ka) : kb - ka;
       const ex = Math.max(exp, kb - ka), pb = du < -tol && unit && !dec ? bitJ(-du - tol, Math.min(-du + ex, -du * 2) + tol) : 0;
       // geri gitme gerçek boşluk olamaz: aradaki (atılmış örnekler, sahte boşluk) gerçek ilerleme 0 … ham zaman aralığında herhangi
       // bir değer olabilir; −2^b ile açıklanıyorsa bit hatasının dönüşüdür (2.71'de %2 sınırı: uzun bozuk kesimden dönüşte +5 s)
-      if (pb) { shift = (T[ka] - u[ka]) + pb; bitJumps++; }
-      else if (du < -tol) { shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
+      if (pb) {
+        if (ev && (ev.t === 'f' || ev.t === 'n') && ev.du - pb >= -tol && ev.du - pb <= ev.ex + tol) {   // önceki ileri adım aslında +2^b idi
+          for (let q = ev.kb; q <= ka; q++) if (ok[q]) T[q] -= pb;
+          if (ev.t === 'f') { lost -= ev.add; if (ev.long) longGaps--; } shift = ev.sh; ev = null;
+        } else { ev = {t: 'b', sh: shift, pb}; shift = (T[ka] - u[ka]) + pb; }
+        bitJumps++;
+      }
+      else if (du < -tol) {
+        // çözücüde: çerçeve sayacının 2^b'lik (ya da saatlerce) geri sıçraması sıfırlanma değil bozukluktur; ayrıca sayılmaz
+        shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; ev = null; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
       else if (du - exp > tol && du > (kb - ka) + tol) {
         // bit hatası: önceki hattın kayması korunur, yalnız 2^b düşülür (aradaki zaman sayacın kendi ilerlemesinden; ham zamandaki
         // sahte boşluk eklenmez)
         const pj = unit && !dec ? bitJ(du - ex - tol, Math.min(du, (du - exp) * 1.02) + tol) : 0;
-        if (pj) { shift = (T[ka] - u[ka]) - pj; bitJumps++; }
-        else { lost += du - Math.max(exp, kb - ka); if (du - exp > maxGap) longGaps++; } }   // sayaç fazla ilerledi: kayıp
+        if (ev && ev.t === 'b' && du - ev.pb >= -tol && du - ev.pb <= ex + tol) { shift = ev.sh; ev = null; bitJumps++; }   // −2^b'nin dönüşü
+        else if (pj) { ev = {t: 'p', sh: shift}; shift = (T[ka] - u[ka]) - pj; bitJumps++; }
+        else if (dec && du - exp > 4194304) { shift = (T[ka] + Math.max(exp, 1)) - u[kb]; resets++; ev = null; }   // 2^22 çerçeveden (~12 sa) uzun “kesinti” bozukluktur
+        else { const add = du - Math.max(exp, kb - ka), lg = du - exp > maxGap; lost += add; if (lg) longGaps++; ev = unit && !dec ? {t: 'f', sh: shift, du, ex, kb, add, long: lg} : null; } }   // sayaç fazla ilerledi: kayıp
+      else if (unit && !dec && du >= 64) {
+        // ham zamanın izin verdiği ilerleme (çözücünün sahte boşluğu +2^b'yi gizleyebilir): olay olarak tutulur; önceki −2^b'nin dönüşüyse kapanır
+        if (ev && ev.t === 'b' && du - ev.pb >= -tol && du - ev.pb <= ex + tol) { shift = ev.sh; ev = null; bitJumps++; }
+        else ev = {t: 'n', sh: shift, du, ex, kb};
+      }
     }
     for (const R of S.parts) for (let k = R.a; k < R.b; k++) { T[k] = u[k] + shift; ok[k] = 1; }
     prev = S;
@@ -2881,6 +2900,10 @@ function cntGlitchFix(cv, old, M, maxGap, abs, robust) {
   var u = new Float64Array(n); u[0] = cv[0]; for (k = 1; k < n; k++) u[k] = u[k - 1] + sd(cv[k] - cv[k - 1]);
   // robust (varsayılan): uzun bozuk / donmuş kesimlere dayanıklı ayıklama (cntCleanMap); kapalıysa 2.58–2.67'deki cntClean
   var cc = robust ? cntCleanMap(u, maxGap) : cntClean(u, maxGap), T = cc.T, glitch = cc.glitch, lost = cc.lost, longGaps = cc.longGaps, resets = cc.resets;
+  // sayaç çok bozuksa (değerlerin çoğu bozuk; ayıklama bozuk hatları gerçek sanıp milyarlarca çerçevelik “kesinti” bulabiliyordu)
+  // ayıklama uygulanmaz: ham kural (sıçramalar en çok maxGap kayıp) kalır, zaman için bir saat parametresi önerilir
+  var spanOld = old[n - 1] - old[0], spanNew = T[n - 1] - T[0];
+  if (robust && (glitch > 0.35 * n || (glitch > 0.1 * n && spanNew > 3 * spanOld + 10 * maxGap))) return { map: null, unreliable: true, glitch: glitch, lost: lost, longGaps: longGaps, resets: resets, base: abs && n ? cv[0] : 0, spanNew: spanNew, spanOld: spanOld };
   var base = abs ? T[0] : 0, nw = new Float64Array(n);
   for (k = 0; k < n; k++) nw[k] = T[k] - T[0] + base;   // mutlak: zaman = sayaç × periyot
   // değişim noktaları: eski tF → fark (yeni − eski)
@@ -4645,6 +4668,7 @@ async function runJob(job, post) {
   // boşluklar kaldırılır; zaman sütunlarına (birim t, kendi zamanı, video eşlemesi) okunurken uygulanır
   if (cntEnabled && S.cntGlitchFix !== false && frCv.length > 2) {
     var fx = cntGlitchFix(frCv, frOld, cntMod, cntMaxGap, !!S.cntAbsTime, S.cntRobust !== false); tBase = fx.base || 0;
+    if (fx.unreliable) { stats.cntUnreliable = Math.round(100 * fx.glitch / Math.max(1, frCv.length)); log('UYARI', 'Çerçeve sayacı çok bozuk (değerlerin ~%' + stats.cntUnreliable + '\'i tutarsız): sayaç ayıklaması uygulanmadı, zaman ham sayaçla (sıçramalar en çok ' + cntMaxGap + ' çerçeve kayıp) hesaplandı. Doğru zaman için MATView\'de bir saat parametresini “zaman ekseni yap” ile kullanın.'); }
     if (fx.map) {
       unitOrder.forEach(function (u) { if (u.tCol) u.tCol.tmapF = fx.map; u.cols.forEach(function (c) { if (c.tc) c.tc.tmapF = fx.map; }); });
       videoOuts.forEach(function (vt) { vt.mw.tf = vt.mw.tf.map(function (x) { return isFinite(x) ? fx.map(x) : x; }); });
@@ -4669,7 +4693,7 @@ async function runJob(job, post) {
     stats.elapsed = Date.now() - T0;
     log('BİLGİ', 'Tamamlandı. ' + outUnits.length + ' etiket MATView\'e aktarılmaya hazır' + (vids.length ? ', ' + vids.length + ' video' : '') + '. Toplam süre ' + (stats.elapsed / 1000).toFixed(1) + ' sn.');
     flushLogs();
-    var dinfo = { periodMs: Tper * 1000, periodSet: +S.framePeriodMs > 0, counter: S.counterEnabled ? (S.counterType || 'uint16') : null, frameTypes: fts.length, lost: stats.lost, lostRaw: stats.lostRaw, cntGlitch: stats.cntGlitch || 0, cntLong: stats.cntLong || 0, cntResets: stats.cntResets || 0, absBase: tBase, cntJumps: stats.cntJumps || 0, cntDup: stats.cntDup || 0, cntMaxGap: cntMaxGap, cntFixOn: S.cntGlitchFix !== false, cntRobustOn: S.cntRobust !== false, skipped: stats.skipped, unknownId: stats.unknownId, packetsOk: stats.packetsOk, packetsDropped: stats.packetsDropped,
+    var dinfo = { periodMs: Tper * 1000, periodSet: +S.framePeriodMs > 0, counter: S.counterEnabled ? (S.counterType || 'uint16') : null, frameTypes: fts.length, lost: stats.lost, lostRaw: stats.lostRaw, cntGlitch: stats.cntGlitch || 0, cntLong: stats.cntLong || 0, cntResets: stats.cntResets || 0, absBase: tBase, cntJumps: stats.cntJumps || 0, cntDup: stats.cntDup || 0, cntMaxGap: cntMaxGap, cntFixOn: S.cntGlitchFix !== false, cntUnreliable: stats.cntUnreliable || 0, cntRobustOn: S.cntRobust !== false, skipped: stats.skipped, unknownId: stats.unknownId, packetsOk: stats.packetsOk, packetsDropped: stats.packetsDropped,
       types: (stats.types || []).map(function (t) { return { frames: t.count }; }) };   // zaman tanılama raporu için (ad içermez)
     return { stats: stats, files: [], folder: job.folderName, session: { id: sid, name: recName, label: job.label || recName, T: Tper, frames: stats.frames, span: tF + 1, t0f: tBase, units: describeUnits(outUnits), diag: dinfo }, videos: vids };
   }

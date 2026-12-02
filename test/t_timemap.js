@@ -110,5 +110,16 @@ for (const [pg, lim] of [[0.05, 0.02], [0.2, 0.02], [0.35, 0.5]]) { const N = 20
   for (let i = 0; i < N; i += 3) w = Math.max(w, Math.abs(M.fwd(xs[i]) - (5600 + i * 0.005)));
   const ok = back === 0 && w < lim, nm = 'bozuk saat %' + pg * 100 + ' + sık sahte boşluk';
   console.log((ok ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s · geri adım ' + back); if (!ok) bad++; }
+// +2^b kesimi (4 s) ileri sıçramasında araya bozuk örnekler ve çözücüde sahte boşluk girer (ileri sıçrama bit hatası olarak
+// tanınamaz, boşluk sayılır), dönüşü −4 s bit hatası olarak tanınır: 2.74'te kesimden sonrası kalıcı +4 s (424 / 420 s)
+for (const [amp, fk] of [[4, 9], [8, 6], [-4, 9]]) { const xs = [], ys = [], tr = [], skip = []; let fake = 0, q = 5;
+  for (let i = 0; i < 240000; i++) { const tau = i * 0.005, sys = 5577 + tau; let y = sys;
+    if (tau >= 500 && tau < 520) y = sys + amp;
+    if (tau >= 499.9 && tau < 500.05) { q = (q * 48271) % 2147483647; y = sys + (q % 97) - 48; }
+    if (Math.abs(tau - 499.95) < 0.0025) fake += fk; if (i % 300 === 11) fake += 0.4 + (i % 7) / 10;
+    xs.push(1.02 * tau + fake); ys.push(y); tr.push(sys); skip.push(y !== sys); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  const nm = (amp > 0 ? '+' : '') + amp + ' s kesim, girişte bozukluk + ' + fk + ' s sahte boşluk';
+  console.log((w < 0.05 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 0.05) bad++; }
 if (bad) { console.log('HATALI', bad); process.exit(1); }
 console.log('OK');

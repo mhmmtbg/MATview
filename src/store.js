@@ -206,20 +206,39 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   // eşlemede ileri sıçramanın fazlası ham değerde tam ±2^b ise (ör. saniye cinsinden saatte bit 9 → 512 s) bit hatasıdır, zaman
   // geçmemiştir: süreklilik korunur. Hat geri dönünce (−2^b) geri gitme zaten süreklilikle bağlanır; yoksa +2^b zaman ekleniyordu.
   const T = new Float64Array(n), ok = new Uint8Array(n); let shift = 0, lost = lostIn, longGaps = 0, resets = 0, bitJumps = 0, prev = null;
+  // ev: eşlemede son kayma olayı. Bit hatası çifti iki ayrı karar olarak görülebilir (ileri sıçrama boşluk sanılır, dönüşü 2^b
+  // tanınır ya da tersi): o zaman bozuk hat kalıcı ±2^b kayma bırakıyordu (2.74: imleçler arası 424 s, saat 420 s, fark tam 4 s).
+  // Dönüş, önceki olayın tersi olarak açıklanıyorsa ikisi birlikte geri alınır: bozuk hattın zamanı düzeltilir, eski kayma sürer.
+  let ev = null;
   for (const S of st) {
     if (prev) {
       const ka = prev.e, kb = S.s, du = u[kb] - u[ka], exp = x ? X(kb) - X(ka) : kb - ka;
       const ex = Math.max(exp, kb - ka), pb = du < -tol && unit && !dec ? bitJ(-du - tol, Math.min(-du + ex, -du * 2) + tol) : 0;
       // geri gitme gerçek boşluk olamaz: aradaki (atılmış örnekler, sahte boşluk) gerçek ilerleme 0 … ham zaman aralığında herhangi
       // bir değer olabilir; −2^b ile açıklanıyorsa bit hatasının dönüşüdür (2.71'de %2 sınırı: uzun bozuk kesimden dönüşte +5 s)
-      if (pb) { shift = (T[ka] - u[ka]) + pb; bitJumps++; }
-      else if (du < -tol) { shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
+      if (pb) {
+        if (ev && (ev.t === 'f' || ev.t === 'n') && ev.du - pb >= -tol && ev.du - pb <= ev.ex + tol) {   // önceki ileri adım aslında +2^b idi
+          for (let q = ev.kb; q <= ka; q++) if (ok[q]) T[q] -= pb;
+          if (ev.t === 'f') { lost -= ev.add; if (ev.long) longGaps--; } shift = ev.sh; ev = null;
+        } else { ev = {t: 'b', sh: shift, pb}; shift = (T[ka] - u[ka]) + pb; }
+        bitJumps++;
+      }
+      else if (du < -tol) {
+        // çözücüde: çerçeve sayacının 2^b'lik (ya da saatlerce) geri sıçraması sıfırlanma değil bozukluktur; ayrıca sayılmaz
+        shift = (T[ka] + Math.max(exp, kb - ka > 0 ? 1 : 0)) - u[kb]; resets++; ev = null; }   // sayaç geri gitti: sıfırlanma, kesintisiz devam
       else if (du - exp > tol && du > (kb - ka) + tol) {
         // bit hatası: önceki hattın kayması korunur, yalnız 2^b düşülür (aradaki zaman sayacın kendi ilerlemesinden; ham zamandaki
         // sahte boşluk eklenmez)
         const pj = unit && !dec ? bitJ(du - ex - tol, Math.min(du, (du - exp) * 1.02) + tol) : 0;
-        if (pj) { shift = (T[ka] - u[ka]) - pj; bitJumps++; }
-        else { lost += du - Math.max(exp, kb - ka); if (du - exp > maxGap) longGaps++; } }   // sayaç fazla ilerledi: kayıp
+        if (ev && ev.t === 'b' && du - ev.pb >= -tol && du - ev.pb <= ex + tol) { shift = ev.sh; ev = null; bitJumps++; }   // −2^b'nin dönüşü
+        else if (pj) { ev = {t: 'p', sh: shift}; shift = (T[ka] - u[ka]) - pj; bitJumps++; }
+        else if (dec && du - exp > 4194304) { shift = (T[ka] + Math.max(exp, 1)) - u[kb]; resets++; ev = null; }   // 2^22 çerçeveden (~12 sa) uzun “kesinti” bozukluktur
+        else { const add = du - Math.max(exp, kb - ka), lg = du - exp > maxGap; lost += add; if (lg) longGaps++; ev = unit && !dec ? {t: 'f', sh: shift, du, ex, kb, add, long: lg} : null; } }   // sayaç fazla ilerledi: kayıp
+      else if (unit && !dec && du >= 64) {
+        // ham zamanın izin verdiği ilerleme (çözücünün sahte boşluğu +2^b'yi gizleyebilir): olay olarak tutulur; önceki −2^b'nin dönüşüyse kapanır
+        if (ev && ev.t === 'b' && du - ev.pb >= -tol && du - ev.pb <= ex + tol) { shift = ev.sh; ev = null; bitJumps++; }
+        else ev = {t: 'n', sh: shift, du, ex, kb};
+      }
     }
     for (const R of S.parts) for (let k = R.a; k < R.b; k++) { T[k] = u[k] + shift; ok[k] = 1; }
     prev = S;

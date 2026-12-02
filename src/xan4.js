@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.75', d: 'Zaman ekseni: sahte boşluğa gizlenen bit hatası; çok bozuk çerçeve sayacında ayıklama devre dışı', items: [
+    '“Zaman ekseni yap”: saatte +2^b’lik bozuk kesimin başı çözücünün sahte boşluğuna denk gelince ileri sıçrama olağan ilerleme sayılıyor, yalnız dönüşü bit hatası olarak tanınıyordu: kesimden sonrası kalıcı +2^b kayıyordu (raporda imleçler arası 424 s, saat ve sayaç 420 s; fark tam 4 s = 2²). Dönüş önceki ileri adımla birlikte açıklanıyorsa ikisi birlikte geri alınır (tersi de: −2^b kesimin dönüşü sahte boşluğa gizlenince).',
+    'Çözücü: çerçeve sayacı çok bozuksa (değerlerin %35’ten fazlası tutarsız ya da %10’dan fazlası tutarsızken ayıklanan süre ham kuralın 3 katından uzun) ayıklama uygulanmaz, ham kural kalır ve günlüğe uyarı yazılır: dayanıklı ayıklama bozuk hatları gerçek sanıp 2³¹ çerçevelik “doğrulanmış kesinti”lerle kaydı milyarlarca saniyeye uzatabiliyordu. Zaman tanılama raporunda “SAYAÇ ÇOK BOZUK” olarak görünür; doğru zaman için saat parametresiyle “zaman ekseni yap” kullanılır.',
+    'Çözücü: 2^22 çerçeveden (~12 saat) uzun ileri sayaç sıçraması kesinti sayılmaz.',
+  ]},
   {v: '2.74', d: 'Telemetri: sık sayaç bit hatasında zaman geri gitmez; zaman tanılama raporu hatası düzeltildi', items: [
     '“Telemetri çöz ve MATView’de aç”ta çözücü sayaç ayıklaması açıkken (önerilen) sık bit hatalı kesimlerde bozuk sayaç değerleri bazen kabul ediliyor, çerçeve zamanı geri gidiyordu (197, 198, 199, 1224, 201…): grafiklerde çizgiler zamanda ileri geri gidip yatay karmaşa oluşturuyordu. Ayıklanmış çerçeve zamanı artık hiç geri gitmez (en uzun azalmayan dizi tutulur, kalanlar bozuk sayılıp aradeğerlenir).',
     'Aynı durumda zaman tanılama raporu “Cannot read properties of undefined (reading \'0\')” hatası veriyordu (ayıklanan çerçeve zamanları kesirli olunca boşluk sınıflaması); düzeltildi.',
