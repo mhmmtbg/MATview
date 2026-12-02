@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.77', d: 'Zaman ekseni: atılan iyi saat değerleri en uzun tutarlı diziyle geri alınır; raporda imleç çevresi', items: [
+    '“Zaman ekseni yap”: iki kabul edilen saat değeri arasındaki atılmış değerlerden, kesin artan ve her adımda ham zamanın izin verdiğinden fazla ilerlemeyen en uzun dizi geri kabul edilir (2.76’da sırayla bakılıyordu: araya giren tek bozuk değer arkasındaki iyi değerleri engelliyordu; raporda imleç noktasında hâlâ 1,6 s sapma). Donmuş değerler (artmayan) ve bozuk sıçramalar diziye giremez.',
+    'Zaman tanılama raporu: her imleçte zaman ekseni eşlemesinin o örneği kabul mü ettiği yoksa aradeğerlediği, eşlenmiş − ham farkı, en yakın kabul edilen örnekler, ±200 örnekteki kabul oranı ve ±12 örneklik çevre tablosu (yalnız imleçteki örneğe göre farklar; ad ve ölçüm değeri yok).',
+  ]},
   {v: '2.76', d: 'Zaman ekseni: sık bozuk okunan kesimde iyi saat değerleri korunur', items: [
     '“Zaman ekseni yap”: saatin sık bozuk okunduğu kesimlerde (her 2.–3. değer bozuk) iyi değerler kısa parçalar halinde kaldığı için atılıyor, zamanları komşulardan tahmin ediliyordu; kesimde gerçek veri kaybı varsa tahmin saniyelerce sapıyordu (raporda imleç noktasında saat 5577,65 iken eşlenmiş 5581,69 → imleçler arası 415,8 s; saat ve sayaç 419,8 s). Komşu kabul edilen değerlerin arasına artan sırayla ve ham zamanın izin verdiği ilerlemeyle oturan değerler artık kabul edilir.',
   ]},

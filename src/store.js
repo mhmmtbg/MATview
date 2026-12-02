@@ -254,8 +254,23 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
     for (let k = 0; k < n; k++) {
       if (ok[k]) { lst = k; continue; }
       const b2 = nxt[k]; if (lst < 0 || b2 < 0 || T[lst] - u[lst] !== T[b2] - u[b2]) continue;
-      const fits = dec ? v => v >= T[lst] + minStep * (k - lst) - 0.5 && v <= T[b2] - minStep * (b2 - k) + 0.5
-        : v => v >= T[lst] && v <= T[b2] && v - T[lst] <= X(k) - X(lst) + tol && T[b2] - v <= X(b2) - X(k) + tol;
+      if (!dec) {
+        // eşleme: boşluktaki adaylardan (iki kabul arasına sığanlar) kesin artan ve her adımda ham zamanın izin verdiğinden
+        // fazla ilerlemeyen en uzun dizi; açgözlü seçimde araya giren tek bozuk değer arkasındaki iyi değerleri engelliyordu
+        // (2.76: imleçte hâlâ 1,6 s). Donmuş değer (artmıyor) ve bozuk sıçrama (fazla ilerliyor) diziye giremez
+        const sh = T[lst] - u[lst], lo = T[lst], hi = T[b2], cand = [];
+        for (let q = k; q < b2; q++) { const v = u[q] + sh; if (v > lo && v < hi) cand.push(q); }
+        const step = (p0, v0, q, v) => v > v0 && v - v0 <= X(q) - X(p0) + tol;
+        if (cand.length) {
+          const L = new Int32Array(cand.length), pv = new Int32Array(cand.length).fill(-1); let best = -1, bl = 0;
+          for (let c = 0; c < cand.length; c++) { const q = cand[c], v = u[q] + sh; L[c] = step(lst, lo, q, v) ? 1 : 0; if (!L[c]) continue;
+            for (let d = c - 1; d >= 0 && d >= c - 400; d--) if (L[d] && L[d] + 1 > L[c] && step(cand[d], u[cand[d]] + sh, q, v)) { L[c] = L[d] + 1; pv[c] = d; }
+            if (L[c] > bl && step(q, v, b2, hi)) { bl = L[c]; best = c; } }
+          for (let c = best; c >= 0; c = pv[c]) { const q = cand[c]; T[q] = u[q] + sh; ok[q] = 1; }
+        }
+        lst = b2; k = b2; continue;
+      }
+      const fits = v => v >= T[lst] + minStep * (k - lst) - 0.5 && v <= T[b2] - minStep * (b2 - k) + 0.5;
       const v = u[k] + (T[lst] - u[lst]);
       if (fits(v)) { T[k] = v; ok[k] = 1; lst = k; }
     }
@@ -282,7 +297,7 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
     last = k;
   }
   if (last < 0) { for (let k = 0; k < n; k++) T[k] = u[0] + k; } else for (let q = last + 1; q < n; q++) T[q] = T[last] + (x ? X(q) - X(last) : q - last);
-  return {T, glitch, lost, longGaps, resets, bitJumps};
+  return {T, ok, glitch, lost, longGaps, resets, bitJumps};
 }
 function makeTimeMap(xs0, ys0, info) {
   info = info || {};
@@ -299,6 +314,7 @@ function makeTimeMap(xs0, ys0, info) {
   const u = new Float64Array(n); for (let i = 0; i < n; i++) u[i] = Y0[i] / s0;
   const cc = cntCleanMap(u, 1000, X0, s0 / (info.scale || 1)), Xa = Float64Array.from(X0), Ya = new Float64Array(n), N = n;
   for (let i = 0; i < n; i++) Ya[i] = cc.T[i] * s0;
+  const Yc = Float64Array.from(Ya);   // tanılama: izotonik düzeltme öncesi
   // eşlenmiş zaman ham zamanla birlikte artmalı (geri giderse çizgiler geri döner, zaman → örnek araması bozulur): eşit ağırlıklı
   // izotonik regresyon (havuzlama) — geri giden küçük kesimler komşularıyla aynı zamana çekilir, ilerleyenler değişmez
   { const val = new Float64Array(N), wt = new Float64Array(N), en = new Int32Array(N); let top = -1;
@@ -308,7 +324,7 @@ function makeTimeMap(xs0, ys0, info) {
   if (info.zero) { const y0 = Ya[0]; for (let i = 0; i < N; i++) Ya[i] -= y0; info.off = -y0; }
   const seg = (A, v) => { let lo = 0, hi = N - 2; while (lo < hi) { const md = (lo + hi + 1) >> 1; if (A[md] <= v) lo = md; else hi = md - 1; } return lo; };
   const lerp = (A, B, v) => { const k = v <= A[0] ? 0 : v >= A[N - 1] ? N - 2 : seg(A, v), d = A[k + 1] - A[k]; return d > 0 ? B[k] + (B[k + 1] - B[k]) * (v - A[k]) / d : B[k]; };
-  return Object.assign({xs: Xa, ys: Ya, yr: Float64Array.from(Y0), unit: s0, n: N, drop: bad + cc.glitch, outliers: cc.glitch, resets: cc.resets, bitJumps: cc.bitJumps, lost: cc.lost, slope: m, fwd: x => lerp(Xa, Ya, x), inv: y => lerp(Ya, Xa, y)}, info);
+  return Object.assign({xs: Xa, ys: Ya, yr: Float64Array.from(Y0), yc: Yc, kept: cc.ok, zoff: info.zero ? info.off : 0, unit: s0, n: N, drop: bad + cc.glitch, outliers: cc.glitch, resets: cc.resets, bitJumps: cc.bitJumps, lost: cc.lost, slope: m, fwd: x => lerp(Xa, Ya, x), inv: y => lerp(Ya, Xa, y)}, info);
 }
 class Channel {
   constructor(o) {

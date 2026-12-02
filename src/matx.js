@@ -365,6 +365,22 @@ function matPick(fn, tlmOk) {
 
 /* ---------- Telemetri oturumu (Çöz ve MATView'de aç) için zaman tanılaması ----------
    Çerçeve tanımındaki örnek sayısı / bağlam ile MATView'in her parametreye verdiği zamanı karşılaştırır. */
+/* zaman ekseni eşlemesi: imleç çevresindeki saat örnekleri — mutlak değer yok, imleçteki örneğe göre farklar (ad / ölçüm içermez):
+   kabul / atıldı, ham ve eşlenmiş farkı, eşlemenin bu örnekte ham değerden sapması, en yakın kabul edilen örnekler */
+function tmapNear(M, lo, sec, num) {
+  const L = [], n = M.n, K = M.kept, yr = M.yr, ys = M.ys, yc = M.yc, xs = M.xs, z = M.zoff || 0;
+  if (!K || !yr) return L;
+  const dev = k => ys[k] - z - yr[k];
+  let a = lo, b = lo; while (a > 0 && !K[a]) a--; while (b < n - 1 && !K[b]) b++;
+  const w0 = Math.max(0, lo - 200), w1 = Math.min(n - 1, lo + 200); let kc = 0, mx = 0, iso = 0; for (let k = w0; k <= w1; k++) { if (K[k]) { kc++; mx = Math.max(mx, Math.abs(dev(k))); } if (yc && Math.abs(ys[k] - yc[k]) > 1e-9) iso++; }
+  L.push('    eşleme bu örnekte: ' + (K[lo] ? 'KABUL' : 'atıldı (aradeğer)') + ' · eşlenmiş − ham: ' + num(dev(lo)) + ' s' + (yc && Math.abs(ys[lo] - yc[lo]) > 1e-9 ? ' · geri gitme düzeltmesi: ' + num(ys[lo] - yc[lo]) + ' s' : ''));
+  L.push('    en yakın kabul: önce ' + (lo - a) + ' örnek (' + sec(xs[lo] - xs[a]) + ' çözücü zamanı, ham fark ' + num(yr[a] - yr[lo]) + ' s), sonra ' + (b - lo) + ' örnek (' + sec(xs[b] - xs[lo]) + ', ham fark ' + num(yr[b] - yr[lo]) + ' s)');
+  L.push('    ±200 örnek: kabul ' + kc + ' / ' + (w1 - w0 + 1) + ' · kabullerde eşlenmiş − ham en çok ' + num(mx) + ' s · geri gitme düzeltmesi ' + iso + ' örnekte');
+  L.push('    çevre (örnek farkı · çözücü zamanı farkı · ham fark · eşlenmiş fark · durum):');
+  for (let k = Math.max(0, lo - 12); k <= Math.min(n - 1, lo + 12); k++)
+    L.push('      ' + String(k - lo).padStart(4) + ' · ' + sec(xs[k] - xs[lo]).padStart(9) + ' · ' + num(yr[k] - yr[lo]).padStart(12) + ' · ' + num(ys[k] - ys[lo]).padStart(12) + ' · ' + (K[k] ? 'kabul' : 'atıldı'));
+  return L;
+}
 async function tlmDiagReport(f, opt) {
   opt = opt || {};
   const ss = f.tlm.ss, cl = f.tlm.client, an = mxAnon(), L = [], T = ss.T, D = ss.diag || {}, num = x => x == null || !isFinite(x) ? '—' : fmtNum(Number(x), 10);
@@ -481,7 +497,8 @@ async function tlmDiagReport(f, opt) {
       L.push('  çözücü zamanı (eşleme öncesi): ' + sec(ch.tRaw(i)));
       const M = f.tmap; if (M && M.xs) { const xr = ch.tRaw(i); let lo = 0, hi = M.n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (M.xs[m] < xr) lo = m + 1; else hi = m; }
         if (lo > 0 && Math.abs(M.xs[lo - 1] - xr) < Math.abs(M.xs[lo] - xr)) lo--;
-        L.push('  zaman ekseni parametresi ' + an(M.src) + ' en yakın değeri (çözücü zamanı ' + sec(M.xs[lo]) + '): ham ' + (M.yr ? num(M.yr[lo]) : '—') + ' · ayıklanmış ' + num(M.ys[lo])); }
+        L.push('  zaman ekseni parametresi ' + an(M.src) + ' en yakın değeri (çözücü zamanı ' + sec(M.xs[lo]) + '): ham ' + (M.yr ? num(M.yr[lo]) : '—') + ' · ayıklanmış ' + num(M.ys[lo]));
+        L.push(...tmapNear(M, lo, sec, num)); }
       let cv0 = null; { const cv = ci >= 0 && row != null && cnt.get(ui + '/' + ci); if (cv && cv[row] != null) cv0 = cv[row]; }
       // satırı olmayan (akış / koşullu) parametre: en uzun birimin aynı çözücü zamanındaki satırının sayacı
       if (cv0 == null && gi >= 0) { const gu = ss.units[gi], gc = gu ? gu.cols.findIndex(x => x.counter) : -1, g3 = rows[gi];
