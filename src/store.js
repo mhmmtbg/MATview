@@ -237,6 +237,15 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
       if (fits(v)) { T[k] = v; ok[k] = 1; lst = k; }
     }
   }
+  // çözücüde çerçeve zamanı geri gidemez: kabul edilenlerin en uzun azalmayan alt dizisi tutulur, kalanlar atılır (sık bit hatasında
+  // bozuk hat da 4+ örneklik kesimler oluşturup kabul edilebiliyordu: 197,198,199,1224,201… → MATView'de çizgiler zamanda geri dönüyordu)
+  if (dec) { const idx = [], pv = new Int32Array(n).fill(-1); let L = 0;
+    for (let k = 0; k < n; k++) { if (!ok[k]) continue; idx.push(k); }
+    const tails = new Int32Array(idx.length);
+    for (let q = 0; q < idx.length; q++) { const k = idx[q], v = T[k]; let lo = 0, hi = L; while (lo < hi) { const md = (lo + hi) >> 1; if (T[tails[md]] <= v) lo = md + 1; else hi = md; }
+      if (lo > 0) pv[k] = tails[lo - 1]; tails[lo] = k; if (lo === L) L++; }
+    if (L < idx.length) { const keep = new Uint8Array(n); for (let k = L ? tails[L - 1] : -1; k >= 0; k = pv[k]) keep[k] = 1; for (const k of idx) if (!keep[k]) ok[k] = 0; }
+  }
   // atılan örnekler: komşu kabul edilenler arasında doğrusal; uçlarda olağan adım
   let glitch = 0, last = -1;
   for (let k = 0; k < n; k++) {

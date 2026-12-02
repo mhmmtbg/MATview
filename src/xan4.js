@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.74', d: 'Telemetri: sık sayaç bit hatasında zaman geri gitmez; zaman tanılama raporu hatası düzeltildi', items: [
+    '“Telemetri çöz ve MATView’de aç”ta çözücü sayaç ayıklaması açıkken (önerilen) sık bit hatalı kesimlerde bozuk sayaç değerleri bazen kabul ediliyor, çerçeve zamanı geri gidiyordu (197, 198, 199, 1224, 201…): grafiklerde çizgiler zamanda ileri geri gidip yatay karmaşa oluşturuyordu. Ayıklanmış çerçeve zamanı artık hiç geri gitmez (en uzun azalmayan dizi tutulur, kalanlar bozuk sayılıp aradeğerlenir).',
+    'Aynı durumda zaman tanılama raporu “Cannot read properties of undefined (reading \'0\')” hatası veriyordu (ayıklanan çerçeve zamanları kesirli olunca boşluk sınıflaması); düzeltildi.',
+  ]},
   {v: '2.73', d: 'Zaman ekseni: eşlenmiş zaman geri gitmez, çok bozuk saatte doğru eşleme; raporda zaman ekseni / çözücü ayarı durumu', items: [
     '“Zaman ekseni yap” sonrası bazı grafiklerde çizgiler zamanda geri dönüyor, noktalar aynı anda üst üste yığılıyordu: eşlenmiş zaman bazı yerlerde geri gidiyordu (zaman → örnek araması da bozuluyordu). Eşlenmiş zaman artık ham zamanla birlikte artar (geri giden küçük kesimler komşularıyla aynı zamana çekilir).',
     'Atılan (bozuk) saat değerlerinin zamanı, çözücüde araya sahte boşluk girmişse ham zamana göre değil örnek sırasına göre dağıtılır: önceden örnekler boşluğun bir yanına yığılıyordu (çok sayıda nokta neredeyse aynı zamanda, basamak görünümü).',

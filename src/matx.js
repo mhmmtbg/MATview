@@ -397,7 +397,7 @@ async function tlmDiagReport(f, opt) {
   const gi = rows.findIndex(g => g && g.length && g.length === Math.max(...rows.map(x => (x && x.length) || 0)));
   if (gi >= 0) {
     const g = rows[gi], B = [[1, 1], [2, 9], [10, 99], [100, 999], [1000, Infinity]], cnt = B.map(() => [0, 0]), big = [];
-    for (let k = 1; k < g.length; k++) { const d = g[k] - g[k - 1] - 1; if (d < 1) continue; const b = B.findIndex(([a, z]) => d >= a && d <= z); cnt[b][0]++; cnt[b][1] += d; big.push([d, g[k - 1], k]); }
+    for (let k = 1; k < g.length; k++) { const d = Math.round(g[k] - g[k - 1] - 1); if (d < 1) continue; const b = B.findIndex(([a, z]) => d >= a && d <= z); if (b < 0) continue; cnt[b][0]++; cnt[b][1] += d; big.push([d, g[k - 1], k]); }
     big.sort((a, b) => b[0] - a[0]);
     L.push('', 'Kayıp çerçeve boşlukları (' + an(ss.units[gi].name) + ' satırlarına göre): ' + B.map(([a, z], i) => (z === Infinity ? '≥' + a : a === z ? a : a + '–' + z) + ' çerçeve: ' + cnt[i][0] + ' boşluk / ' + fmtCnt(cnt[i][1]) + ' çerçeve').join(' · '),
       'En büyük boşluklar: ' + (big.slice(0, 8).map(([d, f0, k]) => fmtCnt(d) + ' çerçeve (' + sec(d * T) + ') çerçeve ' + fmtCnt(f0) + ' sonrası, satır ' + fmtCnt(k)).join(' · ') || '—'));
