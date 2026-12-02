@@ -31,6 +31,7 @@ async def main():
         except Exception: print('TOAST', await pg.evaluate("document.querySelector('#toast').textContent"), errs); raise
         print('rapor süresi %.1f sn' % (__import__('time').time() - t0))
         rep = await pg.inner_text('.mx-rep'); print(rep[:1200]); print(rep[rep.find('== Saat'):rep.find('== Parametrelerin')]); print(rep[rep.find('== İmleç'):])
+        ok('ZAMAN EKSENİ: yok' in rep and 'Çözücü ayarları:' in rep, 'eşlemesiz rapor: zaman ekseni yok / çözücü ayarları')
         ok('telemetri oturumu' in rep and '== Kayıt ==' in rep and '== Birimler' in rep and '== Parametrelerin zamanı ==' in rep, 'bölümler')
         ok('Çerçeve periyodu: 10 ms' in rep, 'periyot')
         ok('İmleç noktaları (2)' in rep and 'örnek 101' in rep and 'birim satırı 101' in rep, 'imleç noktası')

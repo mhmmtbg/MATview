@@ -52,6 +52,13 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.73', d: 'Zaman ekseni: eşlenmiş zaman geri gitmez, çok bozuk saatte doğru eşleme; raporda zaman ekseni / çözücü ayarı durumu', items: [
+    '“Zaman ekseni yap” sonrası bazı grafiklerde çizgiler zamanda geri dönüyor, noktalar aynı anda üst üste yığılıyordu: eşlenmiş zaman bazı yerlerde geri gidiyordu (zaman → örnek araması da bozuluyordu). Eşlenmiş zaman artık ham zamanla birlikte artar (geri giden küçük kesimler komşularıyla aynı zamana çekilir).',
+    'Atılan (bozuk) saat değerlerinin zamanı, çözücüde araya sahte boşluk girmişse ham zamana göre değil örnek sırasına göre dağıtılır: önceden örnekler boşluğun bir yanına yığılıyordu (çok sayıda nokta neredeyse aynı zamanda, basamak görünümü).',
+    'Çok bozuk saatte (değerlerin %20–40\'ı bozuk) eşleme toleransı bozuk değerlerden etkilenip saniyelerce büyüyordu: bozuk değerler kabul edilip 20–30 s kayma oluşuyordu. Tolerans artık ardışık farkların alt çeyreğinden hesaplanır (%20 bozukta hata 27 s → 0,01 s).',
+    'Zaman ekseni eşlemesi yoksa raporun başında “ZAMAN EKSENİ: yok — MATView zamanı çözücü zamanıdır” yazılır (eşlemeli ve eşlemesiz raporlar karıştırılmasın).',
+    'Telemetri raporunda çözücünün iki sayaç ayarının (bozuk değerleri kayıp sayma, dayanıklı ayıklama) açık / kapalı durumu yazılır.',
+  ]},
   {v: '2.72', d: 'Eksen aralığı penceresi, taşınabilir imleç kutuları; zaman ekseni dönüş düzeltmesi', items: [
     'Alt grafik çubuğuna “Eksen aralığı” düğmesi: X ve Y (varsa sağ Y) en küçük / en büyük elle yazılır (virgül de olur, Enter uygular, Esc kapatır). “Aykırısız Y” görünen aralıktaki verinin %0,5–%99,5 yüzdeliklerine ölçekler: tek tük astronomik gürültü değerleri için defalarca yakınlaştırmak gerekmez. “Otomatik Y”, “Tüm X” (Y ayarı korunur). Pencere grafiğin üstünde kalır, başlığından sürüklenir, değerleri yakınlaştırdıkça güncellenir; Ctrl+Z ile geri alınır.',
     'Alt grafik çubuğu ve eksen aralığı penceresi yarı saydam; üzerine gelince %75 opak (alttaki grafik görünür).',

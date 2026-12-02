@@ -99,5 +99,16 @@ for (const [stuck, garb] of [[1, 15], [0, 15], [1, 60], [0, 60]]) { const xs = [
   const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
   const nm = 'bit 9 takılı ' + stuck + ' dönüşü, ' + garb + ' s bozuk + sahte boşluk';
   console.log((w < 0.02 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 0.02) bad++; }
+// çok bozuk saat (%5 / %20 / %35 bozuk değer) + çözücüde sık sahte boşluk (her 1,5 s'de 0–5 s; ham zaman / gerçek ≈ 2,7):
+// eşlenmiş zaman ham zamanla birlikte artmalı (geri gitmesin: çizgiler geri dönüyordu) ve bozuk örnekler sahte boşluğun bir yanına
+// yığılmamalı (2.72: %20'de tolerans 4 s'ye çıkıyor, 27 s hata)
+for (const [pg, lim] of [[0.05, 0.02], [0.2, 0.02], [0.35, 0.5]]) { const N = 200000, xs = new Float64Array(N), ys = new Float64Array(N); let fake = 0, q = 11;
+  for (let i = 0; i < N; i++) { const sys = 5600 + i * 0.005; q = (q * 48271) % 2147483647; let y = sys;
+    if ((q % 1000) / 1000 < pg) y = sys + ((q % 2) ? 1 : -1) * (1 << (q % 12)) * ((q % 3) ? 1 : 0.01);
+    if (i % 300 === 0) fake += (q % 500) / 100; xs[i] = i * 0.005 + fake; ys[i] = y; }
+  const M = makeTimeMap(xs, ys, {scale: 1}); let back = 0, w = 0; for (let i = 1; i < M.n; i++) if (M.ys[i] < M.ys[i - 1]) back++;
+  for (let i = 0; i < N; i += 3) w = Math.max(w, Math.abs(M.fwd(xs[i]) - (5600 + i * 0.005)));
+  const ok = back === 0 && w < lim, nm = 'bozuk saat %' + pg * 100 + ' + sık sahte boşluk';
+  console.log((ok ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s · geri adım ' + back); if (!ok) bad++; }
 if (bad) { console.log('HATALI', bad); process.exit(1); }
 console.log('OK');

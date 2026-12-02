@@ -129,7 +129,10 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   const d50 = dd.length ? dd[dd.length >> 1] : 0, d75 = dd.length ? dd[Math.floor(dd.length * 0.75)] : 0;
   // tolerans: eşlemede ham zaman ile sayaç arasındaki titreşim (en az 2,5 sayım); çözücüde sayaç adımları (cntClean ile aynı formül)
   // tolerans: sapmanın olağan titreşimi; eşlemede ham zaman ↔ sayaç için en az 2,5 sayım, çözücüde (hız düzeltilmiş) en az 0,75
-  const tol = Math.max(dec ? 0.75 : 2.5, 6 * d50, 2 * d75), K = 4, DEPTH = 64;
+  // eşlemede çok bozuk kayıtta (örneklerin %20–40'ı bozuk) ardışık farkların yarısından çoğu bozuk değere değer: ortanca / %75
+  // bozukluğun boyunu verir (tolerans saniyelerce büyür, bozuklar kabul edilir). Orada alt çeyrek (%25) temel alınır.
+  const d25 = dd.length ? dd[dd.length >> 2] : 0;
+  const tol = dec ? Math.max(0.75, 6 * d50, 2 * d75) : Math.max(2.5, 8 * d25), K = 4, DEPTH = 64;
   const slack = (ka, kb) => tol + DRIFT * Math.abs(X(kb) - X(ka));
   // kararlı kesimler: her örnek kesimin BAŞINA göre denetlenir (ardışık örneğe göre değil): donmuş / yanlış hızda ilerleyen sayaç
   // örnek başına az sapsa da birikir ve hat oluşturamaz; gerçek saat kayması için DRIFT payı
@@ -239,7 +242,10 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   for (let k = 0; k < n; k++) {
     if (!ok[k]) { glitch++; continue; }
     if (last < 0) { for (let q = 0; q < k; q++) T[q] = T[k] - (x ? X(k) - X(q) : k - q); }
-    else if (k - last > 1) { const span = x ? X(k) - X(last) : 0;   // ham zamana göre (kayıp / düzensiz aralıklar korunur)
+    else if (k - last > 1) { let span = x ? X(k) - X(last) : 0;   // ham zamana göre (kayıp / düzensiz aralıklar korunur)
+      // eşlemede ham zaman aradaki gerçek ilerlemeyle uyuşmuyorsa (çözücünün sahte boşluğu) örnek sırasına göre: yoksa örnekler
+      // sahte boşluğun bir yanına yığılıyordu (çok sayıda nokta neredeyse aynı zamanda, "basamak")
+      if (span > 0 && !dec && Math.abs(span - (T[k] - T[last])) > tol + Math.abs(T[k] - T[last]) * 0.25) span = 0;
       for (let q = last + 1; q < k; q++) T[q] = T[last] + (span > 0 ? (X(q) - X(last)) / span : (q - last) / (k - last)) * (T[k] - T[last]); }
     last = k;
   }
@@ -261,6 +267,12 @@ function makeTimeMap(xs0, ys0, info) {
   const u = new Float64Array(n); for (let i = 0; i < n; i++) u[i] = Y0[i] / s0;
   const cc = cntCleanMap(u, 1000, X0, s0 / (info.scale || 1)), Xa = Float64Array.from(X0), Ya = new Float64Array(n), N = n;
   for (let i = 0; i < n; i++) Ya[i] = cc.T[i] * s0;
+  // eşlenmiş zaman ham zamanla birlikte artmalı (geri giderse çizgiler geri döner, zaman → örnek araması bozulur): eşit ağırlıklı
+  // izotonik regresyon (havuzlama) — geri giden küçük kesimler komşularıyla aynı zamana çekilir, ilerleyenler değişmez
+  { const val = new Float64Array(N), wt = new Float64Array(N), en = new Int32Array(N); let top = -1;
+    for (let i = 0; i < N; i++) { top++; val[top] = Ya[i]; wt[top] = 1; en[top] = i;
+      while (top > 0 && val[top - 1] > val[top]) { const w = wt[top - 1] + wt[top]; val[top - 1] = (val[top - 1] * wt[top - 1] + val[top] * wt[top]) / w; wt[top - 1] = w; en[top - 1] = en[top]; top--; } }
+    let i0 = 0; for (let b = 0; b <= top; b++) { for (let i = i0; i <= en[b]; i++) Ya[i] = val[b]; i0 = en[b] + 1; } }
   if (info.zero) { const y0 = Ya[0]; for (let i = 0; i < N; i++) Ya[i] -= y0; info.off = -y0; }
   const seg = (A, v) => { let lo = 0, hi = N - 2; while (lo < hi) { const md = (lo + hi + 1) >> 1; if (A[md] <= v) lo = md; else hi = md - 1; } return lo; };
   const lerp = (A, B, v) => { const k = v <= A[0] ? 0 : v >= A[N - 1] ? N - 2 : seg(A, v), d = A[k + 1] - A[k]; return d > 0 ? B[k] + (B[k + 1] - B[k]) * (v - A[k]) / d : B[k]; };

@@ -2743,7 +2743,10 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   const d50 = dd.length ? dd[dd.length >> 1] : 0, d75 = dd.length ? dd[Math.floor(dd.length * 0.75)] : 0;
   // tolerans: eşlemede ham zaman ile sayaç arasındaki titreşim (en az 2,5 sayım); çözücüde sayaç adımları (cntClean ile aynı formül)
   // tolerans: sapmanın olağan titreşimi; eşlemede ham zaman ↔ sayaç için en az 2,5 sayım, çözücüde (hız düzeltilmiş) en az 0,75
-  const tol = Math.max(dec ? 0.75 : 2.5, 6 * d50, 2 * d75), K = 4, DEPTH = 64;
+  // eşlemede çok bozuk kayıtta (örneklerin %20–40'ı bozuk) ardışık farkların yarısından çoğu bozuk değere değer: ortanca / %75
+  // bozukluğun boyunu verir (tolerans saniyelerce büyür, bozuklar kabul edilir). Orada alt çeyrek (%25) temel alınır.
+  const d25 = dd.length ? dd[dd.length >> 2] : 0;
+  const tol = dec ? Math.max(0.75, 6 * d50, 2 * d75) : Math.max(2.5, 8 * d25), K = 4, DEPTH = 64;
   const slack = (ka, kb) => tol + DRIFT * Math.abs(X(kb) - X(ka));
   // kararlı kesimler: her örnek kesimin BAŞINA göre denetlenir (ardışık örneğe göre değil): donmuş / yanlış hızda ilerleyen sayaç
   // örnek başına az sapsa da birikir ve hat oluşturamaz; gerçek saat kayması için DRIFT payı
@@ -2853,7 +2856,10 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   for (let k = 0; k < n; k++) {
     if (!ok[k]) { glitch++; continue; }
     if (last < 0) { for (let q = 0; q < k; q++) T[q] = T[k] - (x ? X(k) - X(q) : k - q); }
-    else if (k - last > 1) { const span = x ? X(k) - X(last) : 0;   // ham zamana göre (kayıp / düzensiz aralıklar korunur)
+    else if (k - last > 1) { let span = x ? X(k) - X(last) : 0;   // ham zamana göre (kayıp / düzensiz aralıklar korunur)
+      // eşlemede ham zaman aradaki gerçek ilerlemeyle uyuşmuyorsa (çözücünün sahte boşluğu) örnek sırasına göre: yoksa örnekler
+      // sahte boşluğun bir yanına yığılıyordu (çok sayıda nokta neredeyse aynı zamanda, "basamak")
+      if (span > 0 && !dec && Math.abs(span - (T[k] - T[last])) > tol + Math.abs(T[k] - T[last]) * 0.25) span = 0;
       for (let q = last + 1; q < k; q++) T[q] = T[last] + (span > 0 ? (X(q) - X(last)) / span : (q - last) / (k - last)) * (T[k] - T[last]); }
     last = k;
   }
@@ -4654,7 +4660,7 @@ async function runJob(job, post) {
     stats.elapsed = Date.now() - T0;
     log('BİLGİ', 'Tamamlandı. ' + outUnits.length + ' etiket MATView\'e aktarılmaya hazır' + (vids.length ? ', ' + vids.length + ' video' : '') + '. Toplam süre ' + (stats.elapsed / 1000).toFixed(1) + ' sn.');
     flushLogs();
-    var dinfo = { periodMs: Tper * 1000, periodSet: +S.framePeriodMs > 0, counter: S.counterEnabled ? (S.counterType || 'uint16') : null, frameTypes: fts.length, lost: stats.lost, lostRaw: stats.lostRaw, cntGlitch: stats.cntGlitch || 0, cntLong: stats.cntLong || 0, cntResets: stats.cntResets || 0, absBase: tBase, cntJumps: stats.cntJumps || 0, cntDup: stats.cntDup || 0, cntMaxGap: cntMaxGap, skipped: stats.skipped, unknownId: stats.unknownId, packetsOk: stats.packetsOk, packetsDropped: stats.packetsDropped,
+    var dinfo = { periodMs: Tper * 1000, periodSet: +S.framePeriodMs > 0, counter: S.counterEnabled ? (S.counterType || 'uint16') : null, frameTypes: fts.length, lost: stats.lost, lostRaw: stats.lostRaw, cntGlitch: stats.cntGlitch || 0, cntLong: stats.cntLong || 0, cntResets: stats.cntResets || 0, absBase: tBase, cntJumps: stats.cntJumps || 0, cntDup: stats.cntDup || 0, cntMaxGap: cntMaxGap, cntFixOn: S.cntGlitchFix !== false, cntRobustOn: S.cntRobust !== false, skipped: stats.skipped, unknownId: stats.unknownId, packetsOk: stats.packetsOk, packetsDropped: stats.packetsDropped,
       types: (stats.types || []).map(function (t) { return { frames: t.count }; }) };   // zaman tanılama raporu için (ad içermez)
     return { stats: stats, files: [], folder: job.folderName, session: { id: sid, name: recName, label: job.label || recName, T: Tper, frames: stats.frames, span: tF + 1, t0f: tBase, units: describeUnits(outUnits), diag: dinfo }, videos: vids };
   }
