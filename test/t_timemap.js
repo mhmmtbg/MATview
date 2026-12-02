@@ -38,14 +38,16 @@ test('tekil bit hataları', N, id, k => { let c = 540000 + k; if (k % 97 === 5) 
 // 770–780 s veri yok, 780–950 s ileride bir değerde donmuş, 950 s sonra ana hat (2.53–2.66: −207 / 109 / 357 s kayma)
 test('donmuş sayaç (70 s)', N, id, k => k >= 30000 && k < 37000 ? 570000 : 540000 + k, null, 0);
 test('ileride donmuş sayaç (170 s)', N, id, k => k >= 30000 && k < 47000 ? 563000 : 540000 + k, null, 0);
-{ let s2 = 3; const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647, xs = [], ys = [], tr = [];
+{ let s2 = 3; const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647, xs = [], ys = [], tr = [], gd = [];
   for (let k = 0; k < 215000; k++) { const t = k * 0.01, tru = 496000 + k; let c = tru; if (t >= 770 && t < 780) continue;
     if (t >= 540 && t < 700) { const q = r2(); if (q < 0.45) c = tru ^ (1 << 15); else if (q < 0.6) c = tru + 25000 - ((k * 7) % 900); }
     else if (t >= 700 && t < 770) c = 563000; else if (t >= 780 && t < 950) c = 588000 + (t > 880 && t < 900 ? Math.round(300 * Math.sin(t)) : 0);
     else if ((t >= 1150 && t < 1160) || (t >= 1900 && t < 1915) || (t >= 2000 && t < 2050)) { if (r2() < 0.5) c = tru ^ (1 << 15); } else if (t >= 1650 && t < 1700) { if (r2() < 0.6) c = tru - 10000; }
-    xs.push(t); ys.push(c * 0.01); tr.push(tru * 0.01); }
-  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}); let w = 0; for (let i = 0; i < xs.length; i += 3) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
-  console.log((w < 1e-6 ? '✓ ' : '✗ ') + 'görseldeki kayıt düzeni (bozuk + donmuş + boşluk)'.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 1e-6) bad++; }
+    xs.push(t); ys.push(c * 0.01); tr.push(tru * 0.01); gd.push(c === tru); }
+  // sağlam örnekte tam; bozuk / donmuş örneklerin (aradeğerlenen) zamanında 2.76'dan beri en çok birkaç örnek aralığı sapma
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {}); let w = 0, wb = 0; for (let i = 0; i < xs.length; i += 3) { const e = Math.abs(M.fwd(xs[i]) - tr[i]); if (gd[i]) w = Math.max(w, e); else wb = Math.max(wb, e); }
+  const ok = w < 1e-6 && wb < 0.05;
+  console.log((ok ? '✓ ' : '✗ ') + 'görseldeki kayıt düzeni (bozuk + donmuş + boşluk)'.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s (bozuk örnekte ' + wb.toFixed(4) + ')'); if (!ok) bad++; }
 // karışık bozuk blok (bit 15 / 14 / 11, +~20000 düzeyi) + donma + veri boşluğu (kullanıcı kaydı, 2.68: +20,48 s kayma)
 test('karışık bozuk blok + donma + boşluk', 260000, k => 494000 + k, k => { const tru = 494000 + k; let c = tru;
   if (k >= 55000 && k < 71500) { const q = rnd(); if (q < 0.35) c = tru ^ (1 << 15); else if (q < 0.5) c = tru ^ (1 << 14); else if (q < 0.6) c = tru ^ (1 << 11); else if (q < 0.7) c = tru + 20000 + (k % 500); }
@@ -121,5 +123,15 @@ for (const [amp, fk] of [[4, 9], [8, 6], [-4, 9]]) { const xs = [], ys = [], tr 
   const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i += 7) if (!skip[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
   const nm = (amp > 0 ? '+' : '') + amp + ' s kesim, girişte bozukluk + ' + fk + ' s sahte boşluk';
   console.log((w < 0.05 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 0.05) bad++; }
+// sık bozuk okunan kesim (her 2. / 3. değer bozuk: iyi değerler K'dan kısa kesimlerde kalır) + kesimde gerçek kayıplar: iyi değerler
+// atılıp zamanları komşulardan tahmin ediliyordu (2.75: ~4 s sapma; raporda saat 5577,65 → eşlenmiş 5581,69)
+for (const [every, jumps] of [[3, [3, 2.5, 4]], [2, [5, 1]]]) { const xs = [], ys = [], tr = [], gd = []; let fake = 0, q = 3, tau = 0, xr = 0;
+  for (let i = 0; i < 200000; i++) { tau += 0.005; let real = 0; if (tau > 500 && tau < 530 && i % 2500 === 0 && jumps.length) real = jumps.pop(); tau += real; xr += 0.005 + real;
+    const sys = 5500 + tau; let y = sys;
+    if (tau > 500 && tau < 540 && i % every === 0) { q = (q * 48271) % 2147483647; y = sys + ((q % 2) ? 1 : -1) * (2 + q % 300); }
+    if (i % 300 === 7) fake += 0.5 + (i % 5) / 10; xs.push(xr + fake); ys.push(y); tr.push(sys); gd.push(y === sys); }
+  const M = makeTimeMap(Float64Array.from(xs), Float64Array.from(ys), {scale: 1}); let w = 0; for (let i = 0; i < xs.length; i++) if (gd[i]) w = Math.max(w, Math.abs(M.fwd(xs[i]) - tr[i]));
+  const nm = 'her ' + every + '. değer bozuk + kesimde gerçek kayıp';
+  console.log((w < 0.02 ? '✓ ' : '✗ ') + nm.padEnd(46) + ' en büyük hata ' + w.toFixed(4) + ' s'); if (w >= 0.02) bad++; }
 if (bad) { console.log('HATALI', bad); process.exit(1); }
 console.log('OK');

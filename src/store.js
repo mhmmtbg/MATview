@@ -245,13 +245,17 @@ function cntCleanCore(u, maxGap, x, mU, DRIFT, wantStack, dec, unit) {
   }
   // çözücü kipi: sık küçük kayıplar arasında kalan kısa kesimler (K'dan kısa) gürültü sayılmıştı; sayaç çerçeve başına en az 1 artar:
   // komşu kabul edilenlerin arasına bu kuralla sığan değer gerçektir (bit hatası çok yukarı / aşağı, donmuş değer yeterince artmaz)
-  if (dec) {
-    const minStep = mU >= 1 ? 1 : 0, nxt = new Int32Array(n + 1); nxt[n] = -1; for (let k = n - 1; k >= 0; k--) nxt[k] = ok[k] ? k : nxt[k + 1];
+  // eşlemede de: sık bozuk okunan kesimde iyi değerler K'dan kısa kesimler halinde kalıp atılıyordu, zamanları komşulardan tahmin
+  // edilince (kesimde gerçek kayıp varsa) saniyelerce sapıyordu (2.75: imleç noktasında saat 5577,65, eşlenmiş 5581,69). Komşu kabul
+  // edilenlerin arasına artan sırayla ve ham zamanın izin verdiği ilerlemeyle sığan değer gerçektir
+  {
+    const minStep = dec && mU >= 1 ? 1 : 0, nxt = new Int32Array(n + 1); nxt[n] = -1; for (let k = n - 1; k >= 0; k--) nxt[k] = ok[k] ? k : nxt[k + 1];
     let lst = -1;
     for (let k = 0; k < n; k++) {
       if (ok[k]) { lst = k; continue; }
       const b2 = nxt[k]; if (lst < 0 || b2 < 0 || T[lst] - u[lst] !== T[b2] - u[b2]) continue;
-      const fits = v => v >= T[lst] + minStep * (k - lst) - 0.5 && v <= T[b2] - minStep * (b2 - k) + 0.5;
+      const fits = dec ? v => v >= T[lst] + minStep * (k - lst) - 0.5 && v <= T[b2] - minStep * (b2 - k) + 0.5
+        : v => v >= T[lst] && v <= T[b2] && v - T[lst] <= X(k) - X(lst) + tol && T[b2] - v <= X(b2) - X(k) + tol;
       const v = u[k] + (T[lst] - u[lst]);
       if (fits(v)) { T[k] = v; ok[k] = 1; lst = k; }
     }

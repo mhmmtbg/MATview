@@ -52,6 +52,9 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.76', d: 'Zaman ekseni: sık bozuk okunan kesimde iyi saat değerleri korunur', items: [
+    '“Zaman ekseni yap”: saatin sık bozuk okunduğu kesimlerde (her 2.–3. değer bozuk) iyi değerler kısa parçalar halinde kaldığı için atılıyor, zamanları komşulardan tahmin ediliyordu; kesimde gerçek veri kaybı varsa tahmin saniyelerce sapıyordu (raporda imleç noktasında saat 5577,65 iken eşlenmiş 5581,69 → imleçler arası 415,8 s; saat ve sayaç 419,8 s). Komşu kabul edilen değerlerin arasına artan sırayla ve ham zamanın izin verdiği ilerlemeyle oturan değerler artık kabul edilir.',
+  ]},
   {v: '2.75', d: 'Zaman ekseni: sahte boşluğa gizlenen bit hatası; çok bozuk çerçeve sayacında ayıklama devre dışı', items: [
     '“Zaman ekseni yap”: saatte +2^b’lik bozuk kesimin başı çözücünün sahte boşluğuna denk gelince ileri sıçrama olağan ilerleme sayılıyor, yalnız dönüşü bit hatası olarak tanınıyordu: kesimden sonrası kalıcı +2^b kayıyordu (raporda imleçler arası 424 s, saat ve sayaç 420 s; fark tam 4 s = 2²). Dönüş önceki ileri adımla birlikte açıklanıyorsa ikisi birlikte geri alınır (tersi de: −2^b kesimin dönüşü sahte boşluğa gizlenince).',
     'Çözücü: çerçeve sayacı çok bozuksa (değerlerin %35’ten fazlası tutarsız ya da %10’dan fazlası tutarsızken ayıklanan süre ham kuralın 3 katından uzun) ayıklama uygulanmaz, ham kural kalır ve günlüğe uyarı yazılır: dayanıklı ayıklama bozuk hatları gerçek sanıp 2³¹ çerçevelik “doğrulanmış kesinti”lerle kaydı milyarlarca saniyeye uzatabiliyordu. Zaman tanılama raporunda “SAYAÇ ÇOK BOZUK” olarak görünür; doğru zaman için saat parametresiyle “zaman ekseni yap” kullanılır.',
