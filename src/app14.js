@@ -257,20 +257,23 @@ function popOpen(anchor, title, build) {
 }
 const pmSeg = (opts, cur, fn) => h('div', {class: 'pmseg', role: 'radiogroup'}, ...opts.map(([v, t]) => h('button', {class: 'noic' + (String(cur) === String(v) ? ' on' : ''), role: 'radio', 'aria-checked': String(String(cur) === String(v)), onclick: () => fn(v)}, t)));
 const pmRow = (label, ...c) => h('div', {class: 'pmrow'}, h('span', {class: 'pml'}, label), ...c);
-function lgSave(P) { try { localStorage.setItem('mv.lg', JSON.stringify({size: P.lgSize || 'm', corner: P.lgCorner || 'tr'})); } catch (_) {} }
+function lgSave(P) { try { localStorage.setItem('mv.lg', JSON.stringify({size: P.lgSize || 'm', corner: P.lgCorner || 'tr', full: !!P.lgFull, dt: P.dtStyle || 'mat', cl: !!P.curLine})); } catch (_) {} }
 function lgApply(P) { if (P._ov) P._ov._sig = ''; P.invalidate(); }
 function legendMenu(anchor) {
   const P = curPlot();
-  popOpen(anchor, 'Lejant', render => {
+  popOpen(anchor, 'Lejant ve imleç etiketi', render => {
     const set = (k, v) => { P[k] = v; lgApply(P); lgSave(P); render(); };
     const allMin = P.axes.length && P.axes.every(a => a.lgMin);
     return [
       h('label', {class: 'pmchk'}, h('input', {type: 'checkbox', checked: P.legend !== false, onchange: e => { P.legend = e.target.checked; const c = $('#legendOn'); if (c && P === S.plot) c.checked = P.legend; lgApply(P); render(); }}), 'Lejantları göster'),
       pmRow('Katla', pmSeg([['min', 'Tümünü katla'], ['open', 'Tümünü aç']], allMin ? 'min' : (P.axes.every(a => !a.lgMin) ? 'open' : ''), v => { for (const a of P.axes) a.lgMin = v === 'min'; lgApply(P); render(); })),
       pmRow('Boyut', pmSeg([['s', 'Küçük'], ['m', 'Orta'], ['l', 'Büyük']], P.lgSize || 'm', v => set('lgSize', v))),
+      pmRow('Ad', pmSeg([['short', 'Kısa'], ['full', 'Tam yol']], P.lgFull ? 'full' : 'short', v => set('lgFull', v === 'full'))),
+      pmRow('İmleç etiketi', pmSeg([['mat', 'Yalın (X / Y)'], ['full', 'Ayrıntılı']], P.dtStyle || 'mat', v => set('dtStyle', v))),
+      h('label', {class: 'pmchk', title: 'İmlecin olduğu yerden alt grafik boyunca kesikli dikey çizgi'}, h('input', {type: 'checkbox', checked: !!P.curLine, onchange: e => set('curLine', e.target.checked)}), 'İmleçte dikey çizgi'),
       pmRow('Konum', pmSeg([['tl', '↖ Sol üst'], ['tr', '↗ Sağ üst'], ['bl', '↙ Sol alt'], ['br', '↘ Sağ alt']], P.lgCorner || 'tr', v => { for (const a of P.axes) a.lgPos = null; set('lgCorner', v); })),
       h('div', {class: 'pmbtns'}, h('button', {class: 'noic', title: 'Elle sürüklenmiş lejantları seçili köşeye geri al', onclick: () => { for (const a of P.axes) a.lgPos = null; lgApply(P); }}, 'Konumları sıfırla')),
-      h('div', {class: 'pmnote'}, 'Tek alt grafikte: lejant başlığındaki ▾ katlar, ⋯ ile sürüklenir. Katlı lejant PNG / SVG çıktısına girmez.')];
+      h('div', {class: 'pmnote'}, 'Lejantın üzerine gelince üstünde beliren ▾ katlar, ⋯ ile sürüklenir. Kısa ad kanal yolunun son parçasıdır (çakışırsa gerektiği kadar uzatılır); tam ad satırın üzerinde görünür. Katlı lejant PNG / SVG çıktısına girmez.')];
   });
 }
 function layoutSave(P) { try { localStorage.setItem('mv.layout', JSON.stringify({cols: P.cols || 'auto', cellW: P.cellW || null, cellH: P.cellH || null, sync: !!P.syncSize})); } catch (_) {} }
@@ -300,7 +303,7 @@ function fitBar(el) {
 }
 (function () {
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
-    try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; } } catch (_) {}
+    try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; P.lgFull = !!o.full; P.dtStyle = o.dt || 'mat'; P.curLine = !!o.cl; } } catch (_) {}
     try { const o = JSON.parse(localStorage.getItem('mv.layout') || 'null'); if (o && S.plot) { S.plot.cols = o.cols || 'auto'; S.plot.cellW = o.cellW || null; S.plot.cellH = o.cellH || null; S.plot.syncSize = !!o.sync; S.plot.invalidate(); } } catch (_) {}
     // araç satırları tek satır: önce yazılar gizlenir (compact), yetmezse sondan başlayarak "⋯" menüsüne; sayfa yakınlaştırması kapalı
     MVUI.noZoom(window);

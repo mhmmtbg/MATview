@@ -141,10 +141,10 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .axrng .rhead{display:flex;align-items:center;gap:8px;justify-content:space-between;cursor:move;user-select:none}.axrng .rhead .ib{width:18px;height:18px}
 .axrng .rrow{display:flex;align-items:center;gap:4px}.axrng .rl{width:38px;color:var(--muted)}.axrng input{font-variant-numeric:tabular-nums}
 .axrng .rbtn{display:flex;gap:4px;flex-wrap:wrap}.axrng .rbtn button{padding:2px 7px}.axrng .rmsg{color:var(--muted);min-height:14px;max-width:300px}
-.lgd{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:3px;padding:2px;font-size:12px}
+.lgd{display:flex;flex-direction:column;background:var(--panel);border:1px solid color-mix(in srgb,var(--fg) 75%,transparent);border-radius:0;padding:2px 2px;font-size:12px}
 .lrow{display:flex;align-items:center;gap:6px;padding:1px 4px;cursor:pointer;white-space:nowrap;border-radius:2px}
 .lrow:hover{background:var(--hover)}.lrow .nm{overflow:hidden;text-overflow:ellipsis}.lrow .ex{color:var(--muted);font-variant-numeric:tabular-nums}
-.lrow .sw{width:16px;height:3px;border-radius:2px;flex:none}.lrow.off{opacity:.5;text-decoration:line-through}.lrow.cur .nm{font-weight:600}
+.lrow .sw{width:26px;height:2px;border-radius:0;flex:none}.lrow.off{opacity:.5;text-decoration:line-through}.lrow.cur .nm{font-weight:600}
 .lrow .x{visibility:hidden;width:16px;height:16px;border:none;background:none;margin-left:auto}.lrow:hover .x,.lrow:focus-within .x{visibility:visible}
 .hsep{height:8px;cursor:ns-resize;touch-action:none}
 .hsep::after{content:"";position:absolute;left:50%;top:2px;width:48px;margin-left:-24px;height:3px;border-top:1px solid var(--muted);border-bottom:1px solid var(--muted);opacity:0}
@@ -365,7 +365,10 @@ body.dragging,body.dragging *{cursor:col-resize!important;user-select:none!impor
 .pov{bottom:auto}
 .axcorner{width:12px;height:12px;cursor:nwse-resize;opacity:.35;background:linear-gradient(135deg,transparent 0 45%,var(--muted) 45% 55%,transparent 55% 70%,var(--muted) 70% 80%,transparent 80%)}
 .axcorner:hover{opacity:1}body.dragging2,body.dragging2 *{cursor:nwse-resize!important;user-select:none!important}
-.lgd{overflow-y:auto;overflow-x:hidden}.lgd .lhead{display:flex;align-items:center;gap:2px;position:sticky;top:0;background:var(--panel);z-index:1}
+.lgd .lgl{overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
+/* başlık (katla / taşı) MATLAB lejantı gibi yer kaplamaz: üzerine gelince kutunun üstünde belirir */
+.lgd .lhead{display:flex;align-items:center;gap:2px;position:absolute;left:-1px;right:-1px;bottom:100%;height:13px;background:var(--panel);border:1px solid color-mix(in srgb,var(--fg) 40%,transparent);border-bottom:none;z-index:1;opacity:0;pointer-events:none;transition:opacity .12s}
+.lgd:hover .lhead,.lgd:focus-within .lhead{opacity:1;pointer-events:auto}.lgd.hdn .lhead{bottom:auto;top:100%;border:1px solid color-mix(in srgb,var(--fg) 40%,transparent);border-top:none}.lgd.min .lhead{position:static;opacity:1;pointer-events:auto;border:none;height:auto}
 .lgd .lhead .lgrip{flex:1}.lgd .lfold{border:none;background:none;padding:0 4px;font-size:11px;line-height:14px;color:var(--muted);cursor:pointer;white-space:nowrap}.lgd .lfold:hover{color:var(--fg)}
 .lgd.min .lrow{display:none}.lgd.min{padding:1px 2px}
 
@@ -381,7 +384,7 @@ body.dragging,body.dragging *{cursor:col-resize!important;user-select:none!impor
 .popm input[type=number]{width:110px}.popm .pmchk{display:flex;gap:6px;align-items:center}.popm .pmbtns{display:flex;gap:6px;justify-content:flex-end}.popm .pmbtns button{font-size:12px;padding:2px 8px}
 .popm .pmnote{color:var(--muted);font-size:11px;line-height:1.35}
 /* lejant boyutları */
-.lgd.lg-s{font-size:10px}.lgd.lg-s .sw{width:12px}.lgd.lg-m{font-size:12px}.lgd.lg-l{font-size:14px}.lgd.lg-l .sw{width:22px;height:3px}
+.lgd.lg-s{font-size:10px}.lgd.lg-s .sw{width:18px}.lgd.lg-m{font-size:12px}.lgd.lg-l{font-size:14px}.lgd.lg-l .sw{width:32px;height:2px}
 
 .actr{display:flex;align-items:center;gap:4px;margin:6px 0;flex-wrap:wrap}.actr button{padding:2px 0;width:36px;flex:none}.actr select{width:auto}.actr input[type=range]{flex:1;min-width:120px}.actr #acPos{font-variant-numeric:tabular-nums;font-size:12px;white-space:pre;display:inline-block;flex:none}
 .acbar{position:absolute;height:28px;display:flex;align-items:center;gap:4px;padding:0 6px;box-sizing:border-box;background:var(--panel);border:1px solid var(--border);border-radius:4px;z-index:6;color:var(--fg);pointer-events:auto;font-size:12px}.acbar button{height:22px;width:30px;flex:none;padding:0;font-size:12px;line-height:1}.acbar .acb-seek{flex:1;min-width:60px}.acbar .acb-pos{font-variant-numeric:tabular-nums;white-space:pre;display:inline-block;flex:none;text-align:left;overflow:hidden}.acbar .acb-nm{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22%;flex:none}
@@ -3767,7 +3770,8 @@ const EXPR = (() => {
 
 /* Grafik motoru: Canvas, MATLAB benzeri etkileşim, büyük veri için min/max inceltme */
 // birbirinden kolay ayırt edilen 12 renk (açık ve koyu temada okunur); ton aralıkları geniş tutuldu
-const PAL = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#17becf', '#8c564b', '#e377c2', '#bcbd22', '#7f7f7f', '#00a087', '#f0c419'];
+// ilk yedisi MATLAB'ın varsayılan renk sırası (ColorOrder)
+const PAL = ['#0072BD', '#D95319', '#EDB120', '#7E2F8E', '#77AC30', '#4DBEEE', '#A2142F', '#000000', '#E377C2', '#8C564B', '#00A087', '#7F7F7F'];
 const DASHES = [[], [7, 4], [2, 3], [9, 3, 2, 3]];
 // aynı alt grafikte otomatik renkli izler farklı renk alır; 12 renk bitince kesikli / noktalı çizgi devreye girer
 function distinctColors(ax) {
@@ -3783,9 +3787,22 @@ function distinctColors(ax) {
   }
 }
 const THEMES = {
-  light: {bg: '#ffffff', fg: '#1b1f24', axis: '#3a3f45', grid: '#e3e6ea', minor: '#f0f2f4', muted: '#6b7280', box: '#ffffff', sel: '#d62728', acc: '#0072BD', del: '#9aa0a6', rst: '#2e7d32'},
-  dark: {bg: '#16191d', fg: '#e6e8eb', axis: '#aab0b8', grid: '#2c3137', minor: '#22262b', muted: '#8b929b', box: '#1e2227', sel: '#ff6b6b', acc: '#3b9ae1', del: '#6b7280', rst: '#4caf50'}
+  light: {bg: '#ffffff', fig: '#f0f0f0', fg: '#262626', axis: '#262626', grid: '#dfdfdf', minor: '#efefef', muted: '#5f6368', box: '#ffffff', sel: '#d62728', acc: '#0072BD', del: '#9aa0a6', rst: '#2e7d32', val: '#0072BD', dtb: '#8c8c8c'},
+  dark: {bg: '#16191d', fig: '#0f1114', fg: '#e6e8eb', axis: '#aab0b8', grid: '#2c3137', minor: '#22262b', muted: '#8b929b', box: '#1e2227', sel: '#ff6b6b', acc: '#3b9ae1', del: '#6b7280', rst: '#4caf50', val: '#5fb0f0', dtb: '#6b7280'}
 };
+// lejant / imleç için kısa ad: kanal yolunun son parçası; aynı alt grafikte çakışırsa gerektiği kadar önceki parça, yine çakışırsa dosya adı eklenir
+function shortLabels(traces) {
+  const out = new Map(), parts = new Map(), lvl = new Map();
+  for (const t of traces) { const sp = (t.ch || t.unvCh) && !/\s/.test(t.label) ? t.label.split('/') : [t.label]; parts.set(t, sp); lvl.set(t, 1); }
+  for (let it = 0; it < 8; it++) {
+    const cnt = new Map(); for (const t of traces) { const sp = parts.get(t), v = sp.slice(-lvl.get(t)).join('/'); out.set(t, v); cnt.set(v, (cnt.get(v) || 0) + 1); }
+    let more = false; for (const t of traces) if (cnt.get(out.get(t)) > 1 && lvl.get(t) < parts.get(t).length) { lvl.set(t, lvl.get(t) + 1); more = true; }
+    if (!more) break;
+  }
+  const cnt = new Map(); for (const t of traces) cnt.set(out.get(t), (cnt.get(out.get(t)) || 0) + 1);
+  for (const t of traces) if (cnt.get(out.get(t)) > 1) { const f = t.ch && t.ch.file; out.set(t, out.get(t) + ' · ' + (f ? (typeof fileShort === 'function' ? fileShort(f) : f.name || '') : '')); }
+  return out;
+}
 function curTheme() { return document.documentElement.dataset.theme === 'dark' ? THEMES.dark : THEMES.light; }
 
 function niceNum(r, round) {
@@ -3955,6 +3972,7 @@ class Plot {
     return isFinite(lo) ? [lo, hi] : null;
   }
   // Titreşim izleri için lejant ekini hesapla: " — 1.234 Grms" (DC çıkarılabilir; ölü noktalar ve NaN hariç)
+  legendLabel(t, ax) { if (this.lgFull) return t.label; const vis = ax.traces.filter(q => !q.noLegend); if (!vis.includes(t)) return t.label; return shortLabels(vis).get(t) || t.label; }
   legendExtra(t, ax) {
     if (t.fixedExtra) return t.fixedExtra;
     const m = this.grms; if (!m || m.mode === 'off') return '';
@@ -4014,7 +4032,7 @@ class Plot {
   // ---------- çizim ----------
   draw() { if (this.fitContent && this.Hv && this.fitContent()) { /* boyut değişti, aynı karede çiz */ } this.dirty = false; const ctx = this.cv.getContext('2d'); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.render(ctx, this.W, this.H, curTheme(), false); this.onDraw(); }
   render(ctx, W, H, T, forExport) {
-    ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = forExport ? T.bg : (T.fig || T.bg); ctx.fillRect(0, 0, W, H);
     if (!this.axes.length) { ctx.fillStyle = T.muted; ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(this.opts.emptyText || 'Soldaki listeden bir kanalı çift tıklayın veya buraya sürükleyin', W / 2, H / 2); return; }
     this.layout(W, H);
     for (const ax of this.axes) { this.autoY(ax); this.drawAxes(ctx, ax, T, forExport); }
@@ -4041,7 +4059,7 @@ class Plot {
     const p = (hi - lo) * 0.05; ax.ylim = [lo - p, hi + p];
   }
   drawAxes(ctx, ax, T, forExport) {
-    const r = ax.rect; ctx.save();
+    const r = ax.rect; ctx.save(); if (forExport || !this.domLegend || !this.legend) ax._lgBox = null;
     ctx.fillStyle = T.bg; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.font = '11px system-ui,sans-serif'; ctx.textBaseline = 'middle';
     // ızgara + eksen etiketleri
@@ -4069,9 +4087,11 @@ class Plot {
     ctx.fillStyle = T.fg; ctx.strokeStyle = T.axis;
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.beginPath();
-    for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; const x = Math.round(this.xPx(ax, v)) + .5; ctx.moveTo(x, r.y + r.h); ctx.lineTo(x, r.y + r.h + 4); }
+    // MATLAB gibi: kutu açık, tikler içe dönük ve dört kenarda
+    const tl = Math.max(3, Math.min(6, Math.round(Math.min(r.w, r.h) * 0.012))), rt = this.hasRight(ax);
+    for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; const x = Math.round(this.xPx(ax, v)) + .5; ctx.moveTo(x, r.y + r.h); ctx.lineTo(x, r.y + r.h - tl); ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + tl); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; const y = Math.round(this.yPx(ax, v)) + .5; ctx.moveTo(r.x, y); ctx.lineTo(r.x - 4, y); }
+    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; const y = Math.round(this.yPx(ax, v)) + .5; ctx.moveTo(r.x, y); ctx.lineTo(r.x + tl, y); if (!rt) { ctx.moveTo(r.x + r.w, y); ctx.lineTo(r.x + r.w - tl, y); } }
     ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; ctx.fillText(ax.xlog ? fmtLog(v) : fmtTick(v, xt.step), this.xPx(ax, v), r.y + r.h + 6); }
@@ -4097,11 +4117,11 @@ class Plot {
     if (this.legend && !ax.lgMin && (forExport || !this.domLegend)) {
       const vis = ax.traces.filter(t => t.visible && !t.noLegend); if (vis.length) {
         const fsz = {s: 9, m: 11, l: 14}[this.lgSize || 'm'], lh = Math.round(fsz * 1.45); ctx.font = fsz + 'px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        const lbl = new Map(vis.map(t => [t, t.label + (t.yr ? ' (sağ Y)' : '') + this.legendExtra(t, ax)])); let wmax = 0; for (const t of vis) wmax = Math.max(wmax, ctx.measureText(lbl.get(t)).width);
-        const cn = this.lgCorner || 'tr', bw = wmax + 34, bh = vis.length * lh + 6, lp = ax.lgPos || {dx: 0, dy: 0}, bx0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - bw - 6 + lp.dx, by0 = cn[0] === 'b' ? r.y + r.h - bh - 6 + lp.dy : r.y + 6 + lp.dy, bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx0)), by = Math.max(r.y, Math.min(r.y + r.h - bh, by0));
-        ctx.globalAlpha = .92; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1;
-        ctx.strokeStyle = T.grid; ctx.strokeRect(bx + .5, by + .5, bw, bh);
-        vis.forEach((t, i) => { const y = by + 3 + lh / 2 + i * lh; ctx.strokeStyle = t.color; ctx.lineWidth = 2; ctx.setLineDash(t.dash || []); ctx.beginPath(); ctx.moveTo(bx + 6, y); ctx.lineTo(bx + 22, y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; ctx.fillStyle = T.fg; ctx.fillText(lbl.get(t), bx + 28, y); });
+        const lbl = new Map(vis.map(t => [t, this.legendLabel(t, ax) + (t.yr ? ' (sağ Y)' : '') + this.legendExtra(t, ax)])); let wmax = 0; for (const t of vis) wmax = Math.max(wmax, ctx.measureText(lbl.get(t)).width);
+        const cn = this.lgCorner || 'tr', bw = wmax + 42, bh = vis.length * lh + 6, lp = ax.lgPos || {dx: 0, dy: 0}, bx0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - bw - 6 + lp.dx, by0 = cn[0] === 'b' ? r.y + r.h - bh - 6 + lp.dy : r.y + 6 + lp.dy, bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx0)), by = Math.max(r.y, Math.min(r.y + r.h - bh, by0));
+        ax._lgBox = {x: bx, y: by, w: bw, h: bh}; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = T.axis; ctx.strokeRect(bx + .5, by + .5, bw, bh);
+        vis.forEach((t, i) => { const y = by + 3 + lh / 2 + i * lh; ctx.strokeStyle = t.color; ctx.lineWidth = 1.5; ctx.setLineDash(t.dash || []); ctx.beginPath(); ctx.moveTo(bx + 6, y); ctx.lineTo(bx + 30, y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; ctx.fillStyle = T.fg; ctx.fillText(lbl.get(t), bx + 36, y); });
       }
     }
     ctx.restore();
@@ -4124,7 +4144,7 @@ class Plot {
         if (!tr.visible || tr.noLegend) continue; const v = this.valueAt(tr, ax, x0); if (!v) continue;
         const py = tr.yr ? this._r(ax, () => this.yPx(ax, v.y)) : this.yPx(ax, v.y), px = this.xPx(ax, v.x);
         ctx.fillStyle = tr.color; ctx.beginPath(); ctx.arc(px, py, 3, 0, 6.283); ctx.fill();
-        rows.push({c: tr.color, t: (tr.label.length > 28 ? tr.label.slice(0, 27) + '…' : tr.label) + ': ' + fmtNum(v.y, 6)});
+        const lb = this.legendLabel(tr, ax); rows.push({c: tr.color, t: (lb.length > 28 ? lb.slice(0, 27) + '…' : lb) + ': ' + fmtNum(v.y, 6)});
       }
       if (rows.length) {
         ctx.font = '11px system-ui,sans-serif'; const head = (this.opts.xName || 't') + ' = ' + fmtNum(x0, 7); let w = ctx.measureText(head).width; for (const q of rows) w = Math.max(w, ctx.measureText(q.t).width + 12);
@@ -4181,32 +4201,50 @@ class Plot {
       ctx.restore();
     }
     // veri imleçleri
-    this.cursors.forEach((c, k) => this.drawCursor(ctx, c, k, T));
+    this._cbx = []; this.cursors.forEach((c, k) => this.drawCursor(ctx, c, k, T));
     if (this.playhead != null) for (const ax of this.axes) { const x = this.xPx(ax, this.playhead), r = ax.rect; if (x >= r.x && x <= r.x + r.w) { ctx.save(); ctx.strokeStyle = T.sel; ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.restore(); } }
   }
   drawCursor(ctx, c, k, T) {
     const ax = c.axes; if (!this.axes.includes(ax) || !ax.rect) return;
     const x = this.xPx(ax, c.x), y = c.tr.yr ? this._r(ax, () => this.yPx(ax, c.y)) : this.yPx(ax, c.y), r = ax.rect;
     if (x < r.x - 1 || x > r.x + r.w + 1) return;
+    const full = this.dtStyle === 'full';
     ctx.save(); ctx.beginPath(); ctx.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2); ctx.clip();
-    ctx.strokeStyle = c.tr.color; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = T.bg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.283); ctx.fill(); ctx.stroke();
-    const xl = this.opts.xName || 't', lines = [(this.cursors.length > 1 || (c.name && !/^C\d+$/.test(c.name)) ? this.cursorName(k) + ' · ' : '') + c.tr.label, `${xl} = ${fmtNum(c.x, 7)}`, `y = ${fmtNum(c.y, 6)}`];
-    if (c.i != null && this.cursors.length < 3) lines.push('i = ' + c.i);
-    if (c.snap) lines.push(c.snap === 'peak' ? 'tepe' : 'çukur');
-    ctx.font = '11px system-ui,sans-serif'; let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
-    const bw = w + 14, bh = lines.length * 15 + 8; let bx = x + 10, by = y - bh - 8;
-    if (bx + bw > r.x + r.w) bx = x - bw - 10; if (by < r.y) by = y + 10; if (by + bh > r.y + r.h) by = r.y + r.h - bh;
+    if (full || this.curLine) { ctx.strokeStyle = full ? c.tr.color : T.muted; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.setLineDash([]); }
+    // MATLAB datatip: içi dolu nokta + yalnız "X değer / Y değer"; ayrıntılı biçimde eski uzun kutu
+    let rows, bw, bh, lh = 15;
+    ctx.font = '11px system-ui,sans-serif';
+    if (full) {
+      ctx.strokeStyle = c.tr.color; ctx.fillStyle = T.bg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.283); ctx.fill(); ctx.stroke();
+      const xl = this.opts.xName || 't', lines = [(this.cursors.length > 1 || (c.name && !/^C\d+$/.test(c.name)) ? this.cursorName(k) + ' · ' : '') + c.tr.label, `${xl} = ${fmtNum(c.x, 7)}`, `y = ${fmtNum(c.y, 6)}`];
+      if (c.i != null && this.cursors.length < 3) lines.push('i = ' + c.i);
+      if (c.snap) lines.push(c.snap === 'peak' ? 'tepe' : 'çukur');
+      rows = lines.map(l => [null, l]); let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width); bw = w + 14; bh = lines.length * lh + 8;
+    } else {
+      ctx.fillStyle = T.fg; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 6.283); ctx.fill(); ctx.strokeStyle = T.bg; ctx.lineWidth = 1; ctx.stroke();
+      rows = []; if (c.name && !/^C\d+$/.test(c.name)) rows.push([null, c.name]);
+      rows.push(['X', fmtNum(c.x, 7)], ['Y', fmtNum(c.y, 6)]); lh = 14;
+      let w = 0; for (const [l, v] of rows) { ctx.font = '11px system-ui,sans-serif'; let ww = l ? ctx.measureText(l + ' ').width : 0; ctx.font = (l ? '600 ' : '') + '11px system-ui,sans-serif'; ww += ctx.measureText(v).width; w = Math.max(w, ww); }
+      bw = w + 12; bh = rows.length * lh + 6;
+    }
+    // varsayılan yer: sağ üst; lejanta veya önceki imleç etiketlerine çakışıyorsa diğer köşeler denenir
+    const ovl = (a, q) => q && a[0] < q.x + q.w && a[0] + bw > q.x && a[1] < q.y + q.h && a[1] + bh > q.y;
+    const inR = a => a[0] >= r.x && a[0] + bw <= r.x + r.w && a[1] >= r.y && a[1] + bh <= r.y + r.h;
+    const cand = [[x + 8, y - bh - 6], [x - bw - 8, y - bh - 6], [x + 8, y + 8], [x - bw - 8, y + 8]], busy = [ax._lgBox, ...(this._cbx || []).filter(q => q.ax === ax)];
+    let pick = cand.find(a => inR(a) && !busy.some(q => ovl(a, q))) || cand.find(inR);
+    let bx, by; if (pick) [bx, by] = pick; else { bx = x + 8; by = y - bh - 6; if (bx + bw > r.x + r.w) bx = x - bw - 8; if (by < r.y) by = y + 8; if (by + bh > r.y + r.h) by = r.y + r.h - bh; }
     // açıklama kutusu tutulup taşınabilir (c.lbl: varsayılan yere göre kayma); yarı saydam: alttaki eğri görünür
     const mv = c.lbl && (c.lbl.dx || c.lbl.dy);
     if (mv) { bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx + c.lbl.dx)); by = Math.max(r.y, Math.min(r.y + r.h - bh, by + c.lbl.dy));
-      const ex = Math.max(bx, Math.min(bx + bw, x)), ey = Math.max(by, Math.min(by + bh, y)); ctx.strokeStyle = c.tr.color; ctx.lineWidth = 1; ctx.globalAlpha = .7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); }
-    c._box = {ax, x: bx, y: by, w: bw, h: bh};
+      const ex = Math.max(bx, Math.min(bx + bw, x)), ey = Math.max(by, Math.min(by + bh, y)); ctx.strokeStyle = full ? c.tr.color : T.dtb; ctx.lineWidth = 1; ctx.globalAlpha = .8; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); }
+    c._box = {ax, x: bx, y: by, w: bw, h: bh}; (this._cbx = this._cbx || []).push(c._box);
     const hot = this._lblHot === c || (this.drag && this.drag.kind === 'curlbl' && this.drag.c === c);
-    ctx.globalAlpha = hot ? .85 : .62; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = hot ? 1 : .8; ctx.lineWidth = 1; ctx.strokeStyle = c.tr.color; ctx.strokeRect(bx + .5, by + .5, bw, bh);
-    ctx.globalAlpha = 1; ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    lines.forEach((l, i) => { ctx.fillText(l, bx + 7, by + 12 + i * 15); });
+    ctx.globalAlpha = hot ? .92 : (full ? .62 : .8); ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = full ? c.tr.color : (hot ? T.fg : T.dtb); ctx.strokeRect(bx + .5, by + .5, bw, bh);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    rows.forEach(([l, v], i) => { const ty = by + (full ? 12 : 3 + lh / 2) + i * lh; let tx = bx + (full ? 7 : 6);
+      if (l) { ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = T.fg; ctx.fillText(l, tx, ty); tx += ctx.measureText(l + ' ').width; ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = T.val || T.acc; }
+      else { ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = full ? T.fg : T.muted; }
+      ctx.fillText(v, tx, ty); });
     ctx.restore();
   }
 
@@ -7441,7 +7479,7 @@ function syncOverlay(P) {
   const ov = ensureOv(P);
   if (!P.axes.length || !P.axes[0].rect || !P.W) { if (ov.firstChild) { ov.replaceChildren(); ov._parts = []; ov._sig = ''; } return; }
   ov.style.height = P.H + 'px';
-  const sig = P.axes.length + '|' + (P.legend ? 1 : 0) + (P.lgSize || 'm') + (P.lgCorner || 'tr') + P.gridCols() + '|' + P.axes.map(a => (a === P.active ? 'A' : '') + (a.lgMin ? 'm' : '') + a.traces.map(t => t.label + t.color + (t.dash ? 'd' + t.dash.join('') : '') + (t.visible ? 1 : 0) + (t.yr ? 'R' : '')).join('|') + ':' + (a.active || 0)).join(';');
+  const sig = P.axes.length + '|' + (P.legend ? 1 : 0) + (P.lgSize || 'm') + (P.lgCorner || 'tr') + (P.lgFull ? 'F' : '') + P.gridCols() + '|' + P.axes.map(a => (a === P.active ? 'A' : '') + (a.lgMin ? 'm' : '') + a.traces.map(t => t.label + t.color + (t.dash ? 'd' + t.dash.join('') : '') + (t.visible ? 1 : 0) + (t.yr ? 'R' : '')).join('|') + ':' + (a.active || 0)).join(';');
   if (sig !== ov._sig) { ov._sig = sig; buildOv(P, ov); }
   if (P === S.plot && typeof acBarSync === 'function') acBarSync(P, ov);
   if (P._rng) { if (!P.axes.includes(P._rng.ax)) { P._rng.el.remove(); P._rng = null; } else P._rng.fill(false); }
@@ -7522,24 +7560,24 @@ function buildOv(P, ov) {
       const nv = ax.traces.filter(t => !t.noLegend).length;
       const lg = h('div', {class: 'lgd lg-' + (P.lgSize || 'm') + (ax.lgMin ? ' min' : ''), 'aria-label': 'Lejant'}), rows = [], grip = h('div', {class: 'lgrip', title: 'Tutup sürükleyerek taşı · çift tık: varsayılan yer'}, '⋯');
       const fold = h('button', {class: 'lfold noic', title: ax.lgMin ? 'Lejantı aç' : 'Lejantı katla', 'aria-expanded': String(!ax.lgMin), onclick: e => { e.stopPropagation(); toggleLegend(P, ax); }}, ax.lgMin ? '▸ ' + nv + ' iz' : '▾');
-      lg.append(h('div', {class: 'lhead'}, fold, grip));
+      const list = h('div', {class: 'lgl'}); lg.append(h('div', {class: 'lhead'}, fold, grip), list); const sl = P.lgFull ? null : shortLabels(ax.traces.filter(t => !t.noLegend));
       grip.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId); const lp = ax.lgPos || {dx: 0, dy: 0}, x0 = e.clientX - lp.dx, y0 = e.clientY - lp.dy; grip.onpointermove = ev => { ax.lgPos = {dx: ev.clientX - x0, dy: ev.clientY - y0}; part.upd(); P.invalidate(); }; grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; }; };
       grip.ondblclick = () => { ax.lgPos = null; part.upd(); P.invalidate(); };
       ax.traces.forEach((tr, k) => {
         if (tr.noLegend) return;
         const ex = h('span', {class: 'ex'}), x = h('button', {class: 'ib x', title: 'İzi kaldır', 'aria-label': 'İzi kaldır'}); x.innerHTML = ic('close', 10);
-        const row = h('div', {class: 'lrow' + (tr.visible ? '' : ' off') + (P.active === ax && k === (ax.active || 0) ? ' cur' : ''), draggable: main ? 'true' : null, tabindex: 0, title: 'Tıkla: göster/gizle · Sağ tık: seçenekler' + (main ? ' · Sürükle: başka alt grafiğe taşı' : '')}, h('span', {class: 'sw', style: tr.dash ? 'background:repeating-linear-gradient(90deg,' + tr.color + ' 0 ' + tr.dash[0] + 'px,transparent ' + tr.dash[0] + 'px ' + (tr.dash[0] + tr.dash[1]) + 'px)' : 'background:' + tr.color}), h('span', {class: 'nm'}, tr.label), ...(tr.yr ? [h('span', {class: 'yr', title: 'Sağ Y ekseni'}, 'R')] : []), ex, x);
+        const row = h('div', {class: 'lrow' + (tr.visible ? '' : ' off') + (P.active === ax && k === (ax.active || 0) ? ' cur' : ''), draggable: main ? 'true' : null, tabindex: 0, title: tr.label + '\nTıkla: göster/gizle · Sağ tık: seçenekler' + (main ? ' · Sürükle: başka alt grafiğe taşı' : '')}, h('span', {class: 'sw', style: tr.dash ? 'background:repeating-linear-gradient(90deg,' + tr.color + ' 0 ' + tr.dash[0] + 'px,transparent ' + tr.dash[0] + 'px ' + (tr.dash[0] + tr.dash[1]) + 'px)' : 'background:' + tr.color}), h('span', {class: 'nm'}, sl ? sl.get(tr) || tr.label : tr.label), ...(tr.yr ? [h('span', {class: 'yr', title: 'Sağ Y ekseni'}, 'R')] : []), ex, x);
         row.onclick = e => { if (e.target.closest('.x')) return; tr.visible = !tr.visible; ax.active = k; P.active = ax; P.invalidate(); afterStruct(P); };
         row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } else if (e.key === 'Delete') removeTraceUndo(P, ax, k); };
         x.onclick = e => { e.stopPropagation(); removeTraceUndo(P, ax, k); };
         row.oncontextmenu = e => { e.preventDefault(); traceMenu(P, ax, k, e.clientX, e.clientY); };
         if (main) { row.ondragstart = e => { e.dataTransfer.setData('text/matview-trace', ax.traces.indexOf(tr) + ''); e.dataTransfer.effectAllowed = 'move'; S.dragTrace = {P, ax, tr}; setTimeout(() => showDZ(), 0); }; row.ondragend = () => hideDZ(); }
-        lg.append(row); rows.push({tr, ex});
+        list.append(row); rows.push({tr, ex});
       });
       ov.append(lg); part.lg = lg; part.rows = rows;
       part.upd = () => { const r = ax.rect; bar.style.left = r.x + 6 + 'px'; bar.style.top = r.y + 6 + 'px'; const lp = ax.lgPos || {dx: 0, dy: 0}, cn = P.lgCorner || 'tr', lw = lg.offsetWidth || 120, lh = lg.offsetHeight || 40;
         const left0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - lw - 6 + lp.dx, top0 = cn[0] === 'b' ? r.y + r.h - lh - 6 + lp.dy : r.y + 6 + lp.dy;
-        const left = Math.max(r.x, Math.min(r.x + r.w - lw, left0)), top = Math.max(r.y, Math.min(r.y + r.h - lh, top0)); lg.style.right = 'auto'; lg.style.left = left + 'px'; lg.style.top = top + 'px'; lg.style.maxWidth = Math.max(120, r.w * 0.55) + 'px'; lg.style.maxHeight = Math.max(40, r.h - 4) + 'px';
+        const left = Math.max(r.x, Math.min(r.x + r.w - lw, left0)), top = Math.max(r.y, Math.min(r.y + r.h - lh, top0)); lg.style.right = 'auto'; lg.style.left = left + 'px'; lg.style.top = top + 'px'; lg.classList.toggle('hdn', top < 16); ax._lgBox = {x: left, y: top, w: lg.offsetWidth, h: lg.offsetHeight}; lg.style.maxWidth = Math.max(120, r.w * 0.55) + 'px'; list.style.maxHeight = Math.max(30, r.h - 8) + 'px';
         for (const q of rows) { const t = q.tr.visible ? P.legendExtra(q.tr, ax) : ''; if (q.ex._t !== t) { q.ex._t = t; q.ex.textContent = t; } } };
     }
     if (i < n - 1 && P.gridCols() === 1) {
@@ -8769,7 +8807,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '2.77';
+const APP_VER = '2.78';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -9223,6 +9261,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.78', d: 'MATLAB’a yakın görünüm: yalın imleç etiketi, kısa adlı lejant, kutulu eksen', items: [
+    'İmleç etiketi MATLAB datatip’i gibi yalnız “X değer / Y değer” gösterir (değer kalın ve mavi); nokta içi dolu, dikey çizgi yok. Etiket lejanta ya da başka bir imleç etiketine çakışırsa kendiliğinden diğer köşeye geçer; yine tutulup taşınabilir. Eski ayrıntılı kutu (iz adı, C1/C2, i, tepe/çukur) ve imleçte dikey çizgi Lejant menüsünden açılabilir.',
+    'Lejant: kanal yolunun yalnız son parçası (aynı alt grafikte çakışırsa gerektiği kadar uzatılır, aynı ad farklı dosyadansa dosya adı eklenir); tam ad satırın üzerine gelince görünür. Katla / taşı başlığı yer kaplamaz, lejantın üzerine gelince belirir. Çerçeve ince ve koyu, çizgi örneği uzun ve ince. “Tam yol” seçeneği Lejant menüsünde.',
+    'Eksenler: dört kenarda içe dönük tikler, koyu çerçeve, açık gri figür zemini üzerinde beyaz eksen (PNG / SVG çıktısında zemin beyaz). Otomatik renkler MATLAB’ın varsayılan sırasında (mavi, turuncu-kırmızı, sarı, mor, yeşil, açık mavi, bordo…).',
+  ]},
   {v: '2.77', d: 'Zaman ekseni: atılan iyi saat değerleri en uzun tutarlı diziyle geri alınır; raporda imleç çevresi', items: [
     '“Zaman ekseni yap”: iki kabul edilen saat değeri arasındaki atılmış değerlerden, kesin artan ve her adımda ham zamanın izin verdiğinden fazla ilerlemeyen en uzun dizi geri kabul edilir (2.76’da sırayla bakılıyordu: araya giren tek bozuk değer arkasındaki iyi değerleri engelliyordu; raporda imleç noktasında hâlâ 1,6 s sapma). Donmuş değerler (artmayan) ve bozuk sıçramalar diziye giremez.',
     'Zaman tanılama raporu: her imleçte zaman ekseni eşlemesinin o örneği kabul mü ettiği yoksa aradeğerlediği, eşlenmiş − ham farkı, en yakın kabul edilen örnekler, ±200 örnekteki kabul oranı ve ±12 örneklik çevre tablosu (yalnız imleçteki örneğe göre farklar; ad ve ölçüm değeri yok).',
@@ -15842,20 +15885,23 @@ function popOpen(anchor, title, build) {
 }
 const pmSeg = (opts, cur, fn) => h('div', {class: 'pmseg', role: 'radiogroup'}, ...opts.map(([v, t]) => h('button', {class: 'noic' + (String(cur) === String(v) ? ' on' : ''), role: 'radio', 'aria-checked': String(String(cur) === String(v)), onclick: () => fn(v)}, t)));
 const pmRow = (label, ...c) => h('div', {class: 'pmrow'}, h('span', {class: 'pml'}, label), ...c);
-function lgSave(P) { try { localStorage.setItem('mv.lg', JSON.stringify({size: P.lgSize || 'm', corner: P.lgCorner || 'tr'})); } catch (_) {} }
+function lgSave(P) { try { localStorage.setItem('mv.lg', JSON.stringify({size: P.lgSize || 'm', corner: P.lgCorner || 'tr', full: !!P.lgFull, dt: P.dtStyle || 'mat', cl: !!P.curLine})); } catch (_) {} }
 function lgApply(P) { if (P._ov) P._ov._sig = ''; P.invalidate(); }
 function legendMenu(anchor) {
   const P = curPlot();
-  popOpen(anchor, 'Lejant', render => {
+  popOpen(anchor, 'Lejant ve imleç etiketi', render => {
     const set = (k, v) => { P[k] = v; lgApply(P); lgSave(P); render(); };
     const allMin = P.axes.length && P.axes.every(a => a.lgMin);
     return [
       h('label', {class: 'pmchk'}, h('input', {type: 'checkbox', checked: P.legend !== false, onchange: e => { P.legend = e.target.checked; const c = $('#legendOn'); if (c && P === S.plot) c.checked = P.legend; lgApply(P); render(); }}), 'Lejantları göster'),
       pmRow('Katla', pmSeg([['min', 'Tümünü katla'], ['open', 'Tümünü aç']], allMin ? 'min' : (P.axes.every(a => !a.lgMin) ? 'open' : ''), v => { for (const a of P.axes) a.lgMin = v === 'min'; lgApply(P); render(); })),
       pmRow('Boyut', pmSeg([['s', 'Küçük'], ['m', 'Orta'], ['l', 'Büyük']], P.lgSize || 'm', v => set('lgSize', v))),
+      pmRow('Ad', pmSeg([['short', 'Kısa'], ['full', 'Tam yol']], P.lgFull ? 'full' : 'short', v => set('lgFull', v === 'full'))),
+      pmRow('İmleç etiketi', pmSeg([['mat', 'Yalın (X / Y)'], ['full', 'Ayrıntılı']], P.dtStyle || 'mat', v => set('dtStyle', v))),
+      h('label', {class: 'pmchk', title: 'İmlecin olduğu yerden alt grafik boyunca kesikli dikey çizgi'}, h('input', {type: 'checkbox', checked: !!P.curLine, onchange: e => set('curLine', e.target.checked)}), 'İmleçte dikey çizgi'),
       pmRow('Konum', pmSeg([['tl', '↖ Sol üst'], ['tr', '↗ Sağ üst'], ['bl', '↙ Sol alt'], ['br', '↘ Sağ alt']], P.lgCorner || 'tr', v => { for (const a of P.axes) a.lgPos = null; set('lgCorner', v); })),
       h('div', {class: 'pmbtns'}, h('button', {class: 'noic', title: 'Elle sürüklenmiş lejantları seçili köşeye geri al', onclick: () => { for (const a of P.axes) a.lgPos = null; lgApply(P); }}, 'Konumları sıfırla')),
-      h('div', {class: 'pmnote'}, 'Tek alt grafikte: lejant başlığındaki ▾ katlar, ⋯ ile sürüklenir. Katlı lejant PNG / SVG çıktısına girmez.')];
+      h('div', {class: 'pmnote'}, 'Lejantın üzerine gelince üstünde beliren ▾ katlar, ⋯ ile sürüklenir. Kısa ad kanal yolunun son parçasıdır (çakışırsa gerektiği kadar uzatılır); tam ad satırın üzerinde görünür. Katlı lejant PNG / SVG çıktısına girmez.')];
   });
 }
 function layoutSave(P) { try { localStorage.setItem('mv.layout', JSON.stringify({cols: P.cols || 'auto', cellW: P.cellW || null, cellH: P.cellH || null, sync: !!P.syncSize})); } catch (_) {} }
@@ -15885,7 +15931,7 @@ function fitBar(el) {
 }
 (function () {
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
-    try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; } } catch (_) {}
+    try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; P.lgFull = !!o.full; P.dtStyle = o.dt || 'mat'; P.curLine = !!o.cl; } } catch (_) {}
     try { const o = JSON.parse(localStorage.getItem('mv.layout') || 'null'); if (o && S.plot) { S.plot.cols = o.cols || 'auto'; S.plot.cellW = o.cellW || null; S.plot.cellH = o.cellH || null; S.plot.syncSize = !!o.sync; S.plot.invalidate(); } } catch (_) {}
     // araç satırları tek satır: önce yazılar gizlenir (compact), yetmezse sondan başlayarak "⋯" menüsüne; sayfa yakınlaştırması kapalı
     MVUI.noZoom(window);

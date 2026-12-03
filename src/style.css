@@ -134,10 +134,10 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .axrng .rhead{display:flex;align-items:center;gap:8px;justify-content:space-between;cursor:move;user-select:none}.axrng .rhead .ib{width:18px;height:18px}
 .axrng .rrow{display:flex;align-items:center;gap:4px}.axrng .rl{width:38px;color:var(--muted)}.axrng input{font-variant-numeric:tabular-nums}
 .axrng .rbtn{display:flex;gap:4px;flex-wrap:wrap}.axrng .rbtn button{padding:2px 7px}.axrng .rmsg{color:var(--muted);min-height:14px;max-width:300px}
-.lgd{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:3px;padding:2px;font-size:12px}
+.lgd{display:flex;flex-direction:column;background:var(--panel);border:1px solid color-mix(in srgb,var(--fg) 75%,transparent);border-radius:0;padding:2px 2px;font-size:12px}
 .lrow{display:flex;align-items:center;gap:6px;padding:1px 4px;cursor:pointer;white-space:nowrap;border-radius:2px}
 .lrow:hover{background:var(--hover)}.lrow .nm{overflow:hidden;text-overflow:ellipsis}.lrow .ex{color:var(--muted);font-variant-numeric:tabular-nums}
-.lrow .sw{width:16px;height:3px;border-radius:2px;flex:none}.lrow.off{opacity:.5;text-decoration:line-through}.lrow.cur .nm{font-weight:600}
+.lrow .sw{width:26px;height:2px;border-radius:0;flex:none}.lrow.off{opacity:.5;text-decoration:line-through}.lrow.cur .nm{font-weight:600}
 .lrow .x{visibility:hidden;width:16px;height:16px;border:none;background:none;margin-left:auto}.lrow:hover .x,.lrow:focus-within .x{visibility:visible}
 .hsep{height:8px;cursor:ns-resize;touch-action:none}
 .hsep::after{content:"";position:absolute;left:50%;top:2px;width:48px;margin-left:-24px;height:3px;border-top:1px solid var(--muted);border-bottom:1px solid var(--muted);opacity:0}
@@ -358,7 +358,10 @@ body.dragging,body.dragging *{cursor:col-resize!important;user-select:none!impor
 .pov{bottom:auto}
 .axcorner{width:12px;height:12px;cursor:nwse-resize;opacity:.35;background:linear-gradient(135deg,transparent 0 45%,var(--muted) 45% 55%,transparent 55% 70%,var(--muted) 70% 80%,transparent 80%)}
 .axcorner:hover{opacity:1}body.dragging2,body.dragging2 *{cursor:nwse-resize!important;user-select:none!important}
-.lgd{overflow-y:auto;overflow-x:hidden}.lgd .lhead{display:flex;align-items:center;gap:2px;position:sticky;top:0;background:var(--panel);z-index:1}
+.lgd .lgl{overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
+/* başlık (katla / taşı) MATLAB lejantı gibi yer kaplamaz: üzerine gelince kutunun üstünde belirir */
+.lgd .lhead{display:flex;align-items:center;gap:2px;position:absolute;left:-1px;right:-1px;bottom:100%;height:13px;background:var(--panel);border:1px solid color-mix(in srgb,var(--fg) 40%,transparent);border-bottom:none;z-index:1;opacity:0;pointer-events:none;transition:opacity .12s}
+.lgd:hover .lhead,.lgd:focus-within .lhead{opacity:1;pointer-events:auto}.lgd.hdn .lhead{bottom:auto;top:100%;border:1px solid color-mix(in srgb,var(--fg) 40%,transparent);border-top:none}.lgd.min .lhead{position:static;opacity:1;pointer-events:auto;border:none;height:auto}
 .lgd .lhead .lgrip{flex:1}.lgd .lfold{border:none;background:none;padding:0 4px;font-size:11px;line-height:14px;color:var(--muted);cursor:pointer;white-space:nowrap}.lgd .lfold:hover{color:var(--fg)}
 .lgd.min .lrow{display:none}.lgd.min{padding:1px 2px}
 
@@ -374,7 +377,7 @@ body.dragging,body.dragging *{cursor:col-resize!important;user-select:none!impor
 .popm input[type=number]{width:110px}.popm .pmchk{display:flex;gap:6px;align-items:center}.popm .pmbtns{display:flex;gap:6px;justify-content:flex-end}.popm .pmbtns button{font-size:12px;padding:2px 8px}
 .popm .pmnote{color:var(--muted);font-size:11px;line-height:1.35}
 /* lejant boyutları */
-.lgd.lg-s{font-size:10px}.lgd.lg-s .sw{width:12px}.lgd.lg-m{font-size:12px}.lgd.lg-l{font-size:14px}.lgd.lg-l .sw{width:22px;height:3px}
+.lgd.lg-s{font-size:10px}.lgd.lg-s .sw{width:18px}.lgd.lg-m{font-size:12px}.lgd.lg-l{font-size:14px}.lgd.lg-l .sw{width:32px;height:2px}
 
 .actr{display:flex;align-items:center;gap:4px;margin:6px 0;flex-wrap:wrap}.actr button{padding:2px 0;width:36px;flex:none}.actr select{width:auto}.actr input[type=range]{flex:1;min-width:120px}.actr #acPos{font-variant-numeric:tabular-nums;font-size:12px;white-space:pre;display:inline-block;flex:none}
 .acbar{position:absolute;height:28px;display:flex;align-items:center;gap:4px;padding:0 6px;box-sizing:border-box;background:var(--panel);border:1px solid var(--border);border-radius:4px;z-index:6;color:var(--fg);pointer-events:auto;font-size:12px}.acbar button{height:22px;width:30px;flex:none;padding:0;font-size:12px;line-height:1}.acbar .acb-seek{flex:1;min-width:60px}.acbar .acb-pos{font-variant-numeric:tabular-nums;white-space:pre;display:inline-block;flex:none;text-align:left;overflow:hidden}.acbar .acb-nm{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22%;flex:none}

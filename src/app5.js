@@ -115,7 +115,7 @@ function syncOverlay(P) {
   const ov = ensureOv(P);
   if (!P.axes.length || !P.axes[0].rect || !P.W) { if (ov.firstChild) { ov.replaceChildren(); ov._parts = []; ov._sig = ''; } return; }
   ov.style.height = P.H + 'px';
-  const sig = P.axes.length + '|' + (P.legend ? 1 : 0) + (P.lgSize || 'm') + (P.lgCorner || 'tr') + P.gridCols() + '|' + P.axes.map(a => (a === P.active ? 'A' : '') + (a.lgMin ? 'm' : '') + a.traces.map(t => t.label + t.color + (t.dash ? 'd' + t.dash.join('') : '') + (t.visible ? 1 : 0) + (t.yr ? 'R' : '')).join('|') + ':' + (a.active || 0)).join(';');
+  const sig = P.axes.length + '|' + (P.legend ? 1 : 0) + (P.lgSize || 'm') + (P.lgCorner || 'tr') + (P.lgFull ? 'F' : '') + P.gridCols() + '|' + P.axes.map(a => (a === P.active ? 'A' : '') + (a.lgMin ? 'm' : '') + a.traces.map(t => t.label + t.color + (t.dash ? 'd' + t.dash.join('') : '') + (t.visible ? 1 : 0) + (t.yr ? 'R' : '')).join('|') + ':' + (a.active || 0)).join(';');
   if (sig !== ov._sig) { ov._sig = sig; buildOv(P, ov); }
   if (P === S.plot && typeof acBarSync === 'function') acBarSync(P, ov);
   if (P._rng) { if (!P.axes.includes(P._rng.ax)) { P._rng.el.remove(); P._rng = null; } else P._rng.fill(false); }
@@ -196,24 +196,24 @@ function buildOv(P, ov) {
       const nv = ax.traces.filter(t => !t.noLegend).length;
       const lg = h('div', {class: 'lgd lg-' + (P.lgSize || 'm') + (ax.lgMin ? ' min' : ''), 'aria-label': 'Lejant'}), rows = [], grip = h('div', {class: 'lgrip', title: 'Tutup sürükleyerek taşı · çift tık: varsayılan yer'}, '⋯');
       const fold = h('button', {class: 'lfold noic', title: ax.lgMin ? 'Lejantı aç' : 'Lejantı katla', 'aria-expanded': String(!ax.lgMin), onclick: e => { e.stopPropagation(); toggleLegend(P, ax); }}, ax.lgMin ? '▸ ' + nv + ' iz' : '▾');
-      lg.append(h('div', {class: 'lhead'}, fold, grip));
+      const list = h('div', {class: 'lgl'}); lg.append(h('div', {class: 'lhead'}, fold, grip), list); const sl = P.lgFull ? null : shortLabels(ax.traces.filter(t => !t.noLegend));
       grip.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId); const lp = ax.lgPos || {dx: 0, dy: 0}, x0 = e.clientX - lp.dx, y0 = e.clientY - lp.dy; grip.onpointermove = ev => { ax.lgPos = {dx: ev.clientX - x0, dy: ev.clientY - y0}; part.upd(); P.invalidate(); }; grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; }; };
       grip.ondblclick = () => { ax.lgPos = null; part.upd(); P.invalidate(); };
       ax.traces.forEach((tr, k) => {
         if (tr.noLegend) return;
         const ex = h('span', {class: 'ex'}), x = h('button', {class: 'ib x', title: 'İzi kaldır', 'aria-label': 'İzi kaldır'}); x.innerHTML = ic('close', 10);
-        const row = h('div', {class: 'lrow' + (tr.visible ? '' : ' off') + (P.active === ax && k === (ax.active || 0) ? ' cur' : ''), draggable: main ? 'true' : null, tabindex: 0, title: 'Tıkla: göster/gizle · Sağ tık: seçenekler' + (main ? ' · Sürükle: başka alt grafiğe taşı' : '')}, h('span', {class: 'sw', style: tr.dash ? 'background:repeating-linear-gradient(90deg,' + tr.color + ' 0 ' + tr.dash[0] + 'px,transparent ' + tr.dash[0] + 'px ' + (tr.dash[0] + tr.dash[1]) + 'px)' : 'background:' + tr.color}), h('span', {class: 'nm'}, tr.label), ...(tr.yr ? [h('span', {class: 'yr', title: 'Sağ Y ekseni'}, 'R')] : []), ex, x);
+        const row = h('div', {class: 'lrow' + (tr.visible ? '' : ' off') + (P.active === ax && k === (ax.active || 0) ? ' cur' : ''), draggable: main ? 'true' : null, tabindex: 0, title: tr.label + '\nTıkla: göster/gizle · Sağ tık: seçenekler' + (main ? ' · Sürükle: başka alt grafiğe taşı' : '')}, h('span', {class: 'sw', style: tr.dash ? 'background:repeating-linear-gradient(90deg,' + tr.color + ' 0 ' + tr.dash[0] + 'px,transparent ' + tr.dash[0] + 'px ' + (tr.dash[0] + tr.dash[1]) + 'px)' : 'background:' + tr.color}), h('span', {class: 'nm'}, sl ? sl.get(tr) || tr.label : tr.label), ...(tr.yr ? [h('span', {class: 'yr', title: 'Sağ Y ekseni'}, 'R')] : []), ex, x);
         row.onclick = e => { if (e.target.closest('.x')) return; tr.visible = !tr.visible; ax.active = k; P.active = ax; P.invalidate(); afterStruct(P); };
         row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } else if (e.key === 'Delete') removeTraceUndo(P, ax, k); };
         x.onclick = e => { e.stopPropagation(); removeTraceUndo(P, ax, k); };
         row.oncontextmenu = e => { e.preventDefault(); traceMenu(P, ax, k, e.clientX, e.clientY); };
         if (main) { row.ondragstart = e => { e.dataTransfer.setData('text/matview-trace', ax.traces.indexOf(tr) + ''); e.dataTransfer.effectAllowed = 'move'; S.dragTrace = {P, ax, tr}; setTimeout(() => showDZ(), 0); }; row.ondragend = () => hideDZ(); }
-        lg.append(row); rows.push({tr, ex});
+        list.append(row); rows.push({tr, ex});
       });
       ov.append(lg); part.lg = lg; part.rows = rows;
       part.upd = () => { const r = ax.rect; bar.style.left = r.x + 6 + 'px'; bar.style.top = r.y + 6 + 'px'; const lp = ax.lgPos || {dx: 0, dy: 0}, cn = P.lgCorner || 'tr', lw = lg.offsetWidth || 120, lh = lg.offsetHeight || 40;
         const left0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - lw - 6 + lp.dx, top0 = cn[0] === 'b' ? r.y + r.h - lh - 6 + lp.dy : r.y + 6 + lp.dy;
-        const left = Math.max(r.x, Math.min(r.x + r.w - lw, left0)), top = Math.max(r.y, Math.min(r.y + r.h - lh, top0)); lg.style.right = 'auto'; lg.style.left = left + 'px'; lg.style.top = top + 'px'; lg.style.maxWidth = Math.max(120, r.w * 0.55) + 'px'; lg.style.maxHeight = Math.max(40, r.h - 4) + 'px';
+        const left = Math.max(r.x, Math.min(r.x + r.w - lw, left0)), top = Math.max(r.y, Math.min(r.y + r.h - lh, top0)); lg.style.right = 'auto'; lg.style.left = left + 'px'; lg.style.top = top + 'px'; lg.classList.toggle('hdn', top < 16); ax._lgBox = {x: left, y: top, w: lg.offsetWidth, h: lg.offsetHeight}; lg.style.maxWidth = Math.max(120, r.w * 0.55) + 'px'; list.style.maxHeight = Math.max(30, r.h - 8) + 'px';
         for (const q of rows) { const t = q.tr.visible ? P.legendExtra(q.tr, ax) : ''; if (q.ex._t !== t) { q.ex._t = t; q.ex.textContent = t; } } };
     }
     if (i < n - 1 && P.gridCols() === 1) {

@@ -1,6 +1,7 @@
 /* Grafik motoru: Canvas, MATLAB benzeri etkileşim, büyük veri için min/max inceltme */
 // birbirinden kolay ayırt edilen 12 renk (açık ve koyu temada okunur); ton aralıkları geniş tutuldu
-const PAL = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#17becf', '#8c564b', '#e377c2', '#bcbd22', '#7f7f7f', '#00a087', '#f0c419'];
+// ilk yedisi MATLAB'ın varsayılan renk sırası (ColorOrder)
+const PAL = ['#0072BD', '#D95319', '#EDB120', '#7E2F8E', '#77AC30', '#4DBEEE', '#A2142F', '#000000', '#E377C2', '#8C564B', '#00A087', '#7F7F7F'];
 const DASHES = [[], [7, 4], [2, 3], [9, 3, 2, 3]];
 // aynı alt grafikte otomatik renkli izler farklı renk alır; 12 renk bitince kesikli / noktalı çizgi devreye girer
 function distinctColors(ax) {
@@ -16,9 +17,22 @@ function distinctColors(ax) {
   }
 }
 const THEMES = {
-  light: {bg: '#ffffff', fg: '#1b1f24', axis: '#3a3f45', grid: '#e3e6ea', minor: '#f0f2f4', muted: '#6b7280', box: '#ffffff', sel: '#d62728', acc: '#0072BD', del: '#9aa0a6', rst: '#2e7d32'},
-  dark: {bg: '#16191d', fg: '#e6e8eb', axis: '#aab0b8', grid: '#2c3137', minor: '#22262b', muted: '#8b929b', box: '#1e2227', sel: '#ff6b6b', acc: '#3b9ae1', del: '#6b7280', rst: '#4caf50'}
+  light: {bg: '#ffffff', fig: '#f0f0f0', fg: '#262626', axis: '#262626', grid: '#dfdfdf', minor: '#efefef', muted: '#5f6368', box: '#ffffff', sel: '#d62728', acc: '#0072BD', del: '#9aa0a6', rst: '#2e7d32', val: '#0072BD', dtb: '#8c8c8c'},
+  dark: {bg: '#16191d', fig: '#0f1114', fg: '#e6e8eb', axis: '#aab0b8', grid: '#2c3137', minor: '#22262b', muted: '#8b929b', box: '#1e2227', sel: '#ff6b6b', acc: '#3b9ae1', del: '#6b7280', rst: '#4caf50', val: '#5fb0f0', dtb: '#6b7280'}
 };
+// lejant / imleç için kısa ad: kanal yolunun son parçası; aynı alt grafikte çakışırsa gerektiği kadar önceki parça, yine çakışırsa dosya adı eklenir
+function shortLabels(traces) {
+  const out = new Map(), parts = new Map(), lvl = new Map();
+  for (const t of traces) { const sp = (t.ch || t.unvCh) && !/\s/.test(t.label) ? t.label.split('/') : [t.label]; parts.set(t, sp); lvl.set(t, 1); }
+  for (let it = 0; it < 8; it++) {
+    const cnt = new Map(); for (const t of traces) { const sp = parts.get(t), v = sp.slice(-lvl.get(t)).join('/'); out.set(t, v); cnt.set(v, (cnt.get(v) || 0) + 1); }
+    let more = false; for (const t of traces) if (cnt.get(out.get(t)) > 1 && lvl.get(t) < parts.get(t).length) { lvl.set(t, lvl.get(t) + 1); more = true; }
+    if (!more) break;
+  }
+  const cnt = new Map(); for (const t of traces) cnt.set(out.get(t), (cnt.get(out.get(t)) || 0) + 1);
+  for (const t of traces) if (cnt.get(out.get(t)) > 1) { const f = t.ch && t.ch.file; out.set(t, out.get(t) + ' · ' + (f ? (typeof fileShort === 'function' ? fileShort(f) : f.name || '') : '')); }
+  return out;
+}
 function curTheme() { return document.documentElement.dataset.theme === 'dark' ? THEMES.dark : THEMES.light; }
 
 function niceNum(r, round) {
@@ -188,6 +202,7 @@ class Plot {
     return isFinite(lo) ? [lo, hi] : null;
   }
   // Titreşim izleri için lejant ekini hesapla: " — 1.234 Grms" (DC çıkarılabilir; ölü noktalar ve NaN hariç)
+  legendLabel(t, ax) { if (this.lgFull) return t.label; const vis = ax.traces.filter(q => !q.noLegend); if (!vis.includes(t)) return t.label; return shortLabels(vis).get(t) || t.label; }
   legendExtra(t, ax) {
     if (t.fixedExtra) return t.fixedExtra;
     const m = this.grms; if (!m || m.mode === 'off') return '';
@@ -247,7 +262,7 @@ class Plot {
   // ---------- çizim ----------
   draw() { if (this.fitContent && this.Hv && this.fitContent()) { /* boyut değişti, aynı karede çiz */ } this.dirty = false; const ctx = this.cv.getContext('2d'); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.render(ctx, this.W, this.H, curTheme(), false); this.onDraw(); }
   render(ctx, W, H, T, forExport) {
-    ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = forExport ? T.bg : (T.fig || T.bg); ctx.fillRect(0, 0, W, H);
     if (!this.axes.length) { ctx.fillStyle = T.muted; ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(this.opts.emptyText || 'Soldaki listeden bir kanalı çift tıklayın veya buraya sürükleyin', W / 2, H / 2); return; }
     this.layout(W, H);
     for (const ax of this.axes) { this.autoY(ax); this.drawAxes(ctx, ax, T, forExport); }
@@ -274,7 +289,7 @@ class Plot {
     const p = (hi - lo) * 0.05; ax.ylim = [lo - p, hi + p];
   }
   drawAxes(ctx, ax, T, forExport) {
-    const r = ax.rect; ctx.save();
+    const r = ax.rect; ctx.save(); if (forExport || !this.domLegend || !this.legend) ax._lgBox = null;
     ctx.fillStyle = T.bg; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.font = '11px system-ui,sans-serif'; ctx.textBaseline = 'middle';
     // ızgara + eksen etiketleri
@@ -302,9 +317,11 @@ class Plot {
     ctx.fillStyle = T.fg; ctx.strokeStyle = T.axis;
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.beginPath();
-    for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; const x = Math.round(this.xPx(ax, v)) + .5; ctx.moveTo(x, r.y + r.h); ctx.lineTo(x, r.y + r.h + 4); }
+    // MATLAB gibi: kutu açık, tikler içe dönük ve dört kenarda
+    const tl = Math.max(3, Math.min(6, Math.round(Math.min(r.w, r.h) * 0.012))), rt = this.hasRight(ax);
+    for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; const x = Math.round(this.xPx(ax, v)) + .5; ctx.moveTo(x, r.y + r.h); ctx.lineTo(x, r.y + r.h - tl); ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + tl); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; const y = Math.round(this.yPx(ax, v)) + .5; ctx.moveTo(r.x, y); ctx.lineTo(r.x - 4, y); }
+    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; const y = Math.round(this.yPx(ax, v)) + .5; ctx.moveTo(r.x, y); ctx.lineTo(r.x + tl, y); if (!rt) { ctx.moveTo(r.x + r.w, y); ctx.lineTo(r.x + r.w - tl, y); } }
     ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; ctx.fillText(ax.xlog ? fmtLog(v) : fmtTick(v, xt.step), this.xPx(ax, v), r.y + r.h + 6); }
@@ -330,11 +347,11 @@ class Plot {
     if (this.legend && !ax.lgMin && (forExport || !this.domLegend)) {
       const vis = ax.traces.filter(t => t.visible && !t.noLegend); if (vis.length) {
         const fsz = {s: 9, m: 11, l: 14}[this.lgSize || 'm'], lh = Math.round(fsz * 1.45); ctx.font = fsz + 'px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        const lbl = new Map(vis.map(t => [t, t.label + (t.yr ? ' (sağ Y)' : '') + this.legendExtra(t, ax)])); let wmax = 0; for (const t of vis) wmax = Math.max(wmax, ctx.measureText(lbl.get(t)).width);
-        const cn = this.lgCorner || 'tr', bw = wmax + 34, bh = vis.length * lh + 6, lp = ax.lgPos || {dx: 0, dy: 0}, bx0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - bw - 6 + lp.dx, by0 = cn[0] === 'b' ? r.y + r.h - bh - 6 + lp.dy : r.y + 6 + lp.dy, bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx0)), by = Math.max(r.y, Math.min(r.y + r.h - bh, by0));
-        ctx.globalAlpha = .92; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1;
-        ctx.strokeStyle = T.grid; ctx.strokeRect(bx + .5, by + .5, bw, bh);
-        vis.forEach((t, i) => { const y = by + 3 + lh / 2 + i * lh; ctx.strokeStyle = t.color; ctx.lineWidth = 2; ctx.setLineDash(t.dash || []); ctx.beginPath(); ctx.moveTo(bx + 6, y); ctx.lineTo(bx + 22, y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; ctx.fillStyle = T.fg; ctx.fillText(lbl.get(t), bx + 28, y); });
+        const lbl = new Map(vis.map(t => [t, this.legendLabel(t, ax) + (t.yr ? ' (sağ Y)' : '') + this.legendExtra(t, ax)])); let wmax = 0; for (const t of vis) wmax = Math.max(wmax, ctx.measureText(lbl.get(t)).width);
+        const cn = this.lgCorner || 'tr', bw = wmax + 42, bh = vis.length * lh + 6, lp = ax.lgPos || {dx: 0, dy: 0}, bx0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - bw - 6 + lp.dx, by0 = cn[0] === 'b' ? r.y + r.h - bh - 6 + lp.dy : r.y + 6 + lp.dy, bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx0)), by = Math.max(r.y, Math.min(r.y + r.h - bh, by0));
+        ax._lgBox = {x: bx, y: by, w: bw, h: bh}; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = T.axis; ctx.strokeRect(bx + .5, by + .5, bw, bh);
+        vis.forEach((t, i) => { const y = by + 3 + lh / 2 + i * lh; ctx.strokeStyle = t.color; ctx.lineWidth = 1.5; ctx.setLineDash(t.dash || []); ctx.beginPath(); ctx.moveTo(bx + 6, y); ctx.lineTo(bx + 30, y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1; ctx.fillStyle = T.fg; ctx.fillText(lbl.get(t), bx + 36, y); });
       }
     }
     ctx.restore();
@@ -357,7 +374,7 @@ class Plot {
         if (!tr.visible || tr.noLegend) continue; const v = this.valueAt(tr, ax, x0); if (!v) continue;
         const py = tr.yr ? this._r(ax, () => this.yPx(ax, v.y)) : this.yPx(ax, v.y), px = this.xPx(ax, v.x);
         ctx.fillStyle = tr.color; ctx.beginPath(); ctx.arc(px, py, 3, 0, 6.283); ctx.fill();
-        rows.push({c: tr.color, t: (tr.label.length > 28 ? tr.label.slice(0, 27) + '…' : tr.label) + ': ' + fmtNum(v.y, 6)});
+        const lb = this.legendLabel(tr, ax); rows.push({c: tr.color, t: (lb.length > 28 ? lb.slice(0, 27) + '…' : lb) + ': ' + fmtNum(v.y, 6)});
       }
       if (rows.length) {
         ctx.font = '11px system-ui,sans-serif'; const head = (this.opts.xName || 't') + ' = ' + fmtNum(x0, 7); let w = ctx.measureText(head).width; for (const q of rows) w = Math.max(w, ctx.measureText(q.t).width + 12);
@@ -414,32 +431,50 @@ class Plot {
       ctx.restore();
     }
     // veri imleçleri
-    this.cursors.forEach((c, k) => this.drawCursor(ctx, c, k, T));
+    this._cbx = []; this.cursors.forEach((c, k) => this.drawCursor(ctx, c, k, T));
     if (this.playhead != null) for (const ax of this.axes) { const x = this.xPx(ax, this.playhead), r = ax.rect; if (x >= r.x && x <= r.x + r.w) { ctx.save(); ctx.strokeStyle = T.sel; ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.restore(); } }
   }
   drawCursor(ctx, c, k, T) {
     const ax = c.axes; if (!this.axes.includes(ax) || !ax.rect) return;
     const x = this.xPx(ax, c.x), y = c.tr.yr ? this._r(ax, () => this.yPx(ax, c.y)) : this.yPx(ax, c.y), r = ax.rect;
     if (x < r.x - 1 || x > r.x + r.w + 1) return;
+    const full = this.dtStyle === 'full';
     ctx.save(); ctx.beginPath(); ctx.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2); ctx.clip();
-    ctx.strokeStyle = c.tr.color; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = T.bg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.283); ctx.fill(); ctx.stroke();
-    const xl = this.opts.xName || 't', lines = [(this.cursors.length > 1 || (c.name && !/^C\d+$/.test(c.name)) ? this.cursorName(k) + ' · ' : '') + c.tr.label, `${xl} = ${fmtNum(c.x, 7)}`, `y = ${fmtNum(c.y, 6)}`];
-    if (c.i != null && this.cursors.length < 3) lines.push('i = ' + c.i);
-    if (c.snap) lines.push(c.snap === 'peak' ? 'tepe' : 'çukur');
-    ctx.font = '11px system-ui,sans-serif'; let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
-    const bw = w + 14, bh = lines.length * 15 + 8; let bx = x + 10, by = y - bh - 8;
-    if (bx + bw > r.x + r.w) bx = x - bw - 10; if (by < r.y) by = y + 10; if (by + bh > r.y + r.h) by = r.y + r.h - bh;
+    if (full || this.curLine) { ctx.strokeStyle = full ? c.tr.color : T.muted; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.setLineDash([]); }
+    // MATLAB datatip: içi dolu nokta + yalnız "X değer / Y değer"; ayrıntılı biçimde eski uzun kutu
+    let rows, bw, bh, lh = 15;
+    ctx.font = '11px system-ui,sans-serif';
+    if (full) {
+      ctx.strokeStyle = c.tr.color; ctx.fillStyle = T.bg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.283); ctx.fill(); ctx.stroke();
+      const xl = this.opts.xName || 't', lines = [(this.cursors.length > 1 || (c.name && !/^C\d+$/.test(c.name)) ? this.cursorName(k) + ' · ' : '') + c.tr.label, `${xl} = ${fmtNum(c.x, 7)}`, `y = ${fmtNum(c.y, 6)}`];
+      if (c.i != null && this.cursors.length < 3) lines.push('i = ' + c.i);
+      if (c.snap) lines.push(c.snap === 'peak' ? 'tepe' : 'çukur');
+      rows = lines.map(l => [null, l]); let w = 0; for (const l of lines) w = Math.max(w, ctx.measureText(l).width); bw = w + 14; bh = lines.length * lh + 8;
+    } else {
+      ctx.fillStyle = T.fg; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 6.283); ctx.fill(); ctx.strokeStyle = T.bg; ctx.lineWidth = 1; ctx.stroke();
+      rows = []; if (c.name && !/^C\d+$/.test(c.name)) rows.push([null, c.name]);
+      rows.push(['X', fmtNum(c.x, 7)], ['Y', fmtNum(c.y, 6)]); lh = 14;
+      let w = 0; for (const [l, v] of rows) { ctx.font = '11px system-ui,sans-serif'; let ww = l ? ctx.measureText(l + ' ').width : 0; ctx.font = (l ? '600 ' : '') + '11px system-ui,sans-serif'; ww += ctx.measureText(v).width; w = Math.max(w, ww); }
+      bw = w + 12; bh = rows.length * lh + 6;
+    }
+    // varsayılan yer: sağ üst; lejanta veya önceki imleç etiketlerine çakışıyorsa diğer köşeler denenir
+    const ovl = (a, q) => q && a[0] < q.x + q.w && a[0] + bw > q.x && a[1] < q.y + q.h && a[1] + bh > q.y;
+    const inR = a => a[0] >= r.x && a[0] + bw <= r.x + r.w && a[1] >= r.y && a[1] + bh <= r.y + r.h;
+    const cand = [[x + 8, y - bh - 6], [x - bw - 8, y - bh - 6], [x + 8, y + 8], [x - bw - 8, y + 8]], busy = [ax._lgBox, ...(this._cbx || []).filter(q => q.ax === ax)];
+    let pick = cand.find(a => inR(a) && !busy.some(q => ovl(a, q))) || cand.find(inR);
+    let bx, by; if (pick) [bx, by] = pick; else { bx = x + 8; by = y - bh - 6; if (bx + bw > r.x + r.w) bx = x - bw - 8; if (by < r.y) by = y + 8; if (by + bh > r.y + r.h) by = r.y + r.h - bh; }
     // açıklama kutusu tutulup taşınabilir (c.lbl: varsayılan yere göre kayma); yarı saydam: alttaki eğri görünür
     const mv = c.lbl && (c.lbl.dx || c.lbl.dy);
     if (mv) { bx = Math.max(r.x, Math.min(r.x + r.w - bw, bx + c.lbl.dx)); by = Math.max(r.y, Math.min(r.y + r.h - bh, by + c.lbl.dy));
-      const ex = Math.max(bx, Math.min(bx + bw, x)), ey = Math.max(by, Math.min(by + bh, y)); ctx.strokeStyle = c.tr.color; ctx.lineWidth = 1; ctx.globalAlpha = .7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); }
-    c._box = {ax, x: bx, y: by, w: bw, h: bh};
+      const ex = Math.max(bx, Math.min(bx + bw, x)), ey = Math.max(by, Math.min(by + bh, y)); ctx.strokeStyle = full ? c.tr.color : T.dtb; ctx.lineWidth = 1; ctx.globalAlpha = .8; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); }
+    c._box = {ax, x: bx, y: by, w: bw, h: bh}; (this._cbx = this._cbx || []).push(c._box);
     const hot = this._lblHot === c || (this.drag && this.drag.kind === 'curlbl' && this.drag.c === c);
-    ctx.globalAlpha = hot ? .85 : .62; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = hot ? 1 : .8; ctx.lineWidth = 1; ctx.strokeStyle = c.tr.color; ctx.strokeRect(bx + .5, by + .5, bw, bh);
-    ctx.globalAlpha = 1; ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    lines.forEach((l, i) => { ctx.fillText(l, bx + 7, by + 12 + i * 15); });
+    ctx.globalAlpha = hot ? .92 : (full ? .62 : .8); ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = full ? c.tr.color : (hot ? T.fg : T.dtb); ctx.strokeRect(bx + .5, by + .5, bw, bh);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    rows.forEach(([l, v], i) => { const ty = by + (full ? 12 : 3 + lh / 2) + i * lh; let tx = bx + (full ? 7 : 6);
+      if (l) { ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = T.fg; ctx.fillText(l, tx, ty); tx += ctx.measureText(l + ' ').width; ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = T.val || T.acc; }
+      else { ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = full ? T.fg : T.muted; }
+      ctx.fillText(v, tx, ty); });
     ctx.restore();
   }
 

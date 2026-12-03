@@ -12,7 +12,8 @@ async def main():
         await pg.wait_for_timeout(300)
         # lejant: 14 iz → alt grafik yüksekliğini aşmaz, katlanınca küçülür
         lg = await pg.evaluate("(()=>{const l=document.querySelector('.lgd'); return [l.offsetHeight, S.plot.axes[0].rect.h]})()"); print('lejant', lg); assert lg[0] <= lg[1] + 2
-        await pg.click('.lgd .lfold'); await pg.wait_for_timeout(150)
+        await pg.hover('.lgd .lrow'); await pg.click('.lgd .lfold'); await pg.wait_for_timeout(150)
+        assert await pg.evaluate("S.plot.axes[0].lgMin")
         lg2 = await pg.evaluate("[document.querySelector('.lgd').offsetHeight, S.plot.axes[0].lgMin, document.querySelector('.lgd .lfold').textContent]"); print('katlı', lg2); assert lg2[0] < 30 and lg2[1] and '14 iz' in lg2[2]
         svg = await pg.evaluate("S.plot.toSVG()"); assert 'iz_13' not in svg   # katlı lejant dışa aktarmada da yok
         await pg.click('.lgd .lfold'); assert not await pg.evaluate("S.plot.axes[0].lgMin")

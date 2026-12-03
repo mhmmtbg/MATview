@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.78', d: 'MATLAB’a yakın görünüm: yalın imleç etiketi, kısa adlı lejant, kutulu eksen', items: [
+    'İmleç etiketi MATLAB datatip’i gibi yalnız “X değer / Y değer” gösterir (değer kalın ve mavi); nokta içi dolu, dikey çizgi yok. Etiket lejanta ya da başka bir imleç etiketine çakışırsa kendiliğinden diğer köşeye geçer; yine tutulup taşınabilir. Eski ayrıntılı kutu (iz adı, C1/C2, i, tepe/çukur) ve imleçte dikey çizgi Lejant menüsünden açılabilir.',
+    'Lejant: kanal yolunun yalnız son parçası (aynı alt grafikte çakışırsa gerektiği kadar uzatılır, aynı ad farklı dosyadansa dosya adı eklenir); tam ad satırın üzerine gelince görünür. Katla / taşı başlığı yer kaplamaz, lejantın üzerine gelince belirir. Çerçeve ince ve koyu, çizgi örneği uzun ve ince. “Tam yol” seçeneği Lejant menüsünde.',
+    'Eksenler: dört kenarda içe dönük tikler, koyu çerçeve, açık gri figür zemini üzerinde beyaz eksen (PNG / SVG çıktısında zemin beyaz). Otomatik renkler MATLAB’ın varsayılan sırasında (mavi, turuncu-kırmızı, sarı, mor, yeşil, açık mavi, bordo…).',
+  ]},
   {v: '2.77', d: 'Zaman ekseni: atılan iyi saat değerleri en uzun tutarlı diziyle geri alınır; raporda imleç çevresi', items: [
     '“Zaman ekseni yap”: iki kabul edilen saat değeri arasındaki atılmış değerlerden, kesin artan ve her adımda ham zamanın izin verdiğinden fazla ilerlemeyen en uzun dizi geri kabul edilir (2.76’da sırayla bakılıyordu: araya giren tek bozuk değer arkasındaki iyi değerleri engelliyordu; raporda imleç noktasında hâlâ 1,6 s sapma). Donmuş değerler (artmayan) ve bozuk sıçramalar diziye giremez.',
     'Zaman tanılama raporu: her imleçte zaman ekseni eşlemesinin o örneği kabul mü ettiği yoksa aradeğerlediği, eşlenmiş − ham farkı, en yakın kabul edilen örnekler, ±200 örnekteki kabul oranı ve ±12 örneklik çevre tablosu (yalnız imleçteki örneğe göre farklar; ad ve ölçüm değeri yok).',
