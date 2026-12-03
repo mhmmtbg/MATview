@@ -45,5 +45,13 @@ async def main():
         st2 = await pg.evaluate("[S.plot.H, S.plot.Hv, S.plot.cv.parentElement.classList.contains('scrolly')]"); print('3 alt grafik', st2); assert st2[0] == st2[1] and not st2[2]
         x0 = await pg.evaluate("S.plot.axes[0].xlim.slice()"); a0 = await pg.evaluate("(()=>{const a=S.plot.axes[0],b=S.plot.cv.getBoundingClientRect(); return [b.left+a.rect.x+a.rect.w/2, b.top+a.rect.y+a.rect.h/2]})()")
         await pg.mouse.move(*a0); await pg.mouse.wheel(0, -200); await pg.wait_for_timeout(200); x1 = await pg.evaluate("S.plot.axes[0].xlim.slice()"); assert x1 != x0
+        # ortak x: yalnız en alttaki alt grafikte x değerleri ve adı; eşleme kapalıysa her grafikte değerler; dışa aktarma ekran yerleşimini bozmaz
+        sx = await pg.evaluate("(()=>{const P=S.plot; P.linkX=true; P.invalidate(); P.draw(); const a=P.axes.map(x=>[x._xt,x._xl]), g=P.margins().gap; P.linkX=false; P.invalidate(); P.draw(); const b=P.axes.map(x=>[x._xt,x._xl]), g2=P.margins().gap; P.linkX=true; P.invalidate(); P.draw(); return {a,b,g,g2}})()"); print('ortak x', sx)
+        assert sx['a'][0] == [False, False] and sx['a'][-1] == [True, True] and sx['b'][0][0] and not sx['b'][0][1] and sx['g'] < sx['g2']
+        svg = await pg.evaluate("S.plot.toSVG()"); assert svg.count('Zaman (s)') == 1, svg.count('Zaman (s)')
+        kp = await pg.evaluate("(()=>{const a=S.plot.axes[0]; const k=JSON.stringify(a._lgBox); S.plot.toPNG(1); return k===JSON.stringify(a._lgBox)})()"); assert kp
+        # dikey izleme ve imleç panelinde kısa ad
+        sl = await pg.evaluate("(()=>{ const t=[{label:'A/B/x',ch:{}},{label:'C/x',ch:{}},{label:'A/y',ch:{}},{label:'Hız (m/s)'}]; const m=shortLabels(t); return t.map(q=>m.get(q)); })()"); print('kısa ad', sl)
+        assert sl == ['B/x', 'C/x', 'y', 'Hız (m/s)']
         print('ERR', errs); assert not errs; await b.close(); print('OK layout')
 asyncio.run(main())

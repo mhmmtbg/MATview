@@ -52,6 +52,13 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.79', d: 'Ortak x ekseni yalnız en altta; dikey izleme de MATLAB biçiminde', items: [
+    'Alt alta grafiklerde “x eksenlerini eşle” açıkken (ve x adı/ölçeği hepsinde aynıyken) x değerleri ve x adı yalnız en alttaki grafikte yazılır; üsttekilerde yalnız tikler kalır ve aradaki boşluk daralır. PNG / SVG çıktısında artık her grafikte x adı yazılıp alttaki grafiğin üstüne binmiyor. Eşleme kapatılınca her grafik kendi x değerlerini gösterir (x adları farklıysa her grafikte ad da yazılır ve boşluk buna göre açılır). Çok sütunlu düzende her sütunun en altı esas alınır.',
+    'Dikey izleme (fareyle gezinme ve sabitlenen izleme çizgileri): kutu MATLAB datatip’i gibi — üstte “X değer”, altında her iz için renk çizgisi, kısa ad ve kalın mavi değer; tek izli grafikte yalnız “X / Y”. Kutular lejanta, imleç etiketlerine ve birbirine çakışmayacak yere geçer.',
+    'İmleç etiketi yer bulamazsa lejantın altına ya da en az örtüşen yere geçer; noktadan uzak kalırsa ince bir bağlantı çizgisi çizilir.',
+    'İmleç paneli ve dışa aktarılan imleç tablosu da kısa adı kullanır (tam ad, paneldeki imleç adının üzerinde).',
+    'Düzeltme: PNG / SVG dışa aktarımı sonrası ekrandaki ilk çizimde imleç etiketinin lejantı göremeyip üstüne binmesi.',
+  ]},
   {v: '2.78', d: 'MATLAB’a yakın görünüm: yalın imleç etiketi, kısa adlı lejant, kutulu eksen', items: [
     'İmleç etiketi MATLAB datatip’i gibi yalnız “X değer / Y değer” gösterir (değer kalın ve mavi); nokta içi dolu, dikey çizgi yok. Etiket lejanta ya da başka bir imleç etiketine çakışırsa kendiliğinden diğer köşeye geçer; yine tutulup taşınabilir. Eski ayrıntılı kutu (iz adı, C1/C2, i, tepe/çukur) ve imleçte dikey çizgi Lejant menüsünden açılabilir.',
     'Lejant: kanal yolunun yalnız son parçası (aynı alt grafikte çakışırsa gerektiği kadar uzatılır, aynı ad farklı dosyadansa dosya adı eklenir); tam ad satırın üzerine gelince görünür. Katla / taşı başlığı yer kaplamaz, lejantın üzerine gelince belirir. Çerçeve ince ve koyu, çizgi örneği uzun ve ince. “Tam yol” seçeneği Lejant menüsünde.',

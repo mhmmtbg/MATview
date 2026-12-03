@@ -26,11 +26,12 @@ async def main():
         png1 = await pg.evaluate("S.plot.toPNG(1, true).toDataURL()"); svg1 = await pg.evaluate("S.plot.toSVG(true)")
         ok(png1 != png0, 'PNG çıktısında çizgi görünmeli')
         import re; print('svg', re.findall(r'>[^<]*= [^<]*<', svg1)[:3], re.findall(r'>ivme_[xy]:[^<]*<', svg1)[:2])
-        ok('>t = 1<' in svg1 and 'ivme_x:' in svg1 and 'ivme_y:' in svg1 and 't = ' not in svg0, 'SVG çıktısında çizgi ve değerler')
+        # MATLAB datatip biçimi: "X 1" ve tek izli alt grafikte "Y değer" (iki alt grafik → iki kutu)
+        ok(svg1.count('>X <') >= 2 and '>1<' in svg1 and svg1.count('>Y <') >= 2 and '>X <' not in svg0, 'SVG çıktısında çizgi ve değerler')
         # fare grafikten çıkınca da durur; ikinci çizgi
         await pg.mouse.move(5, 5); await pg.wait_for_timeout(100)
         x2, y2 = await at(2.5); await pg.mouse.click(x2, y2); ok(len(await pg.evaluate("S.plot.xpins")) == 2, 'ikinci çizgi')
-        svg2 = await pg.evaluate("S.plot.toSVG(true)"); ok(svg2.count('t = ') >= 4, 'iki çizgi × iki alt grafik değer kutusu')
+        svg2 = await pg.evaluate("S.plot.toSVG(true)"); ok(svg2.count('>X <') >= 4, 'iki çizgi × iki alt grafik değer kutusu')
         # sürükleme (kaydırma) çizgi eklemez
         await pg.mouse.move(x2 - 100, y2); await pg.mouse.down(); await pg.mouse.move(x2 - 40, y2, steps=5); await pg.mouse.up()
         ok(len(await pg.evaluate("S.plot.xpins")) == 2, 'kaydırma çizgi eklememeli')

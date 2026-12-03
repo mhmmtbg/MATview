@@ -86,7 +86,7 @@ function renderCursorPanel(P) {
     const t = h('table', {class: 'cpt nofilter'});
     t.append(h('tr', {}, ...['İmleç', xn, 'y', st.rows.length > 1 ? xn + '/' + xn + '₁' : ''].map(x => h('th', {}, x))));
     for (const r of st.rows) {
-      const nm = h('td', {class: 'cpn', title: 'Seçmek için tıklayın · yeniden adlandırmak için çift tıklayın'}, r.name + (r.snap ? (r.snap === 'peak' ? ' ▲' : ' ▼') : ''));
+      const nm = h('td', {class: 'cpn', title: r.full + '\nSeçmek için tıklayın · yeniden adlandırmak için çift tıklayın'}, r.name + (r.snap ? (r.snap === 'peak' ? ' ▲' : ' ▼') : ''));
       const row = h('tr', {class: r.k === ks ? 'on' : null, 'data-k': r.k}, nm, ...[fmtNum(r.x, 7), fmtNum(r.y, 6), r.ratio != null ? fmtNum(r.ratio, 4) : ''].map(x => h('td', {}, x)));
       row.onclick = () => { if (P.curSel !== r.k) { P.curSel = r.k; renderCursorPanel(P); } };
       nm.ondblclick = e => { e.stopPropagation(); cpanRename(P, r.k); };

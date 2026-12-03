@@ -224,7 +224,7 @@ function buildOv(P, ov) {
         sep.onpointerup = () => { sep.onpointermove = sep.onpointerup = null; };
       };
       sep.ondblclick = () => { for (const a of P.axes) { a.hw = 1; a.hpx = null; a.wfrac = null; } P.invalidate(); };
-      ov._parts.push({ax, bar: h('i'), upd() { const r = ax.rect; sep.style.left = r.x + 'px'; sep.style.width = r.w + 'px'; sep.style.top = r.y + r.h + 18 + 'px'; }});
+      ov._parts.push({ax, bar: h('i'), upd() { const r = ax.rect; sep.style.left = r.x + 'px'; sep.style.width = r.w + 'px'; const g = P.margins().gap; sep.style.top = r.y + r.h + (P.xShared() ? Math.max(0, (g - 8) / 2 - (ax.title || (P.axes[i + 1] && P.axes[i + 1].title) ? 6 : 0)) : 18) + 'px'; }});
     }
   });
 }
