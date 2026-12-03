@@ -21,7 +21,7 @@ async def main():
             await pg.set_input_files('#fileIn', [f]); await pg.wait_for_timeout(1200)
             if await pg.query_selector('#modal:not(.hidden)'): await pg.evaluate("document.querySelector('#mfoot button.primary,#mfoot button').click()"); await pg.wait_for_timeout(600)
         print('files', await pg.evaluate("S.files.map(f=>f.name+':'+f.channels.map(c=>c.name+'/'+c.kind).join(','))"))
-        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>h.click())")
+        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>{const c=h.parentElement; S.opened.add(c._czKey); c._czApply();})")
         await pg.evaluate("S.profiles.push({id:'ptest',name:'düz 4e-4',pts:[[20,4e-4],[1000,4e-4]],tol:3,color:'#d62728'}); saveProfiles(); refreshUnvPanel(); fillProfSelects()")
         # --- toplu özet
         await pg.evaluate("S.files.forEach(f=>f.channels.forEach(c=>{c.kind='vib'}))")

@@ -48,7 +48,12 @@ function decorate(root) {
     h4.prepend(car); h4.tabIndex = 0; h4.setAttribute('role', 'button');
     const rp = !!card.closest('#rbody'), isC = () => rp ? !S.opened.has(key) : S.collapsed.has(key);   // sağ panelde kartlar varsayılan katlı; açılanlar hatırlanır
     const apply = () => { const c = isC(); card.classList.toggle('collapsed', c); car.textContent = c ? '▸' : '▾'; h4.setAttribute('aria-expanded', !c); };
-    const tog = e => { if (e.target.closest('button,input,select')) return; if (rp) { S.opened.has(key) ? S.opened.delete(key) : S.opened.add(key); try { localStorage.setItem('mv.opened', JSON.stringify([...S.opened])); } catch (_) {} } else { S.collapsed.has(key) ? S.collapsed.delete(key) : S.collapsed.add(key); try { localStorage.setItem('mv.collapsed', JSON.stringify([...S.collapsed])); } catch (_) {} } apply(); };
+    card._czKey = key; card._czApply = apply;
+    const tog = e => { if (e.target.closest('button,input,select')) return; if (rp) { if (S.opened.has(key)) S.opened.delete(key); else {
+        // akordeon: sağ panelde bir kart açılınca aynı sekmedeki diğer kartlar katlanır (soldaki dosya listesi gibi)
+        S.opened.add(key); for (const o of card.parentElement.querySelectorAll(':scope > .card')) if (o !== card && o._czKey && S.opened.has(o._czKey)) { S.opened.delete(o._czKey); o._czApply(); }
+        requestAnimationFrame(() => { try { card.scrollIntoView({block: 'nearest'}); } catch (_) {} }); }
+      try { localStorage.setItem('mv.opened', JSON.stringify([...S.opened])); } catch (_) {} } else { S.collapsed.has(key) ? S.collapsed.delete(key) : S.collapsed.add(key); try { localStorage.setItem('mv.collapsed', JSON.stringify([...S.collapsed])); } catch (_) {} } apply(); };
     h4.onclick = tog; h4.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(e); } }; apply();
   }
 }

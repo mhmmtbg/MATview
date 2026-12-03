@@ -19,7 +19,7 @@ async def main():
           const mk=(nm,d,k)=>{const c=addDerived(nm,d,null,0,true); c.kind=k||'vib'; c.dtS=1/fs; return c;}
           window._c=[mk('kontrol_A',c1),mk('kontrol_B',c2),mk('cevap_1',y)];
           await addDerivedToPlot(window._c[0]); S.plot.fitAll(); setTab('test'); roleAssign('ctl',[window._c[0],window._c[1]]); roleAssign('resp',[window._c[2]]);}""")
-        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>h.click())")
+        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>{const c=h.parentElement; S.opened.add(c._czKey); c._czApply();})")
         await pg.select_option('#ctScope', 'all'); await pg.evaluate("controlRun()"); await pg.wait_for_timeout(5000)
         print(await pg.inner_text('#ctBox')); res = await pg.evaluate("_ct")
         # beklenen: cevap tepesi ~200 Hz, değer ≈ 1/(2ζ)=10 (ortalama kontrol gain 1.05 → ~9.5)

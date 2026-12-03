@@ -14,7 +14,7 @@ async def main():
           A[5000]+=30; A[12000]-=40;   // sıçrama olayları
           const mk=(n,d,f)=>{const c=addDerived(n,d,null,0,true); c.kind='vib'; c.dtS=1/f; return c;}
           const a=mk('A',A,fa), bb=mk('B',B,fb); await addDerivedToPlot(a); await addDerivedToPlot(bb,S.plot.axes[0]); S.plot.fitAll(); setTab('tools'); window._a=a; window._b=bb;}""")
-        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>h.click())")
+        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>{const c=h.parentElement; S.opened.add(c._czKey); c._czApply();})")
         await pg.select_option('#coScope', 'traces'); await pg.select_option('#coWin', 'all'); await pg.fill('#coLag', '0.5'); await pg.evaluate("corrRun()"); await pg.wait_for_timeout(2500)
         rows = await pg.evaluate("_co.rows"); print(rows); lag = float(rows[0][3].split(' ')[0]); assert abs(lag - 0.05) < 0.004 and float(rows[0][2]) > 0.8, rows
         # olaylar: sıçrama (A'da 2 olay)

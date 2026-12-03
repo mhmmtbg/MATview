@@ -53,5 +53,10 @@ async def main():
         # dikey izleme ve imleç panelinde kısa ad
         sl = await pg.evaluate("(()=>{ const t=[{label:'A/B/x',ch:{}},{label:'C/x',ch:{}},{label:'A/y',ch:{}},{label:'Hız (m/s)'}]; const m=shortLabels(t); return t.map(q=>m.get(q)); })()"); print('kısa ad', sl)
         assert sl == ['B/x', 'C/x', 'y', 'Hız (m/s)']
+        # sağ panel akordeon: aynı sekmede bir kart açılınca diğerleri katlanır
+        acc = await pg.evaluate("""(()=>{ setTab('analyze'); const g=[...document.querySelectorAll('#p-analyze > .card')]; const open=()=>g.filter(c=>!c.classList.contains('collapsed')).length;
+          for (const c of g) if (!c.classList.contains('collapsed')) c.querySelector('h4').click();
+          g[0].querySelector('h4').click(); const a=open(); g[1].querySelector('h4').click(); const b=open(), f=g[0].classList.contains('collapsed'); g[1].querySelector('h4').click(); return [g.length,a,b,f,open()]; })()"""); print('akordeon', acc)
+        assert acc[0] >= 3 and acc[1:] == [1, 1, True, 0]
         print('ERR', errs); assert not errs; await b.close(); print('OK layout')
 asyncio.run(main())

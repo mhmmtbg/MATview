@@ -15,7 +15,7 @@ async def main():
           // sıcaklık: 25°C'den 70°C'ye 15 dk'da rampa (3 °C/dk), 70'te bekleme; fs=1 Hz, 40 dk
           const T=new Float64Array(2400), T2=new Float64Array(2400); for(let i=0;i<2400;i++){const m=i/60; T[i]=m<15?25+3*m:70; T2[i]=T[i]-1.5;}
           const t1=addDerived('T1',T,null,0,true); t1.kind='temp'; t1.unit='C'; t1.dtS=1; const t2=addDerived('T2',T2,null,0,true); t2.kind='temp'; t2.unit='C'; t2.dtS=1; window._t=[t1,t2]; window._s=c;}""")
-        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>h.click())")
+        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>{const c=h.parentElement; S.opened.add(c._czKey); c._czApply();})")
         await setv(pg, shScope='all', shSpec='10 10\n100 20\n1000 100\n10000 100'); await pg.evaluate("shockRun()"); await pg.wait_for_timeout(2500)
         print(await pg.inner_text('#toast')); rows = dict(await pg.evaluate("_sh.rows")); print(rows)
         assert abs(float(rows['Pozitif tepe'].split(' ')[0]) - 50) < 0.3, rows; dur = float(rows['Süre (%10 zarf)'].split(' ')[0]); assert abs(dur - 10.7) < 1.2, dur   # %10 zarf: 11ms*(1-2*asin(.1)/pi)=10.3 ms

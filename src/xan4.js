@@ -52,6 +52,9 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.80', d: 'Sağ panelde akordeon: bir bölüm açılınca diğerleri katlanır', items: [
+    'Sağ paneldeki bölümler (Analiz, Temizle, Araçlar, Çıktı… sekmelerindeki kartlar) soldaki dosya listesi gibi davranır: bir bölümü açınca aynı sekmedeki diğer açık bölümler kendiliğinden katlanır ve açılan bölüm görünür alana kaydırılır. Açık bölümü yeniden tıklayınca katlanır; sekmeler birbirini etkilemez.',
+  ]},
   {v: '2.79', d: 'Ortak x ekseni yalnız en altta; dikey izleme de MATLAB biçiminde', items: [
     'Alt alta grafiklerde “x eksenlerini eşle” açıkken (ve x adı/ölçeği hepsinde aynıyken) x değerleri ve x adı yalnız en alttaki grafikte yazılır; üsttekilerde yalnız tikler kalır ve aradaki boşluk daralır. PNG / SVG çıktısında artık her grafikte x adı yazılıp alttaki grafiğin üstüne binmiyor. Eşleme kapatılınca her grafik kendi x değerlerini gösterir (x adları farklıysa her grafikte ad da yazılır ve boşluk buna göre açılır). Çok sütunlu düzende her sütunun en altı esas alınır.',
     'Dikey izleme (fareyle gezinme ve sabitlenen izleme çizgileri): kutu MATLAB datatip’i gibi — üstte “X değer”, altında her iz için renk çizgisi, kısa ad ve kalın mavi değer; tek izli grafikte yalnız “X / Y”. Kutular lejanta, imleç etiketlerine ve birbirine çakışmayacak yere geçer.',

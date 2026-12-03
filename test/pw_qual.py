@@ -16,7 +16,7 @@ async def main():
         await pg.set_input_files('#fileIn', [CSV]); await pg.wait_for_timeout(1500)
         if await pg.query_selector('#modal:not(.hidden)'): print('modal:', (await pg.inner_text('#mtitle'))); await pg.evaluate("document.querySelector('#mfoot button.primary,#mfoot button').click()"); await pg.wait_for_timeout(1200)
         print('files', await pg.evaluate("S.files.length"), await pg.evaluate("S.files[0]&&S.files[0].channels.map(c=>c.name).join(',')"))
-        await pg.click('#rtabs [data-t=qual]'); await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>h.click())"); await pg.click('button:has-text("Denetle")'); await pg.wait_for_timeout(1500)
+        await pg.click('#rtabs [data-t=qual]'); await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>{const c=h.parentElement; S.opened.add(c._czKey); c._czApply();})"); await pg.click('button:has-text("Denetle")'); await pg.wait_for_timeout(1500)
         txt = await pg.inner_text('#qBox'); print(txt)
         st = {l.split('\t')[1]: l.split('\t')[2] for l in txt.split('\n')[2:] if l.count('\t') > 3}
         exp = {'clip': 'Hata', 'nan': 'Hata', 'const': 'Uyarı', 'jump': 'Uyarı', 'ok': 'Tamam', 'sine': 'Tamam'}

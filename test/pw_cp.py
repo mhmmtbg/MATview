@@ -12,7 +12,7 @@ async def main():
           for(let i=0;i<n;i++){const w=sig*g(); x[i]=w; y[i]=w+ 1.2*Math.sin(2*Math.PI*300*i/fs)}   // y: 300 Hz'de güçlü ton
           const c1=addDerived('kontrol_ok',x,null,0,true); c1.kind='vib'; c1.dtS=1/fs; const c2=addDerived('kontrol_ton',y,null,0,true); c2.kind='vib'; c2.dtS=1/fs;
           await addDerivedToPlot(c1); S.plot.fitAll(); S.profiles.push({id:'flat',name:'Düz profil',pts:[[20,0.01],[1000,0.01]],tol:3,color:'#d62728'}); setTab('test'); cpFillProf(); window._c2=c2;}""")
-        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>h.click())")
+        await pg.evaluate("document.querySelectorAll('#rbody .card.collapsed>h4').forEach(h=>{const c=h.parentElement; S.opened.add(c._czKey); c._czApply();})")
         await pg.select_option('#cpTpl', 'mil810avg'); await pg.evaluate("tolToUI(TOL_TPL.mil810avg)"); await pg.select_option('#cpScope', 'all')
         await pg.evaluate("complianceRun()"); await pg.wait_for_timeout(4000)
         r1 = await pg.evaluate("S.compliance.results.map(r=>[r.name,r.ok,r.gpct.toFixed(2),r.outPct.toFixed(2),r.dof.toFixed(0)])"); print('düz gürültü', r1); assert r1[0][1] is True, r1
