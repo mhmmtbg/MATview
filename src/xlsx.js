@@ -16,11 +16,12 @@ const XLSX = (() => {
       const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + el + cl;
       files.set(name, {meth, csz, off});
     }
-    return async name => {
+    const get = async name => {
       const f = files.get(name); if (!f) return null;
       const lo = f.off, ln = dv.getUint16(lo + 26, true), le = dv.getUint16(lo + 28, true), s = lo + 30 + ln + le, raw = u8.subarray(s, s + f.csz);
       return f.meth === 0 ? raw : f.meth === 8 ? inflateRaw(raw) : (() => { throw new Error('Desteklenmeyen zip yöntemi'); })();
     };
+    get.names = [...files.keys()]; return get;
   }
   const dec = u => new TextDecoder('utf-8').decode(u);
   const parse = s => new DOMParser().parseFromString(s, 'application/xml');
@@ -94,5 +95,5 @@ const XLSX = (() => {
     const ed = new DataView(new ArrayBuffer(22)); ed.setUint32(0, 0x06054b50, true); ed.setUint16(8, files.length, true); ed.setUint16(10, files.length, true); ed.setUint32(12, cs, true); ed.setUint32(16, off, true);
     return new Blob([...parts, ...cen, new Uint8Array(ed.buffer)], {type: type || 'application/zip'});
   }
-  return {read, write, zip: zipBlob};
+  return {read, write, zip: zipBlob, unzip};
 })();

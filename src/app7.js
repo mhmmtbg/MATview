@@ -290,6 +290,49 @@ async function tdmsOpen(file) {
   });
 }
 
+// Dewesoft .dxd / .dxz / .d7d: senkron kanallar doğrudan; asenkron (zaman damgalı) kanallar düzenli ızgaraya doğrusal aradeğerlenir
+async function dxdOpen(file) {
+  await busy('Dewesoft dosyası okunuyor: ' + file.name, async () => {
+    if (file.size > 1.9e9) { toast('Dewesoft dosyası çok büyük (>1,9 GB); tarayıcı belleğine sığmaz', 8000); return; }
+    let r; try { r = await DXD.read(await file.arrayBuffer()); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
+    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    let nch = 0, minDt = Infinity, maxN = 0, irr = 0, empty = 0;
+    const grp = c => c.name.includes('/') ? c.name.split('/')[0] : c.kind === 'sync' ? 'Senkron' : 'Asenkron';
+    for (const c of r.channels) {
+      const rest = c.name.includes('/') ? c.name.slice(c.name.indexOf('/') + 1) : c.name, unit = c.unit || '';
+      let n = c.n, dt = c.dt, t0 = 0, load;
+      if (c.kind === 'sync') { if (!n) { empty++; continue; } load = async () => c.load().y; }
+      else {
+        let L; try { L = c.load(); } catch (e) { r.warn.push(c.name + ': ' + e.message); continue; }
+        const y = L.y, t = L.t; if (!y.length) { empty++; continue; }
+        if (y.length === 1) { n = 1; dt = 1; t0 = t[0]; load = async () => y; }
+        else {
+          // ızgara adımı: zaman farklarının ortancası (kopuk bölümler doğrusal birleşir)
+          const d = []; for (let i = 1; i < t.length; i += Math.max(1, (t.length / 4000) | 0)) d.push(t[i] - t[i - 1]); d.sort((a, b) => a - b);
+          dt = d[d.length >> 1] || (t[t.length - 1] - t[0]) / (t.length - 1) || 1; t0 = t[0]; n = Math.max(2, Math.min(5e7, Math.floor((t[t.length - 1] - t0) / dt + 1e-9) + 1));
+          let mx = 0; for (let i = 1; i < t.length; i++) mx = Math.max(mx, Math.abs(t[i] - (t0 + i * dt))); const uni = mx <= 0.25 * dt && n === y.length; if (!uni) irr++;
+          load = async () => { if (uni) return y; const o = new Float64Array(n); let j = 0; for (let i = 0; i < n; i++) { const tt = t0 + i * dt; while (j < t.length - 2 && t[j + 1] < tt) j++; const a = t[j], b = t[j + 1], fr = b > a ? Math.max(0, Math.min(1, (tt - a) / (b - a))) : 0; o[i] = y[j] * (1 - fr) + y[j + 1] * fr; } return o; };
+        }
+      }
+      const ch = new Channel({name: c.name, rest, base: rest, comp: '', dev: grp(c), kind: tdmsKind(unit), n, file: f, label: c.name, varIdx: -1, unit, tbl: true, binLoad: load});
+      ch.dtS = dt; ch.t0 = t0; ch.spp = 1; ch.Tpkt = dt; ch.dxdKind = c.kind; f.channels.push(ch); nch++; minDt = Math.min(minDt, dt); maxN = Math.max(maxN, n);
+    }
+    const sk = Object.entries(r.skipped).map(([k, v]) => v + ' ' + k);
+    const dact = {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, r.diag())};
+    if (!nch) { toast(file.name + ': okunabilir kanal bulunamadı' + (sk.length ? ' (atlanan: ' + sk.join(', ') + ')' : '') + (r.warn.length ? ' · ' + r.warn.join('; ') : ''), 15000, dact); return; }
+    f.Tpkt = minDt; f.baseFs = 1 / minDt; f.baseN = maxN; f.startTime = r.startTime;
+    S.files.push(f); S.fopen.add(f.id); for (const g of new Set(f.channels.map(c => c.dev))) S.open.add(f.id + '/' + g); renderChips(); renderTree(); if (!S.plot.axes.length) addToNewAxes(f.channels.filter(c => c.dxdKind === 'sync').slice(0, 4).concat(f.channels).slice(0, 4), false);
+    const ns = f.channels.filter(c => c.dxdKind === 'sync').length;
+    toast(`${file.name}: ${ns} senkron (${fmtNum(r.fs, 6)} Hz) + ${nch - ns} asenkron kanal · ${r.duration != null ? fmtNum(r.duration, 5) + ' s' : ''}` + (irr ? ` · ${irr} asenkron kanal düzenli ızgaraya aradeğerlendi` : '') + (sk.length ? ' · atlanan: ' + sk.join(', ') : '') + (empty ? ` · ${empty} boş kanal` : '') + (r.warn.length ? ' · ' + r.warn.join('; ') : ''), sk.length || r.warn.length ? 15000 : 9000, sk.length || r.warn.length ? dact : null);
+  });
+}
+// ad ve değer içermeyen yapı raporu: okunamayan / atlanan kanalların nedenini görmek için
+function dxdDiagShow(name, txt) {
+  const ta = h('textarea', {readonly: true, style: 'width:100%;height:340px;font:11px ui-monospace,monospace;white-space:pre'}, txt);
+  modal('Dewesoft tanılama raporu', h('div', null, h('div', {class: 'note'}, 'Rapor kanal adı, birim ya da ölçüm değeri içermez; yalnız dosya yapısını (akışlar, veri tipleri, konumlar) gösterir. Okunamayan kanallar için bu metni iletebilirsiniz.'), ta),
+    [{t: 'Kopyala', fn: () => { ta.select(); navigator.clipboard && navigator.clipboard.writeText(txt).catch(() => document.execCommand('copy')); toast('Kopyalandı'); return false; }}, {t: 'Kaydet', fn: () => { saveBlob(new Blob([txt], {type: 'text/plain'}), 'dewesoft_tanilama.txt'); return false; }}, {t: 'Kapat', primary: true}]);
+}
+
 async function mdfOpen(file) {
   await busy('MDF okunuyor: ' + file.name, async () => {
     if (file.size > 1.9e9) { toast('MDF dosyası çok büyük (>1,9 GB); tarayıcı belleğine sığmaz', 8000); return; }

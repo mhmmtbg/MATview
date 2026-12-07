@@ -103,6 +103,7 @@ function fileMenu(f, x, y) {
   if (typeof tlmSessionMenu === 'function') tlmSessionMenu(f, items);
   if (f.mat && typeof matContentDlg === 'function') items.push('-', {t: 'İçeriği görüntüle / düzenle…', ic: 'table', fn: () => matContentDlg(f)}, {t: 'Zaman tanılama raporu (anonim)…', ic: 'report', fn: () => timeDiagDlg(f)});
   else if (f.tlm && typeof timeDiagDlg === 'function') items.push('-', {t: 'Zaman tanılama raporu (anonim)…', ic: 'report', fn: () => timeDiagDlg(f)});
+  if (f.dxd && typeof dxdDiagShow === 'function') items.push('-', {t: 'Dewesoft tanılama raporu (anonim)…', ic: 'report', fn: () => dxdDiagShow(f.name, f.dxd.diag())});
   if (f.tmap) items.push('-', {t: 'Dosyanın kendi zamanına dön (şimdi: ' + f.tmap.src + ')', ic: 'undo', fn: () => timeAxisReset(f)});
   if (!f.derived) items.push('-', {t: 'Dosyayı kapat', ic: 'close', fn: () => closeFile(f)});
   else if (f.channels.length) items.push('-', {t: 'Tüm türetilmiş kanalları sil (' + f.channels.length + ')', ic: 'close', fn: () => deleteDerived(f.channels.slice())});

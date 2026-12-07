@@ -6,7 +6,7 @@ const WSP = {mode: null, stack: [], path: '', items: [], sel: -1, filter: 'all',
 const WSP_TYPES = [
   [/\.m$/i, 'm', 'M', 'code'], [/\.mat$/i, 'mat', 'MAT', 'data'], [/\.fig$/i, 'fig', 'FIG', 'code'], [/\.(bin|dat|raw|tlm)$/i, 'bin', 'BIN', 'data'],
   [/\.xlsx$/i, 'xls', 'XLS', 'data'], [/\.(csv|tsv|txt)$/i, 'tab', 'TXT', 'data'], [/\.(unv|uff)$/i, 'unv', 'UNV', 'data'], [/\.tdms$/i, 'tdms', 'TDMS', 'data'],
-  [/\.(mf4|mdf)$/i, 'mdf', 'MDF', 'data'], [/\.wav$/i, 'wav', 'WAV', 'data']];
+  [/\.(mf4|mdf)$/i, 'mdf', 'MDF', 'data'], [/\.(dxd|dxz|d7d)$/i, 'dxd', 'DXD', 'data'], [/\.wav$/i, 'wav', 'WAV', 'data']];
 const wspType = name => { for (const t of WSP_TYPES) if (t[0].test(name)) return {k: t[1], lb: t[2], grp: t[3]}; return {k: 'other', lb: '', grp: 'other'}; };
 const wspFmtSize = n => n == null ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
 

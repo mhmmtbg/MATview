@@ -52,6 +52,12 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.81', d: 'Dewesoft veri dosyaları: .dxd / .dxz (ve eski .d7d)', items: [
+    'Dewesoft kayıtları doğrudan açılır (Aç, sürükle-bırak, Klasör paneli; karşılama ekranında “Ölçüm kaydı”). Kurulum ya da Dewesoft kütüphanesi gerekmez. Dosya yapısı resmi Dewesoft okuyucu kütüphanesinin çıktısıyla karşılaştırılarak çözüldü; herkese açık üç örnek dosyada (500 kHz 16 bit analog; zaman damgalı / karmaşık sayılı hesap kanalları ve kayıttan sonra hesaplanmış modül; eski .d7d) tüm kanallar resmi kütüphaneyle birebir aynı.',
+    'Senkron kanallar (analog girişler, hesap kanalları; 8/16/32/64 bit tamsayı, float, double; azaltılmış örnekleme SRDiv) dosyanın örnekleme hızında gelir. Kayıt başı / sonu dosyadaki olaylardan alınır; zaman ekseni kayıt başından başlar. Ölçek katsayısı kurulumdan okunur ve her blokta Dewesoft’un yazdığı RMS ile doğrulanır; uymazsa (ör. farklı kart / bit derinliği) katsayı veriden bulunur.',
+    'Asenkron (zaman damgalı) kanallar — hesaplanmış GRMS, tepe, frekans gibi — düzenli zaman ızgarasına doğrusal aradeğerlenir; karmaşık sayılı kanallarda genlik alınır. Kayıttan sonra (çevrimdışı) hesaplanmış modüllerin asenkron kanalları da okunur.',
+    'Okunmayanlar (açılışta bildirilir): dizi kanallar (FFT / spektrum blokları), çevrimdışı modüllerin senkron kanalları, metin / CAN kanalları, eski .d7d dosyalarının zaman damgalı kanalları. Dosya sağ tık ▸ “Dewesoft tanılama raporu (anonim)”: kanal adı, birim ve ölçüm değeri içermeyen yapı raporu (akışlar, veri tipleri, konumlar, ölçek doğrulaması) — okunamayan bir kanal olursa bu metin yeterli.',
+  ]},
   {v: '2.80', d: 'Sağ panelde akordeon: bir bölüm açılınca diğerleri katlanır', items: [
     'Sağ paneldeki bölümler (Analiz, Temizle, Araçlar, Çıktı… sekmelerindeki kartlar) soldaki dosya listesi gibi davranır: bir bölümü açınca aynı sekmedeki diğer açık bölümler kendiliğinden katlanır ve açılan bölüm görünür alana kaydırılır. Açık bölümü yeniden tıklayınca katlanır; sekmeler birbirini etkilemez.',
   ]},
