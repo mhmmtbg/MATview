@@ -234,7 +234,7 @@ function buildAnalyze() {
     fr('Y ekseni', selIn('spY', [['log', 'Logaritmik (g²/Hz)'], ['lin', 'Lineer'], ['db', 'dB']], 'log')),
     fr('X ekseni', selIn('spX', [['log', 'Logaritmik'], ['lin', 'Lineer']], 'log')),
     chkIn('spPeak', 'En yüksek 3 tepeyi işaretle', true), chkIn('spCI', '%95 güven aralığını (kesikli) çiz', false),
-    h('div', {class: 'btns'}, btn('Spektrumu hesapla', computeSpectrum, 'primary')),
+    h('div', {class: 'btns'}, btn('Spektrumu hesapla', () => computeSpectrum(), 'primary'), btn('Tüm grafikler (alt alta)', () => computeSpectrum(null, true))),
     h('div', {id: 'spInfo', class: 'note'}, 'Aktif alt grafikteki görünür tüm izler için hesaplanır.')));
   r.append(card('Spektrogram (STFT)',
     fr('NFFT', selIn('sgN', [256, 512, 1024, 2048, 4096, 8192].map(v => [v, v]), 1024)),
@@ -254,17 +254,34 @@ function buildAnalyze() {
   return r;
 }
 function specRange(tr, ax, scope) { const ch = tr.ch; return scope === 'vis' ? visRange(tr, ax) : [0, ch.n]; }
-async function computeSpectrum(only) {
-  const ax = activeAxes(); if (!ax || !ax.traces.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
-  const list = only && only.ch ? [only] : ax.traces.filter(t => t.ch);
-  await busy('Spektrum hesaplanıyor…', async prog => {
+// Spektrum: etkin alt grafik (all=false) ya da Zaman sekmesindeki tüm alt grafikler (all=true) → Spektrum sayfasında aynı sırayla alt alta
+async function computeSpectrum(only, all) {
+  if (only && !only.ch) only = null;
+  const axs = all ? S.plot.axes.filter(a => a.traces.some(t => t.ch && t.visible)) : [activeAxes()].filter(Boolean);
+  if (!axs.length || !axs.some(a => a.traces.length)) return toast('Önce Zaman grafiğine bir iz ekleyin');
+  await busy(axs.length > 1 ? `Spektrum hesaplanıyor (${axs.length} alt grafik)…` : 'Spektrum hesaplanıyor…', async prog => {
+    const P = S.specPlot; P.axes.slice().forEach(a => P.removeAxes(a));
+    const info = [];
+    for (let i = 0; i < axs.length; i++) {
+      const ax = axs[i], list = only ? [only] : ax.traces.filter(t => t.ch);
+      const inf = await spectrumOfAxes(ax, list, P);
+      if (inf.length) info.push((axs.length > 1 ? `[${i + 1}. grafik${ax.title ? ' · ' + ax.title : ''}]\n` : '') + inf.join('\n'));
+      prog((i + 1) / axs.length);
+    }
+    $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
+    if (!P.axes.length) return;
+    P.active = P.axes[0]; P.fitAll(); for (const sa of P.axes) if (sa.xlog) sa.xlim[0] = Math.max(sa.xlim[0], sa.traces[0].x[1] || 1e-3); harmRefresh(); switchView('spec');
+  });
+}
+async function spectrumOfAxes(ax, list, P) {
+  {
     const o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: sv('spScale'), maxSeg: 4000}; { const df = num('spDf'); if (df > 0) o.df = df; }
-    const ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(a => P.removeAxes(a));
+    const ys = sv('spY');
     const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ax.title || ''});
     const k0 = list.find(t => t.visible && t.ch), ku = k0 ? (k0.ch.unit || (k0.ch.kind === 'vib' ? 'g' : 'birim')) : 'birim', u2 = ku.length > 1 ? '(' + ku + ')' : ku;
     sa.isDb = ys === 'db';
     sa.ylabel = o.scale === 'psd' ? (ys === 'db' ? `PSD (dB re 1 ${u2}²/Hz)` : `PSD (${u2}²/Hz)`) : (ys === 'db' ? `Genlik (dB re 1 ${u2})` : (o.scale === 'amp' ? `Tepe genlik (${ku})` : `RMS genlik (${ku})`)); sa.xlabel = 'Frekans (Hz)';
-    let k = 0, info = [];
+    const info = [];
     for (const tr of list) {
       if (!tr.visible) continue; await ensureLoaded(tr.ch); const ch = tr.ch; const [a, b] = specRange(tr, ax, sv('spScope'));
       if (b - a < 64) { toast('Aralık çok kısa: ' + tr.label); continue; }
@@ -275,12 +292,11 @@ async function computeSpectrum(only) {
       if (ck('spPeak')) t.peaks = findPeaks(res.f, y, 3);
       sa.traces.push(t); const ci = DSP.psdCI(res.dof, 0.95), pw = o.scale === 'psd' ? 1 : 0.5, cl = Math.pow(ci[0], pw), ch_ = Math.pow(ci[1], pw);
       t.ci = {dof: res.dof, lo: cl, hi: ch_}; if (ck('spCI')) for (const [nm, fct] of [['−%95', cl], ['+%95', ch_]]) sa.traces.push({kind: 'xy', x: res.f, y: ys === 'db' ? y.map(v => v + (o.scale === 'psd' ? 10 : 20) * Math.log10(fct)) : y.map(v => v * fct), label: tr.label + ' ' + nm, color: tr.color, width: 1, dash: [4, 4], visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, noLegend: true});
-      info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0}); prog(++k / list.length);
+      info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0});
     }
-    $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
-    if (!sa.traces.length) { P.removeAxes(sa); return; }
-    P.fitAll(); if (sa.xlog) sa.xlim[0] = Math.max(sa.xlim[0], sa.traces[0].x[1] || 1e-3); harmRefresh(); switchView('spec');
-  });
+    if (!sa.traces.length) P.removeAxes(sa);
+    return info;
+  }
 }
 function findPeaks(f, y, n) {
   const c = []; for (let i = 2; i < y.length - 1; i++) if (isFinite(y[i]) && y[i] > y[i - 1] && y[i] >= y[i + 1]) c.push(i);
@@ -814,6 +830,7 @@ async function copyPng() {
   if (T === S.plot) pngAsk(2, o.light, go); else go(T.toPNG(2, o.light));
 }
 async function graphSpectrum(ax, tr) { S.plot.active = ax; if (tr) ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrum(tr); }
+async function graphSpectrumAll() { setTab('analyze'); await computeSpectrum(null, true); }
 async function graphSpectrogram(ax, tr) { S.plot.active = ax; tr = tr || ax.traces.find(t => t.visible && t.ch) || ax.traces.find(t => t.ch); if (!tr) return toast('Bu grafikte zaman izi yok'); ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrogram(); }
 function plotChannels() { const seen = new Set(), out = []; for (const ax of S.plot.axes) for (const t of ax.traces) if (t.visible && !seen.has(t.ch.uid)) { seen.add(t.ch.uid); out.push({ch: t.ch, ax}); } return out; }
 async function exportData(kind) {

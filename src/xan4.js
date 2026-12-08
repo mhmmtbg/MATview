@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.84', d: 'Tüm alt grafiklerin spektrumu, alt alta', items: [
+    'Araç çubuğunda “Tüm spektrumlar”: Zaman sekmesindeki her alt grafiğin spektrumu (Analiz ▸ Spektrum ayarlarıyla: PSD / FFT, NFFT, pencere, örtüşme, kapsam) hesaplanır ve Spektrum sayfasında aynı sırayla alt alta gösterilir; her alt grafikteki izler kendi spektrum grafiğinde, ortak frekans ekseni yalnız en altta. Aynı seçenek Analiz ▸ Spektrum kartında (“Tüm grafikler (alt alta)”) ve alt grafik araç çubuğundaki spektrum düğmesinde Shift+tık ile.',
+    'Spektrum bilgi metni (Δf, ENBW, bölüt, serbestlik derecesi) alt grafik alt grafik yazılır. UNV spektrumları ve test profili karşılaştırması, alt alta spektrumda etkin (tıklanan) alt grafiğe eklenir.',
+  ]},
   {v: '2.83', d: 'Alt alta grafiklerde Y ekseni değerleri görünür', items: [
     'Eksen değer adımı yeniden: görünür aralıkta en az 3 değer kalacak şekilde 1·2·5 × 10ⁿ adımlardan seçilir. Eskiden aralık önce yukarı yuvarlandığı için alçak alt grafiklerde (ör. ±40 aralığa 50’lik adım) Y ekseninde yalnız “0” kalıyordu; artık −40 / −20 / 0 / 20 / 40 gibi değerler yazılır. Aynı düzeltme X ekseni, sağ Y ekseni ve spektrogram / renk çubuğu eksenlerinde de geçerli.',
     'Alt alta grafiklerde bir grafiğin en üst ve en alt Y değeri kutunun içine kaydırılır; komşu grafiklerin uç değerleri (ör. “−50” ile “100”) üst üste binmez.',

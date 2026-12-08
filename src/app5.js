@@ -172,12 +172,12 @@ function axRangePanel(P, ax) {
 }
 function buildOv(P, ov) {
   ov.replaceChildren(); ov._parts = []; const n = P.axes.length, main = P === S.plot;
-  const mk = (ico, title, fn) => { const b = h('button', {class: 'ib', title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(); }}); b.innerHTML = ic(ico, 14); return b; };
+  const mk = (ico, title, fn) => { const b = h('button', {class: 'ib', title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(e); }}); b.innerHTML = ic(ico, 14); return b; };
   P.axes.forEach((ax, i) => {
     const bar = h('div', {class: 'axbar' + (P.active === ax ? ' act' : '') + (ov._hov === ax ? ' show' : '')});
     bar.append(mk('close', 'Bu alt grafiği kaldır', () => removeAxesUndo(P, ax)));
     if (ax.traces.length) bar.append(mk('clean', 'Alt grafiği boşalt: tüm izleri temizle (grafik kalır)', () => clearAxesUndo(P, ax)));
-    if (main && ax.traces.some(t => t.ch)) bar.append(mk('unv', 'Bu alt grafiğin spektrumunu hesapla (PSD/FFT)', () => graphSpectrum(ax)), mk('sgram', 'Bu alt grafiğin spektrogramını hesapla', () => graphSpectrogram(ax)));
+    if (main && ax.traces.some(t => t.ch)) bar.append(mk('unv', 'Bu alt grafiğin spektrumunu hesapla (PSD/FFT)' + (P.axes.length > 1 ? ' · Shift+tık: tüm alt grafikler, alt alta' : ''), e => e && e.shiftKey ? graphSpectrumAll() : graphSpectrum(ax)), mk('sgram', 'Bu alt grafiğin spektrogramını hesapla', () => graphSpectrogram(ax)));
     if (n > 1) bar.append(mk('up', 'Yukarı taşı', () => moveAxes(P, ax, -1)), mk('down', 'Aşağı taşı', () => moveAxes(P, ax, 1)), mk('expand', 'Yüksekliği büyüt / normale döndür', () => { ax.hw = (ax.hw || 1) > 1.5 ? 1 : 2.5; P.invalidate(); }));
     if (P.legend && ax.traces.length) bar.append(mk('layers', ax.lgMin ? 'Lejantı aç' : 'Lejantı katla', () => toggleLegend(P, ax)));
     bar.append(mk('range', 'Eksen aralıklarını elle ayarla (X / Y en küçük – en büyük, aykırıları yok say)', () => axRangePanel(P, ax)));

@@ -475,6 +475,8 @@ const ICON = {
   xhair: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1v14" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.5"/><rect x="9.5" y="3" width="5" height="4" rx="1" fill="none" stroke="currentColor"/><circle cx="8" cy="10" r="1.6" fill="currentColor"/></svg>',
   legend: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 6h3M4 9h3M9 6h3M9 9h3" stroke="currentColor" stroke-width="1.2"/></svg>',
   gridl: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
+  // alt alta spektrum: üç küçük spektrum çubuğu yığını
+  specall: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 4.5h12M2 9.5h12M2 14.5h12"/><path d="M3.5 4V2.2M6 4V1.2M8.5 4V2.6M11 4V1.8M3.5 9V7.4M6 9V6.4M8.5 9V7.8M11 9V7M3.5 14v-1.6M6 14v-2.6M8.5 14v-1.4M11 14v-2"/></svg>',
   del: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 4h10M6 4V2h4v2M5 4l.5 10h5L11 4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>'
 };
 const TOOLS = [['pan', 'Gez', 'Sürükleyerek kaydır. Tekerlek: X yakınlaştır, Shift+tekerlek: Y, Ctrl+tekerlek: ikisi (P)'], ['zoom', 'Yakınlaştır', 'Kutu çiz = yakınlaştır, tıkla = 2×, Shift+tıkla = uzaklaştır (Z)'], ['cursor', 'İmleç', 'Tıkla: en yakın örnek. Shift+tıkla: yeni imleç ekle (çoklu); imlece yakın tık: taşı. Ölçüm paneli ΔX/ΔY, eğim, alan, RMS (C) · Esc: temizle'], ['box', 'Kutu seç', 'Silinecek noktaları kutuyla seç (B)'], ['lasso', 'Kement', 'Silinecek noktaları serbest çizimle seç (L)']];
@@ -488,6 +490,7 @@ function buildToolbar() {
     ib('tb-legend', 'legend', 'Lejant ▾', 'Lejant seçenekleri: göster / katla, boyut, konum', e => legendMenu(e.currentTarget)),
     ib('tb-size', 'gridl', 'Düzen ▾', 'Alt grafik düzeni: sütun sayısı (ızgara), tüm alt grafiklerin genişlik / yüksekliği, eşzamanlı boyutlandırma', e => sizeMenu(e.currentTarget)),
     ib('tb-xhair', 'xhair', 'İzleme', 'Senkron dikey izleme: tüm alt grafiklerde imleç altındaki değerler (X). Açıkken grafiğe tık: o konuma çizgi sabitlenir, dışa aktarmada görünür (çizgiye yeniden tık: kalkar)', () => toggleCrosshair()),
+    ib('tb-specall', 'specall', 'Tüm spektrumlar', 'Zaman sekmesindeki tüm alt grafiklerin spektrumunu (PSD/FFT, Analiz ▸ Spektrum ayarlarıyla) hesapla; Spektrum sayfasında aynı sırayla alt alta gösterilir', () => graphSpectrumAll()),
     h('span', {class: 'sep'}), ib('tb-undo', 'undo', 'Geri al', 'Ctrl+Z', undo), ib('tb-redo', 'redo', 'Yinele', 'Ctrl+Y', redo),
     h('span', {class: 'sep'}), ib('tb-del', 'del', 'Sil', 'Seçili noktaları sil (Delete)', deleteSelection));
   $('#tb-del').disabled = true;

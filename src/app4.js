@@ -31,10 +31,10 @@ async function unvOpen(file) {
   });
 }
 function specAxes() {
-  const P = S.specPlot; if (P.axes.length) return P.axes[0];
+  const P = S.specPlot; if (P.axes.length) return P.axes.includes(P.active) ? P.active : P.axes[0];   // alt alta spektrumda etkin olan
   const ax = P.addAxes({xlog: true, ylog: true}); ax.xlabel = 'Frekans (Hz)'; return ax;
 }
-function specFit() { const P = S.specPlot, ax = P.axes[0]; if (!ax) return; P.fitAll(); if (ax.xlog && ax.traces[0]) { const x = ax.traces.find(t => t.x && t.x.length > 1); if (x && ax.xlim[0] <= 0) ax.xlim[0] = x.x[1] || 1e-3; } switchView('spec'); }
+function specFit() { const P = S.specPlot; if (!P.axes.length) return; P.fitAll(); for (const ax of P.axes) if (ax.xlog && ax.traces[0]) { const x = ax.traces.find(t => t.x && t.x.length > 1); if (x && ax.xlim[0] <= 0) ax.xlim[0] = x.x[1] || 1e-3; } switchView('spec'); }
 async function addSpec(chs) {
   const ax = specAxes(); const units = new Set();
   for (const c of chs) {

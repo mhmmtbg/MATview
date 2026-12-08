@@ -6296,6 +6296,8 @@ const ICON = {
   xhair: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1v14" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.5"/><rect x="9.5" y="3" width="5" height="4" rx="1" fill="none" stroke="currentColor"/><circle cx="8" cy="10" r="1.6" fill="currentColor"/></svg>',
   legend: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 6h3M4 9h3M9 6h3M9 9h3" stroke="currentColor" stroke-width="1.2"/></svg>',
   gridl: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
+  // alt alta spektrum: üç küçük spektrum çubuğu yığını
+  specall: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 4.5h12M2 9.5h12M2 14.5h12"/><path d="M3.5 4V2.2M6 4V1.2M8.5 4V2.6M11 4V1.8M3.5 9V7.4M6 9V6.4M8.5 9V7.8M11 9V7M3.5 14v-1.6M6 14v-2.6M8.5 14v-1.4M11 14v-2"/></svg>',
   del: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 4h10M6 4V2h4v2M5 4l.5 10h5L11 4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>'
 };
 const TOOLS = [['pan', 'Gez', 'Sürükleyerek kaydır. Tekerlek: X yakınlaştır, Shift+tekerlek: Y, Ctrl+tekerlek: ikisi (P)'], ['zoom', 'Yakınlaştır', 'Kutu çiz = yakınlaştır, tıkla = 2×, Shift+tıkla = uzaklaştır (Z)'], ['cursor', 'İmleç', 'Tıkla: en yakın örnek. Shift+tıkla: yeni imleç ekle (çoklu); imlece yakın tık: taşı. Ölçüm paneli ΔX/ΔY, eğim, alan, RMS (C) · Esc: temizle'], ['box', 'Kutu seç', 'Silinecek noktaları kutuyla seç (B)'], ['lasso', 'Kement', 'Silinecek noktaları serbest çizimle seç (L)']];
@@ -6309,6 +6311,7 @@ function buildToolbar() {
     ib('tb-legend', 'legend', 'Lejant ▾', 'Lejant seçenekleri: göster / katla, boyut, konum', e => legendMenu(e.currentTarget)),
     ib('tb-size', 'gridl', 'Düzen ▾', 'Alt grafik düzeni: sütun sayısı (ızgara), tüm alt grafiklerin genişlik / yüksekliği, eşzamanlı boyutlandırma', e => sizeMenu(e.currentTarget)),
     ib('tb-xhair', 'xhair', 'İzleme', 'Senkron dikey izleme: tüm alt grafiklerde imleç altındaki değerler (X). Açıkken grafiğe tık: o konuma çizgi sabitlenir, dışa aktarmada görünür (çizgiye yeniden tık: kalkar)', () => toggleCrosshair()),
+    ib('tb-specall', 'specall', 'Tüm spektrumlar', 'Zaman sekmesindeki tüm alt grafiklerin spektrumunu (PSD/FFT, Analiz ▸ Spektrum ayarlarıyla) hesapla; Spektrum sayfasında aynı sırayla alt alta gösterilir', () => graphSpectrumAll()),
     h('span', {class: 'sep'}), ib('tb-undo', 'undo', 'Geri al', 'Ctrl+Z', undo), ib('tb-redo', 'redo', 'Yinele', 'Ctrl+Y', redo),
     h('span', {class: 'sep'}), ib('tb-del', 'del', 'Sil', 'Seçili noktaları sil (Delete)', deleteSelection));
   $('#tb-del').disabled = true;
@@ -6563,7 +6566,7 @@ function buildAnalyze() {
     fr('Y ekseni', selIn('spY', [['log', 'Logaritmik (g²/Hz)'], ['lin', 'Lineer'], ['db', 'dB']], 'log')),
     fr('X ekseni', selIn('spX', [['log', 'Logaritmik'], ['lin', 'Lineer']], 'log')),
     chkIn('spPeak', 'En yüksek 3 tepeyi işaretle', true), chkIn('spCI', '%95 güven aralığını (kesikli) çiz', false),
-    h('div', {class: 'btns'}, btn('Spektrumu hesapla', computeSpectrum, 'primary')),
+    h('div', {class: 'btns'}, btn('Spektrumu hesapla', () => computeSpectrum(), 'primary'), btn('Tüm grafikler (alt alta)', () => computeSpectrum(null, true))),
     h('div', {id: 'spInfo', class: 'note'}, 'Aktif alt grafikteki görünür tüm izler için hesaplanır.')));
   r.append(card('Spektrogram (STFT)',
     fr('NFFT', selIn('sgN', [256, 512, 1024, 2048, 4096, 8192].map(v => [v, v]), 1024)),
@@ -6583,17 +6586,34 @@ function buildAnalyze() {
   return r;
 }
 function specRange(tr, ax, scope) { const ch = tr.ch; return scope === 'vis' ? visRange(tr, ax) : [0, ch.n]; }
-async function computeSpectrum(only) {
-  const ax = activeAxes(); if (!ax || !ax.traces.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
-  const list = only && only.ch ? [only] : ax.traces.filter(t => t.ch);
-  await busy('Spektrum hesaplanıyor…', async prog => {
+// Spektrum: etkin alt grafik (all=false) ya da Zaman sekmesindeki tüm alt grafikler (all=true) → Spektrum sayfasında aynı sırayla alt alta
+async function computeSpectrum(only, all) {
+  if (only && !only.ch) only = null;
+  const axs = all ? S.plot.axes.filter(a => a.traces.some(t => t.ch && t.visible)) : [activeAxes()].filter(Boolean);
+  if (!axs.length || !axs.some(a => a.traces.length)) return toast('Önce Zaman grafiğine bir iz ekleyin');
+  await busy(axs.length > 1 ? `Spektrum hesaplanıyor (${axs.length} alt grafik)…` : 'Spektrum hesaplanıyor…', async prog => {
+    const P = S.specPlot; P.axes.slice().forEach(a => P.removeAxes(a));
+    const info = [];
+    for (let i = 0; i < axs.length; i++) {
+      const ax = axs[i], list = only ? [only] : ax.traces.filter(t => t.ch);
+      const inf = await spectrumOfAxes(ax, list, P);
+      if (inf.length) info.push((axs.length > 1 ? `[${i + 1}. grafik${ax.title ? ' · ' + ax.title : ''}]\n` : '') + inf.join('\n'));
+      prog((i + 1) / axs.length);
+    }
+    $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
+    if (!P.axes.length) return;
+    P.active = P.axes[0]; P.fitAll(); for (const sa of P.axes) if (sa.xlog) sa.xlim[0] = Math.max(sa.xlim[0], sa.traces[0].x[1] || 1e-3); harmRefresh(); switchView('spec');
+  });
+}
+async function spectrumOfAxes(ax, list, P) {
+  {
     const o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: sv('spScale'), maxSeg: 4000}; { const df = num('spDf'); if (df > 0) o.df = df; }
-    const ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(a => P.removeAxes(a));
+    const ys = sv('spY');
     const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ax.title || ''});
     const k0 = list.find(t => t.visible && t.ch), ku = k0 ? (k0.ch.unit || (k0.ch.kind === 'vib' ? 'g' : 'birim')) : 'birim', u2 = ku.length > 1 ? '(' + ku + ')' : ku;
     sa.isDb = ys === 'db';
     sa.ylabel = o.scale === 'psd' ? (ys === 'db' ? `PSD (dB re 1 ${u2}²/Hz)` : `PSD (${u2}²/Hz)`) : (ys === 'db' ? `Genlik (dB re 1 ${u2})` : (o.scale === 'amp' ? `Tepe genlik (${ku})` : `RMS genlik (${ku})`)); sa.xlabel = 'Frekans (Hz)';
-    let k = 0, info = [];
+    const info = [];
     for (const tr of list) {
       if (!tr.visible) continue; await ensureLoaded(tr.ch); const ch = tr.ch; const [a, b] = specRange(tr, ax, sv('spScope'));
       if (b - a < 64) { toast('Aralık çok kısa: ' + tr.label); continue; }
@@ -6604,12 +6624,11 @@ async function computeSpectrum(only) {
       if (ck('spPeak')) t.peaks = findPeaks(res.f, y, 3);
       sa.traces.push(t); const ci = DSP.psdCI(res.dof, 0.95), pw = o.scale === 'psd' ? 1 : 0.5, cl = Math.pow(ci[0], pw), ch_ = Math.pow(ci[1], pw);
       t.ci = {dof: res.dof, lo: cl, hi: ch_}; if (ck('spCI')) for (const [nm, fct] of [['−%95', cl], ['+%95', ch_]]) sa.traces.push({kind: 'xy', x: res.f, y: ys === 'db' ? y.map(v => v + (o.scale === 'psd' ? 10 : 20) * Math.log10(fct)) : y.map(v => v * fct), label: tr.label + ' ' + nm, color: tr.color, width: 1, dash: [4, 4], visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, noLegend: true});
-      info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0}); prog(++k / list.length);
+      info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0});
     }
-    $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
-    if (!sa.traces.length) { P.removeAxes(sa); return; }
-    P.fitAll(); if (sa.xlog) sa.xlim[0] = Math.max(sa.xlim[0], sa.traces[0].x[1] || 1e-3); harmRefresh(); switchView('spec');
-  });
+    if (!sa.traces.length) P.removeAxes(sa);
+    return info;
+  }
 }
 function findPeaks(f, y, n) {
   const c = []; for (let i = 2; i < y.length - 1; i++) if (isFinite(y[i]) && y[i] > y[i - 1] && y[i] >= y[i + 1]) c.push(i);
@@ -7143,6 +7162,7 @@ async function copyPng() {
   if (T === S.plot) pngAsk(2, o.light, go); else go(T.toPNG(2, o.light));
 }
 async function graphSpectrum(ax, tr) { S.plot.active = ax; if (tr) ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrum(tr); }
+async function graphSpectrumAll() { setTab('analyze'); await computeSpectrum(null, true); }
 async function graphSpectrogram(ax, tr) { S.plot.active = ax; tr = tr || ax.traces.find(t => t.visible && t.ch) || ax.traces.find(t => t.ch); if (!tr) return toast('Bu grafikte zaman izi yok'); ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrogram(); }
 function plotChannels() { const seen = new Set(), out = []; for (const ax of S.plot.axes) for (const t of ax.traces) if (t.visible && !seen.has(t.ch.uid)) { seen.add(t.ch.uid); out.push({ch: t.ch, ax}); } return out; }
 async function exportData(kind) {
@@ -7516,10 +7536,10 @@ async function unvOpen(file) {
   });
 }
 function specAxes() {
-  const P = S.specPlot; if (P.axes.length) return P.axes[0];
+  const P = S.specPlot; if (P.axes.length) return P.axes.includes(P.active) ? P.active : P.axes[0];   // alt alta spektrumda etkin olan
   const ax = P.addAxes({xlog: true, ylog: true}); ax.xlabel = 'Frekans (Hz)'; return ax;
 }
-function specFit() { const P = S.specPlot, ax = P.axes[0]; if (!ax) return; P.fitAll(); if (ax.xlog && ax.traces[0]) { const x = ax.traces.find(t => t.x && t.x.length > 1); if (x && ax.xlim[0] <= 0) ax.xlim[0] = x.x[1] || 1e-3; } switchView('spec'); }
+function specFit() { const P = S.specPlot; if (!P.axes.length) return; P.fitAll(); for (const ax of P.axes) if (ax.xlog && ax.traces[0]) { const x = ax.traces.find(t => t.x && t.x.length > 1); if (x && ax.xlim[0] <= 0) ax.xlim[0] = x.x[1] || 1e-3; } switchView('spec'); }
 async function addSpec(chs) {
   const ax = specAxes(); const units = new Set();
   for (const c of chs) {
@@ -7881,12 +7901,12 @@ function axRangePanel(P, ax) {
 }
 function buildOv(P, ov) {
   ov.replaceChildren(); ov._parts = []; const n = P.axes.length, main = P === S.plot;
-  const mk = (ico, title, fn) => { const b = h('button', {class: 'ib', title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(); }}); b.innerHTML = ic(ico, 14); return b; };
+  const mk = (ico, title, fn) => { const b = h('button', {class: 'ib', title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(e); }}); b.innerHTML = ic(ico, 14); return b; };
   P.axes.forEach((ax, i) => {
     const bar = h('div', {class: 'axbar' + (P.active === ax ? ' act' : '') + (ov._hov === ax ? ' show' : '')});
     bar.append(mk('close', 'Bu alt grafiği kaldır', () => removeAxesUndo(P, ax)));
     if (ax.traces.length) bar.append(mk('clean', 'Alt grafiği boşalt: tüm izleri temizle (grafik kalır)', () => clearAxesUndo(P, ax)));
-    if (main && ax.traces.some(t => t.ch)) bar.append(mk('unv', 'Bu alt grafiğin spektrumunu hesapla (PSD/FFT)', () => graphSpectrum(ax)), mk('sgram', 'Bu alt grafiğin spektrogramını hesapla', () => graphSpectrogram(ax)));
+    if (main && ax.traces.some(t => t.ch)) bar.append(mk('unv', 'Bu alt grafiğin spektrumunu hesapla (PSD/FFT)' + (P.axes.length > 1 ? ' · Shift+tık: tüm alt grafikler, alt alta' : ''), e => e && e.shiftKey ? graphSpectrumAll() : graphSpectrum(ax)), mk('sgram', 'Bu alt grafiğin spektrogramını hesapla', () => graphSpectrogram(ax)));
     if (n > 1) bar.append(mk('up', 'Yukarı taşı', () => moveAxes(P, ax, -1)), mk('down', 'Aşağı taşı', () => moveAxes(P, ax, 1)), mk('expand', 'Yüksekliği büyüt / normale döndür', () => { ax.hw = (ax.hw || 1) > 1.5 ? 1 : 2.5; P.invalidate(); }));
     if (P.legend && ax.traces.length) bar.append(mk('layers', ax.lgMin ? 'Lejantı aç' : 'Lejantı katla', () => toggleLegend(P, ax)));
     bar.append(mk('range', 'Eksen aralıklarını elle ayarla (X / Y en küçük – en büyük, aykırıları yok say)', () => axRangePanel(P, ax)));
@@ -9203,7 +9223,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '2.83';
+const APP_VER = '2.84';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -9657,6 +9677,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.84', d: 'Tüm alt grafiklerin spektrumu, alt alta', items: [
+    'Araç çubuğunda “Tüm spektrumlar”: Zaman sekmesindeki her alt grafiğin spektrumu (Analiz ▸ Spektrum ayarlarıyla: PSD / FFT, NFFT, pencere, örtüşme, kapsam) hesaplanır ve Spektrum sayfasında aynı sırayla alt alta gösterilir; her alt grafikteki izler kendi spektrum grafiğinde, ortak frekans ekseni yalnız en altta. Aynı seçenek Analiz ▸ Spektrum kartında (“Tüm grafikler (alt alta)”) ve alt grafik araç çubuğundaki spektrum düğmesinde Shift+tık ile.',
+    'Spektrum bilgi metni (Δf, ENBW, bölüt, serbestlik derecesi) alt grafik alt grafik yazılır. UNV spektrumları ve test profili karşılaştırması, alt alta spektrumda etkin (tıklanan) alt grafiğe eklenir.',
+  ]},
   {v: '2.83', d: 'Alt alta grafiklerde Y ekseni değerleri görünür', items: [
     'Eksen değer adımı yeniden: görünür aralıkta en az 3 değer kalacak şekilde 1·2·5 × 10ⁿ adımlardan seçilir. Eskiden aralık önce yukarı yuvarlandığı için alçak alt grafiklerde (ör. ±40 aralığa 50’lik adım) Y ekseninde yalnız “0” kalıyordu; artık −40 / −20 / 0 / 20 / 40 gibi değerler yazılır. Aynı düzeltme X ekseni, sağ Y ekseni ve spektrogram / renk çubuğu eksenlerinde de geçerli.',
     'Alt alta grafiklerde bir grafiğin en üst ve en alt Y değeri kutunun içine kaydırılır; komşu grafiklerin uç değerleri (ör. “−50” ile “100”) üst üste binmez.',
