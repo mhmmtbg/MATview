@@ -47,9 +47,16 @@ function niceNum(r, round) {
   if (round) n = f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10; else n = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
   return n * Math.pow(10, e);
 }
+// adım: aralık / en çok etiket sayısından büyük en küçük 1·2·5 × 10ⁿ; görünür aralıkta en az 3 etiket kalana dek küçültülür
+// (eskiden aralık önce yukarı yuvarlanıyordu: dar alt grafikte ±40 için adım 50 → yalnız "0" görünüyordu)
 function niceTicks(lo, hi, max) {
   if (!(hi > lo)) return {ticks: [lo], step: 1};
-  const range = niceNum(hi - lo, false), step = niceNum(range / Math.max(2, max - 1), true);
+  max = Math.max(2, max);
+  const raw = (hi - lo) / max, e0 = Math.floor(Math.log10(raw)), M = [1, 2, 5];
+  let e = e0, k = M.findIndex(m => m * Math.pow(10, e) >= raw * (1 - 1e-9)); if (k < 0) { k = 0; e++; }
+  const stp = () => M[k] * Math.pow(10, e), cnt = st => Math.floor(hi / st + 1e-9) - Math.ceil(lo / st - 1e-9) + 1;
+  for (let g = 0; g < 6 && cnt(stp()) < Math.min(3, max); g++) { if (--k < 0) { k = 2; e--; } }
+  const step = stp();
   const out = []; const s = Math.ceil(lo / step - 1e-9) * step;
   for (let v = s, k = 0; v <= hi + step * 1e-9 && k < 200; v = s + (++k) * step) out.push(+v.toPrecision(12));
   return {ticks: out, step};
@@ -345,7 +352,8 @@ class Plot {
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     if (ax._xt !== false) for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; ctx.fillText(ax.xlog ? fmtLog(v) : fmtTick(v, xt.step), this.xPx(ax, v), r.y + r.h + 6); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; ctx.fillText(ax.ylog ? fmtLog(v) : fmtTick(v, yt.step), r.x - 7, this.yPx(ax, v)); }
+    // uçtaki etiket kutunun içine kaydırılır: alt alta grafiklerde üsttekinin alt etiketiyle çakışmaz
+    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; ctx.fillText(ax.ylog ? fmtLog(v) : fmtTick(v, yt.step), r.x - 7, Math.max(r.y + 6, Math.min(r.y + r.h - 6, this.yPx(ax, v)))); }
     // başlık / eksen adı
     ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     if (ax.title) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); ctx.font = '11px system-ui,sans-serif'; }
@@ -354,7 +362,7 @@ class Plot {
       ctx.strokeStyle = T.axis; ctx.beginPath();
       for (const v of yt2.ticks) { if (v < ax.ylim2[0] || v > ax.ylim2[1]) continue; const y = Math.round(Y2(v)) + .5; ctx.moveTo(r.x + r.w, y); ctx.lineTo(r.x + r.w + 4, y); }
       ctx.stroke(); ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      for (const v of yt2.ticks) { if (v < ax.ylim2[0] || v > ax.ylim2[1]) continue; ctx.fillText(fmtTick(v, yt2.step), r.x + r.w + 7, Y2(v)); }
+      for (const v of yt2.ticks) { if (v < ax.ylim2[0] || v > ax.ylim2[1]) continue; ctx.fillText(fmtTick(v, yt2.step), r.x + r.w + 7, Math.max(r.y + 6, Math.min(r.y + r.h - 6, Y2(v)))); }
       const rc = ax.traces.find(t => t.yr && t.visible); if (rc) { ctx.fillStyle = rc.color; ctx.fillRect(r.x + r.w + 1, r.y, 2, r.h); }
       if (ax.ylabel2) { ctx.save(); ctx.fillStyle = T.muted; ctx.translate(r.x + r.w + 62, r.y + r.h / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ax.ylabel2, 0, 0); ctx.restore(); }
     }

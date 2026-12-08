@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.83', d: 'Alt alta grafiklerde Y ekseni değerleri görünür', items: [
+    'Eksen değer adımı yeniden: görünür aralıkta en az 3 değer kalacak şekilde 1·2·5 × 10ⁿ adımlardan seçilir. Eskiden aralık önce yukarı yuvarlandığı için alçak alt grafiklerde (ör. ±40 aralığa 50’lik adım) Y ekseninde yalnız “0” kalıyordu; artık −40 / −20 / 0 / 20 / 40 gibi değerler yazılır. Aynı düzeltme X ekseni, sağ Y ekseni ve spektrogram / renk çubuğu eksenlerinde de geçerli.',
+    'Alt alta grafiklerde bir grafiğin en üst ve en alt Y değeri kutunun içine kaydırılır; komşu grafiklerin uç değerleri (ör. “−50” ile “100”) üst üste binmez.',
+  ]},
   {v: '2.82', d: 'Büyük Dewesoft dosyaları (2 GB+): anında açılış, tek geçişte okuma; süzgeçte gizli kanallar belirtilir', items: [
     'Dewesoft .dxd / .d7d dosyası artık belleğe okunmaz: açılışta yalnız dizin, kurulum ve blok dizini okunur (2 GB dosya ~0,6 s’de açılır; 1,9 GB sınırı kalktı). Kanal verisi istenince diskten ~32 MB’lık parçalarla tek geçişte okunur; aynı anda istenen kanallar aynı geçişte çıkar.',
     'Bir geçişte, bellek payına (makinenin belleğine göre 0,4–1,5 GB) sığan diğer kanallar da ham hâlde önbelleğe alınır: sonraki kanallar diske gitmeden anında gelir. Kanal teslim edilince ham kopyası bırakılır, yer kalan kanallara açılır; 2 GB / 72 kanallı dosyanın tamamı en çok iki geçişte okunur. Okuma sırasında ilerleme çubuğu ve İptal; bellek yetmezse önbelleğe alma durur, istenen kanal yine okunur.',
