@@ -16,41 +16,55 @@ const DXD = (() => {
   const i64 = (dv, o) => { const lo = dv.getUint32(o, true), hi = dv.getInt32(o + 4, true); return hi * 4294967296 + lo; };
 
   // ---------- kap: akışlar ----------
-  // Akış = sayfa listesi; büyük DBDATA kopyalanmadan sayfa sayfa okunur.
-  function mkStream(u8, pages) {
+  // Rastgele erişim: File / Blob ise dosyanın tamamı belleğe alınmaz (2 GB+ dosyalar); yalnız istenen aralıklar okunur.
+  function mkRA(src) {
+    if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) { const u8 = src instanceof ArrayBuffer ? new Uint8Array(src) : new Uint8Array(src.buffer, src.byteOffset, src.byteLength); return {size: u8.length, read: async (p, n) => u8.subarray(p, Math.min(u8.length, p + n))}; }
+    return {size: src.size, read: async (p, n) => new Uint8Array(await src.slice(p, Math.min(src.size, p + n)).arrayBuffer())};
+  }
+  // Akış = dosyadaki sayfa listesi. Küçük akışlar (SETUP, EVENTS, IBDATA0 …) all() ile belleğe alınır; DBDATA parça parça read() ile.
+  function mkStream(ra, pages) {
     let len = 0; const st = []; for (const p of pages) { st.push(len); len += p.len; }
     const find = pos => { let lo = 0, hi = pages.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (st[m] <= pos) lo = m; else hi = m - 1; } return lo; };
-    return {len, pages, u8,
-      // [pos, pos+n) aralığının dosyadaki mutlak konumu tek sayfadaysa {abs}, değilse kopya {bytes}
-      at(pos, n) { const k = find(pos), p = pages[k], r = pos - st[k]; if (r + n <= p.len) return {abs: p.off + r}; const out = new Uint8Array(n); let o = 0, kk = k, rr = r; while (o < n && kk < pages.length) { const q = pages[kk], m = Math.min(n - o, q.len - rr); out.set(u8.subarray(q.off + rr, q.off + rr + m), o); o += m; kk++; rr = 0; } return {bytes: out}; },
-      bytes(pos = 0, n = len - pos) { const a = this.at(pos, n); return a.bytes || u8.subarray(a.abs, a.abs + n); }};
+    let full = null;
+    const S = {len, pages,
+      async read(pos, n) {
+        n = Math.max(0, Math.min(n, len - pos)); if (full) return full.subarray(pos, pos + n); if (!n) return new Uint8Array(0);
+        const jobs = []; let o = 0, k = find(pos), r = pos - st[k]; while (o < n && k < pages.length) { const q = pages[k], m = Math.min(n - o, q.len - r); jobs.push([q.off + r, m, o]); o += m; k++; r = 0; }
+        if (jobs.length === 1) return ra.read(jobs[0][0], jobs[0][1]);
+        const out = new Uint8Array(n); await Promise.all(jobs.map(async ([a, m, oo]) => out.set(await ra.read(a, m), oo))); return out;
+      },
+      async all() { if (!full) full = await S.read(0, len); return full; },
+      bytes(pos = 0, n = len - pos) { if (!full) throw new Error('akış belleğe alınmadı'); return full.subarray(pos, pos + n); }};
+    return S;
   }
-  function msOpen(u8) {
-    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-    const head = asc(u8, 0, 26); if (!head.startsWith('MULTI_STREAM_FILE_VER0')) throw new Error('Dewesoft veri dosyası değil (MULTI_STREAM başlığı yok)');
+  async function msOpen(ra) {
+    const h0 = await ra.read(0, 0x200), hdv = new DataView(h0.buffer, h0.byteOffset, h0.byteLength);
+    const head = asc(h0, 0, 26); if (!head.startsWith('MULTI_STREAM_FILE_VER0')) throw new Error('Dewesoft veri dosyası değil (MULTI_STREAM başlığı yok)');
     const ver = parseInt(head.slice(22, 25), 10) || 0, W = ver >= 210 ? 46 : 45, C = W - 5;
     const ent = (b, bdv, o) => ({name: asc(b, o + 8, 8).trim(), first: i64(bdv, o + 16), last: i64(bdv, o + 24), szl: bdv.getUint32(o + 32, true), npx: bdv.getInt32(o + 36, true), cap: bdv.getUint32(o + C, true)});
-    const page = p => { if (p < 0 || p + 32 > u8.length || dv.getUint32(p, true) !== 0x31474150) throw new Error('Bozuk sayfa: 0x' + p.toString(16)); return {idx: dv.getUint32(p + 4, true), next: i64(dv, p + 16), sid: dv.getUint32(p + 24, true), len: dv.getUint32(p + 28, true)}; };
-    const chain = (e, table) => {
+    const pc = new Map();
+    const page = async p => { if (pc.has(p)) return pc.get(p); if (p < 0 || p + 32 > ra.size) throw new Error('Bozuk sayfa: 0x' + p.toString(16)); const b = await ra.read(p, 32), dv = new DataView(b.buffer, b.byteOffset, 32);
+      if (dv.getUint32(0, true) !== 0x31474150) throw new Error('Bozuk sayfa: 0x' + p.toString(16)); const r = {idx: dv.getUint32(4, true), next: i64(dv, 16), sid: dv.getUint32(24, true), len: dv.getUint32(28, true)}; pc.set(p, r); return r; };
+    const chain = async (e, table) => {
       if (e.first < 0) return [];
-      const h = page(e.first);
-      if (h.next === -2) { const offs = (table.get(h.sid) || []).map(o => ({o, h: page(o)})).sort((a, b) => a.h.idx - b.h.idx); return offs.map(({o, h}) => ({off: o + 32, len: Math.min(h.len || e.cap, u8.length - o - 32)})); }
+      const h = await page(e.first);
+      if (h.next === -2) { const offs = table.get(h.sid) || [], hs = await Promise.all(offs.map(page)); return offs.map((o, i) => ({o, h: hs[i]})).sort((a, b) => a.h.idx - b.h.idx).map(({o, h}) => ({off: o + 32, len: Math.max(0, Math.min(h.len || e.cap, ra.size - o - 32))})); }
       const out = []; let p = e.first, guard = 0;
-      while (p >= 0 && guard++ < 1e7) { const q = page(p); out.push({off: p + 32, len: Math.min(q.len || (q.next >= 0 ? e.cap : e.szl), u8.length - p - 32)}); p = q.next; }
+      while (p >= 0 && guard++ < 1e7) { const q = await page(p); out.push({off: p + 32, len: Math.max(0, Math.min(q.len || (q.next >= 0 ? e.cap : e.szl), ra.size - p - 32))}); p = q.next; }
       return out;
     };
-    const ie = ent(u8, dv, 0x7e), idx = mkStream(u8, chain(ie, new Map())).bytes(), idv = new DataView(idx.buffer, idx.byteOffset, idx.byteLength), n = idv.getUint32(0, true);
+    const idx = await mkStream(ra, await chain(ent(h0, hdv, 0x7e), new Map())).all(), idv = new DataView(idx.buffer, idx.byteOffset, idx.byteLength), n = idv.getUint32(0, true);
     const E = []; for (let i = 0; i < n && 4 + (i + 1) * W <= idx.length; i++) E.push(ent(idx, idv, 4 + i * W));
     const table = new Map(), pe = E.find(e => e.name === '___PAGES');
-    if (pe) { const pb = mkStream(u8, chain(pe, new Map())).bytes(), pdv = new DataView(pb.buffer, pb.byteOffset, pb.byteLength), cnt = pdv.getUint32(4, true);
+    if (pe) { const pb = await mkStream(ra, await chain(pe, new Map())).all(), pdv = new DataView(pb.buffer, pb.byteOffset, pb.byteLength), cnt = pdv.getUint32(4, true);
       for (let i = 0; i < cnt && 8 + i * 12 + 12 <= pb.length; i++) { const sid = pdv.getUint32(8 + i * 12, true), off = i64(pdv, 12 + i * 12); if (!table.has(sid)) table.set(sid, []); table.get(sid).push(off); } }
-    const S = new Map(); for (const e of E) S.set(e.name, mkStream(u8, chain(e, table)));
-    return {ver, streams: S};
+    const S = new Map(); for (const e of E) S.set(e.name, mkStream(ra, await chain(e, table)));
+    return {ver, streams: S, size: ra.size};
   }
   async function zipOpen(buf) {
     const get = await XLSX.unzip(buf), S = new Map();
-    for (const nm of get.names) { const b = await get(nm); const key = nm.split('/').pop(); if (b && key) S.set(key, mkStream(b, [{off: 0, len: b.length}])); }
-    return {ver: 0, streams: S};
+    for (const nm of get.names) { const b = await get(nm); const key = nm.split('/').pop(); if (b && key) S.set(key, mkStream(mkRA(b), [{off: 0, len: b.length}])); }
+    return {ver: 0, streams: S, size: buf.byteLength};
   }
 
   // ---------- olaylar ----------
@@ -77,9 +91,10 @@ const DXD = (() => {
     return doc;
   }
 
-  function open(ms, opts = {}) {
+  async function open(ms, opts = {}) {
     const S = ms.streams, warn = [];
-    const ss = S.get('SETUP') || S.get('SETUP_'); if (!ss) throw new Error('SETUP akışı yok');
+    const ss = S.get('SETUP') || S.get('SETUP_'); if (!ss) throw new Error('SETUP akışı yok'); await ss.all();
+    if (S.get('EVENTS')) await S.get('EVENTS').all();
     const doc = setupXml(ss), ds = doc.getElementsByTagName('DewesoftSetup')[0] || doc.documentElement;
     const devs = kid(ds, 'Devices') || ds;
     const B = num(txt(devs, 'BlockSize'), 0) || num((ds.getElementsByTagName('BlockSize')[0] || {}).textContent, 1000);
@@ -92,6 +107,7 @@ const DXD = (() => {
     if (starts.length > 1) warn.push(`${starts.length} kayıt başlangıcı var; ilk başlangıçtan son bitişe kadar tek kayıt olarak okundu`);
     const startS = st0.bucket * B + st0.off;
     const db = S.get('DBDATA'), dba = S.get('DBASDAT0') || S.get('DBASDAT'), ib = S.get('IBDATA0');
+    if (ib && ib.len) await ib.all(); if (dba && dba.len && dba.len <= 512e6) await dba.all();   // asenkron veri genelde küçük; büyükse kayıt kayıt okunur
     let nBlk = sp ? sp.bucket - st0.bucket + (sp.off > 0 ? 1 : 0) : 0;
     const chs = [], skipped = {}, dg = [];   // dg: tanılama (ad / değer yok)
     for (const c of kids(stEl, 'Channel')) {
@@ -106,7 +122,8 @@ const DXD = (() => {
       const ofi = kid(c, 'OfflineInfo'); let off = null;
       if (ofi) { const l0 = kids(ofi, 'IBStream').find(x => x.getAttribute('Level') === '0');
         off = {db: txt(ofi, 'DBStreamName'), pdb: num(txt(ofi, 'PosInDBStream'), 0), ib: l0 && txt(l0, 'IBStreamName'), pib: l0 ? num(txt(l0, 'PosInIBStream'), 0) : 0, sb: num(txt(ofi, 'StartPos'), 0), eb: num(txt(ofi, 'EndPos'), 0)};
-        g.offline = 1; if (!async || !off.ib || !S.get(off.db) || !S.get(off.ib)) { g.karar = 'çevrimdışı atlandı'; skipped['çevrimdışı hesaplanmış (senkron / akışı yok)'] = (skipped['çevrimdışı hesaplanmış (senkron / akışı yok)'] || 0) + 1; continue; } }
+        g.offline = 1; if (async && off.ib && S.get(off.ib)) await S.get(off.ib).all();
+        if (!async || !off.ib || !S.get(off.db) || !S.get(off.ib)) { g.karar = 'çevrimdışı atlandı'; skipped['çevrimdışı hesaplanmış (senkron / akışı yok)'] = (skipped['çevrimdışı hesaplanmış (senkron / akışı yok)'] || 0) + 1; continue; } }
       const arr = kid(d, 'ArrayInfo') || (d.getElementsByTagName('ArrayInfo')[0] || null);
       const ch = {name, idx: ix, unit: txt(d, 'Unit') || txt(c, 'Unit') || '', async, dt: dtE != null ? +dtE : null, isAI, srdiv: Math.max(1, num(txt(d, 'SRDiv'), 1)),
         dbo: oi ? num(txt(oi, 'DBOffset'), 0) : 0, hasDbo: !!(oi && txt(oi, 'DBOffset') != null), ibo: lv0 ? num(txt(lv0, 'Offset'), 0) : null, hasIb: !!lv0,
@@ -150,59 +167,90 @@ const DXD = (() => {
       if (!blockBytes) break;
       const per = B / c.srdiv, dtS = c.srdiv / fs, first = Math.floor(st0.off / c.srdiv), total = nBlk * per, last = sp ? Math.min(total, Math.floor(((sp.bucket - st0.bucket) * B + sp.off) / c.srdiv)) : total;
       const n = Math.max(0, last - first);
-      out.push({name: c.name, unit: c.unit, kind: 'sync', type: TNAME[c.dt], n, dt: dtS, t0: 0, idx: c.idx, desc: c.desc, load: () => loadSync(c, per, first, n)});
+      out.push({name: c.name, unit: c.unit, kind: 'sync', type: TNAME[c.dt], n, dt: dtS, t0: 0, idx: c.idx, desc: c.desc, load: prog => loadSync(c, per, first, n, prog), cached: () => rawCache.has(c)});
     }
     for (const c of asyOff) out.push({name: c.name, unit: c.unit, kind: 'async', type: TNAME[c.dt], n: null, idx: c.idx, desc: c.desc, offline: true, load: () => loadAsync(c)});
     for (const c of asy) {
       if (!ibR || c.ibo == null || !dba) continue;
       out.push({name: c.name, unit: c.unit, kind: 'async', type: TNAME[c.dt], n: null, idx: c.idx, desc: c.desc, load: () => loadAsync(c)});
     }
-    // senkron okuma (+ IB ile ölçek doğrulaması)
-    function rawBlock(c, k, per) {
-      const a = db.at(k * blockBytes + c.dbo, per * c.sz), base = a.bytes ? a.bytes : db.u8, o0 = a.bytes ? 0 : a.abs, dv = new DataView(base.buffer, base.byteOffset, base.byteLength), r = new Float64Array(per);
-      for (let i = 0, o = o0; i < per; i++, o += c.sz) switch (c.dt) { case 0: r[i] = dv.getUint8(o); break; case 1: r[i] = dv.getInt8(o); break; case 2: r[i] = dv.getInt16(o, true); break; case 3: r[i] = dv.getUint16(o, true); break; case 4: r[i] = dv.getInt32(o, true); break; case 5: r[i] = dv.getFloat32(o, true); break; case 6: r[i] = Number(dv.getBigInt64(o, true)); break; case 7: r[i] = dv.getFloat64(o, true); break; case 8: r[i] = dv.getUint32(o, true); break; }
-      return r;
+    // ---- senkron okuma ----
+    // DBDATA büyük parçalarla (~32 MB) tek geçişte okunur. Aynı anda istenen kanallar aynı geçişte çıkar; bellek payına (varsayılan 1 GB)
+    // sığan diğer senkron kanallar da ham (sıkışık) hâlde önbelleğe alınır → sonraki kanallar diske gitmeden gelir.
+    const TA = {0: Uint8Array, 1: Int8Array, 2: Int16Array, 3: Uint16Array, 4: Int32Array, 5: Float32Array, 6: Float64Array, 7: Float64Array, 8: Uint32Array};
+    const rawCache = new Map(); let rawBytes = 0, queue = new Map(), timer = 0, qchain = Promise.resolve(), passes = 0;
+    const dm = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8, BUDGET = opts.budget != null ? opts.budget : (dm >= 8 ? 1.5 : dm >= 4 ? 0.75 : 0.4) * 1073741824, CHUNK = opts.chunk || (32 << 20);
+    const perOf = c => B / c.srdiv, bpeOf = c => c.dt === 6 ? 8 : c.sz, rawSize = c => nBlk * perOf(c) * (c.dt === 6 ? 8 : TA[c.dt].BYTES_PER_ELEMENT);
+    const rd = (dv, dt, o) => { switch (dt) { case 0: return dv.getUint8(o); case 1: return dv.getInt8(o); case 2: return dv.getInt16(o, true); case 3: return dv.getUint16(o, true); case 4: return dv.getInt32(o, true); case 5: return dv.getFloat32(o, true); case 6: return Number(dv.getBigInt64(o, true)); case 7: return dv.getFloat64(o, true); case 8: return dv.getUint32(o, true); } return NaN; };
+    function want(c, prog) {
+      if (rawCache.has(c)) return Promise.resolve(rawCache.get(c));
+      return new Promise((res, rej) => { let q = queue.get(c); if (!q) queue.set(c, q = []); q.push({res, rej, prog});
+        if (!timer) timer = setTimeout(() => { timer = 0; const Q = queue; queue = new Map(); qchain = qchain.then(() => pass(Q), () => pass(Q)); }, 0); });
     }
-    function syncScale(c, per) {
+    async function pass(Q) {
+      for (const [c, ws] of Q) if (rawCache.has(c)) { ws.forEach(w => w.res(rawCache.get(c))); Q.delete(c); }
+      const req = [...Q.keys()]; if (!req.length) return;
+      const prog = ([...Q.values()].flat().find(w => w.prog) || {}).prog;
+      const take = [...req]; let used = rawBytes + req.reduce((a, c) => a + rawSize(c), 0);
+      for (const c of sync) if (!rawCache.has(c) && !Q.has(c) && used + rawSize(c) <= BUDGET) { take.push(c); used += rawSize(c); }
+      // bellek ayrılamazsa (RangeError) önbelleğe alma orada durur; istenen kanallar yine okunur
+      const dst = []; for (const c of take) { try { dst.push([c, new TA[c.dt](nBlk * perOf(c)), perOf(c), bpeOf(c), TA[c.dt]]); } catch (e) { if (Q.has(c)) { for (const ws of Q.values()) ws.forEach(w => w.rej(new Error('Kanal için bellek ayrılamadı (' + Math.round(rawSize(c) / 1048576) + ' MB)'))); return; } break; } }
+      const K = Math.max(1, Math.floor(CHUNK / blockBytes)); passes++;
+      try {
+        for (let k0 = 0; k0 < nBlk; k0 += K) {
+          const nk = Math.min(K, nBlk - k0), buf = await db.read(k0 * blockBytes, nk * blockBytes);
+          if (buf.length < nk * blockBytes) throw new Error('DBDATA beklenenden kısa (dosya kesik olabilir)');
+          for (const [c, arr, per, bpe, T] of dst) for (let j = 0; j < nk; j++) {
+            const o = j * blockBytes + c.dbo, at = (k0 + j) * per;
+            if (c.dt !== 6 && (buf.byteOffset + o) % bpe === 0 && T.BYTES_PER_ELEMENT === bpe) arr.set(new T(buf.buffer, buf.byteOffset + o, per), at);
+            else { const dv = new DataView(buf.buffer, buf.byteOffset + o, per * bpe); for (let i = 0; i < per; i++) arr[at + i] = rd(dv, c.dt, i * bpe); }
+          }
+          if (prog) prog((k0 + nk) / nBlk);
+        }
+      } catch (e) { for (const ws of Q.values()) ws.forEach(w => w.rej(e)); return; }
+      for (const [c, arr] of dst) { rawCache.set(c, arr); rawBytes += arr.byteLength; }
+      for (const [c, ws] of Q) ws.forEach(w => w.res(rawCache.get(c)));
+    }
+    // ölçek: kurulumdan; IB'deki blok RMS'iyle doğrulanır, uymazsa veriden bulunur
+    function syncScale(c, raw, per) {
       let a, b = 0, src = 'XML';
       if (c.isAI && c.dt !== 5 && c.dt !== 7) { const s = c.amplScale != null ? c.amplScale : c.scale != null ? c.scale : 1; a = s * 10 / Math.pow(2, c.sz === 2 ? 16 : c.bits > 16 ? c.bits : 16); b = c.amplOffset != null ? -c.amplOffset : (c.offset || 0); }
       else { a = c.scale != null ? c.scale : 1; b = c.offset != null ? c.offset : 0; }
-      // IB: blok başına ham min/maks/ortalama + ölçekli RMS → katsayıyı doğrula, uymuyorsa veriden bul
       if (ibR && c.hasIb && c.ibo != null && c.ibo + 16 <= ibR) {
         const ibb = ib.bytes(), dv = new DataView(ibb.buffer, ibb.byteOffset, ibb.byteLength), K = Math.min(nBlk, ibN), pick = [];
         for (let j = 0; j < 12; j++) pick.push(Math.min(K - 1, Math.floor(j * K / 12)));
-        const rows = []; for (const k of [...new Set(pick)]) { const r = rawBlock(c, k, per); let s1 = 0, s2 = 0, mn = Infinity, mx = -Infinity; for (const v of r) { s1 += v; s2 += v * v; if (v < mn) mn = v; if (v > mx) mx = v; } const o = k * ibR + c.ibo; rows.push({m1: s1 / per, m2: s2 / per, mn, mx, imn: dv.getFloat32(o, true), imx: dv.getFloat32(o + 4, true), rms: dv.getFloat32(o + 12, true)}); }
+        const rows = []; for (const k of [...new Set(pick)]) { const r = raw.subarray(k * per, (k + 1) * per); let s1 = 0, s2 = 0, mn = Infinity, mx = -Infinity; for (const v of r) { s1 += v; s2 += v * v; if (v < mn) mn = v; if (v > mx) mx = v; } const o = k * ibR + c.ibo; rows.push({m1: s1 / per, m2: s2 / per, mn, mx, imn: dv.getFloat32(o, true), imx: dv.getFloat32(o + 4, true), rms: dv.getFloat32(o + 12, true)}); }
         const rawOk = rows.every(q => Math.abs(q.mn - q.imn) <= 1e-3 * Math.max(1, Math.abs(q.imn)) && Math.abs(q.mx - q.imx) <= 1e-3 * Math.max(1, Math.abs(q.imx)));
         if (!rawOk) c.rawMismatch = true;
         const err = (A, Bb) => Math.max(...rows.map(q => { const p = Math.sqrt(Math.max(0, A * A * q.m2 + 2 * A * Bb * q.m1 + Bb * Bb)); return Math.abs(p - q.rms) / Math.max(1e-30, Math.abs(q.rms)); }));
         if (rows.length && rows.some(q => q.rms > 0) && err(a, b) > 2e-3) {
-          // rms² = a²·E[r²] + 2ab·E[r] + b² → doğrusal en küçük kareler (a², 2ab, b²)
           const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];
           for (const q of rows) { const x = [q.m2, q.m1, 1], y = q.rms * q.rms; for (let i = 0; i < 3; i++) { v[i] += x[i] * y; for (let j = 0; j < 3; j++) M[i][j] += x[i] * x[j]; } }
           const sol = solve3(M, v);
           if (sol && sol[0] > 0) { const A2 = Math.sqrt(sol[0]), B2 = sol[1] / (2 * A2); if (err(A2, B2) < err(a, b)) { a = A2; b = B2; src = 'veriden'; } }
-          // tek bilinmeyen (b sabit) yedek
           if (src === 'XML') { const r0 = rows.find(q => q.rms > 0); if (r0) { const A3 = Math.sqrt(Math.max(0, r0.rms * r0.rms - b * b) / Math.max(1e-30, r0.m2)); if (err(A3, b) < err(a, b)) { a = A3; src = 'veriden'; } } }
         }
         c.scaleErr = err(a, b);
       }
       c.a = a; c.b = b; c.scaleSrc = src; return [a, b];
     }
-    function loadSync(c, per, first, n) {
-      const [a, b] = c.a != null ? [c.a, c.b] : syncScale(c, per), y = new Float64Array(n);
-      let o = 0; for (let k = 0; k < nBlk && o < n; k++) { const r = rawBlock(c, k, per); const s = k === 0 ? first : 0; for (let i = s; i < per && o < n; i++) y[o++] = r[i] * a + b; }
+    async function loadSync(c, per, first, n, prog) {
+      const raw = await want(c, prog), [a, b] = c.a != null ? [c.a, c.b] : syncScale(c, raw, per), y = new Float64Array(n);
+      for (let i = 0; i < n; i++) y[i] = raw[first + i] * a + b;
+      // uygulama kendi kopyasını tutar: ham kopya bırakılır, yer sonraki geçişte kalan kanallara açılır (2 GB dosya en çok ~2 geçiş)
+      if (!opts.keepRaw && rawCache.get(c) === raw) { rawCache.delete(c); rawBytes -= raw.byteLength; }
       return {y};
     }
-    function loadAsync(c) {
+    async function loadAsync(c) {
       const cx = c.dt === 9 || c.dt === 10, es = cx ? 72 : 40, vs = SZ[c.dt] || 4, O = c.off;
       // çevrimiçi: IBDATA0 her blok kaydında kanalın yeri; çevrimdışı: kanalın kayıtları kendi akışında art arda
       const ibS = O ? S.get(O.ib) : ib, dbS = O ? S.get(O.db) : dba, nR = O ? Math.max(0, O.eb - O.sb) : ibN, b0 = O ? O.sb : st0.bucket;
-      const ibb = ibS.bytes(), dv = new DataView(ibb.buffer, ibb.byteOffset, ibb.byteLength);
+      const ibb = await ibS.all(), dv = new DataView(ibb.buffer, ibb.byteOffset, ibb.byteLength);
       const ys = [], ts = [];
       for (let r = 0; r < nR; r++) {
         const o = O ? O.pib + r * es + es - 24 : r * ibR + c.ibo + es - 24; if (o + 24 > ibb.length) break;
         const k = i64(dv, o), off = i64(dv, o + 16) + (O ? O.pdb : 0); if (k <= 0 || off < 0 || off + k * (vs + 4) > dbS.len) continue;
-        const bb = dbS.bytes(off, k * (vs + 4)), d2 = new DataView(bb.buffer, bb.byteOffset, bb.byteLength), base = (b0 + r) * B / fs;
+        const bb = await dbS.read(off, k * (vs + 4)), d2 = new DataView(bb.buffer, bb.byteOffset, bb.byteLength), base = (b0 + r) * B / fs;
         for (let i = 0; i < k; i++) {
           const t = base + d2.getFloat32(k * vs + i * 4, true); if (t < T0 - 1e-9 || t > Tend + 1e-9) continue;
           let v; const p = i * vs;
@@ -222,7 +270,7 @@ const DXD = (() => {
       return L.join('\n');
     }
     return {diag, fs, blockSize: B, nBlocks: nBlk, start: T0, duration: Number.isFinite(Tend) ? Tend - T0 : null, channels: out, skipped, warn, ver: ms.ver,
-      startTime: dateOf(S), _sync: sync, _async: asy, ibR, ibN, blockBytes};
+      startTime: await dateOf(S), _sync: sync, _async: asy, ibR, ibN, blockBytes, size: ms.size, stats: () => ({passes, rawBytes, cached: rawCache.size})};
   }
   function solve3(M, v) {
     const A = M.map((r, i) => [...r, v[i]]);
@@ -231,14 +279,18 @@ const DXD = (() => {
     return [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
   }
   // kayıt başlangıç zamanı (OLE tarih: 1899-12-30'dan gün)
-  function dateOf(S) {
-    for (const nm of ['DATEINFO', 'INFO_']) { const s = S.get(nm); if (!s || !s.len) continue; const m = /<StartStoreTime\w*>([\d.,]+)</.exec(new TextDecoder().decode(s.bytes())); if (m) { const d = Number(m[1].replace(',', '.')); if (d > 1000) return new Date(Date.UTC(1899, 11, 30) + d * 864e5); } }
+  async function dateOf(S) {
+    for (const nm of ['DATEINFO', 'INFO_']) { const s = S.get(nm); if (!s || !s.len || s.len > 1e6) continue; const m = /<StartStoreTime\w*>([\d.,]+)</.exec(new TextDecoder().decode(await s.all())); if (m) { const d = Number(m[1].replace(',', '.')); if (d > 1000) return new Date(Date.UTC(1899, 11, 30) + d * 864e5); } }
     return null;
   }
-  async function read(buf) {
-    const u8 = new Uint8Array(buf); let ms = null;
-    try { ms = u8[0] === 0x50 && u8[1] === 0x4b ? await zipOpen(buf) : msOpen(u8); return open(ms); }
-    catch (e) { const m = ms; e.diag = () => ['MATView Dewesoft tanılama raporu (kanal adı ve değer içermez)', 'Hata: ' + e.message, 'Başlık: ' + asc(u8, 0, 26).replace(/[^\x20-\x7e]/g, '.'), m ? 'Akışlar: ' + [...m.streams.entries()].map(([k, v]) => k + '=' + v.len).join(', ') : 'Kap çözülemedi'].join('\n'); throw e; }
+  // src: File / Blob (önerilen: büyük dosyalar belleğe alınmaz) ya da ArrayBuffer
+  async function read(src, opts) {
+    const ra = mkRA(src); let ms = null, hb = null;
+    try { hb = await ra.read(0, 32);
+      if (hb[0] === 0x50 && hb[1] === 0x4b) { if (ra.size > 1.9e9) throw new Error('.dxz (sıkıştırılmış) dosya 1,9 GB’tan büyük; Dewesoft’ta .dxd olarak kaydedin'); ms = await zipOpen(src instanceof ArrayBuffer ? src : await src.arrayBuffer()); }
+      else ms = await msOpen(ra);
+      return await open(ms, opts); }
+    catch (e) { const m = ms; e.diag = () => ['MATView Dewesoft tanılama raporu (kanal adı ve değer içermez)', 'Hata: ' + e.message, 'Boyut: ' + ra.size, 'Başlık: ' + (hb ? asc(hb, 0, 26).replace(/[^\x20-\x7e]/g, '.') : '-'), m ? 'Akışlar: ' + [...m.streams.entries()].map(([k, v]) => k + '=' + v.len).join(', ') : 'Kap çözülemedi'].join('\n'); throw e; }
   }
   return {read, msOpen, events};
 })();

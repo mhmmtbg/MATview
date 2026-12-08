@@ -137,6 +137,10 @@ function chMatches(c) {
 // Kanal ağacı: satırlar önce tanımlayıcı listesi olarak kurulur; bir dosyada çok satır varsa yalnız görünen pencere DOM'a
 // eklenir (sanal kaydırma — 10 000+ kanal akıcı). Satır yüksekliği sabittir (TREE_RH).
 const TREE_RH = 22, TREE_VIRT = 250;
+function clearTreeFilters() {
+  S.kinds.clear(); S.favOnly = false; S.q = ''; const q = $('#q'); if (q) q.value = ''; const fv = $('#btnFavOnly'); if (fv) { fv.classList.remove('on'); fv.setAttribute('aria-pressed', 'false'); }
+  renderChips(); renderTree();
+}
 function renderTree() {
   const box = $('#tree'); const scs = {}; box.querySelectorAll('.tbody').forEach(x => scs[x.dataset.f] = x.scrollTop); box.replaceChildren(); S.rowOrder = []; S.treeIdx = new Map();
   const filtering = S.q || S.kinds.size || S.favOnly;
@@ -171,6 +175,8 @@ function renderTree() {
         } else for (const c of list) items.push({k: 'ch', c, label: c.rest, sub: false});
       }
     }
+    // süzgeç kanal gizliyorsa açıkça söylenir ("eksik kanal" sanılmasın)
+    if (filtering && !f.videoOnly && chs.length < f.channels.length) items.push({k: 'hid', n: f.channels.length - chs.length});
     items.forEach((it, i) => { if (it.k === 'ch') { S.rowOrder.push(it.c); S.treeIdx.set(it.c.uid, {body, i}); } });
     body._items = items;
     if (items.length <= TREE_VIRT) { for (const it of items) body.append(treeItemEl(it)); }
@@ -271,6 +277,7 @@ function vidRow(it) {
 }
 function treeItemEl(it) {
   if (it.k === 'ch') return chRow(it.c, it.label, it.sub);
+  if (it.k === 'hid') return h('div', {class: 'thid'}, h('span', null, it.n + ' kanal süzgeç nedeniyle gizli'), h('button', {title: 'Tür / arama / yıldız süzgeçlerini kaldır', onclick: e => { e.stopPropagation(); clearTreeFilters(); }}, 'Süzgeci kaldır'));
   if (it.k === 'vid') return vidRow(it);
   if (it.k === 'dev' && it.inv) { const {dev, dk, open} = it; return h('div', {class: 'tdev', onclick: () => { S.open.has(dk) ? S.open.delete(dk) : S.open.add(dk); renderTree(); }}, h('span', {class: 'twisty'}, open ? '▼' : '▶'), dev, h('span', {class: 'meta'}, '(' + it.meta + ')')); }
   if (it.k === 'dev') { const {dev, dk, open, total, f} = it; return h('div', {class: 'tdev', oncontextmenu: e => { e.preventDefault(); if (f) devMenu(f, dev, e.clientX, e.clientY); }, onclick: () => { S.open.has(dk) ? S.open.delete(dk) : S.open.add(dk); renderTree(); }}, h('span', {class: 'twisty'}, open ? '▼' : '▶'), dev, h('span', {class: 'meta'}, '(' + (it.meta || total) + ')')); }

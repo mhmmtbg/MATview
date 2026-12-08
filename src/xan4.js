@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.82', d: 'Büyük Dewesoft dosyaları (2 GB+): anında açılış, tek geçişte okuma; süzgeçte gizli kanallar belirtilir', items: [
+    'Dewesoft .dxd / .d7d dosyası artık belleğe okunmaz: açılışta yalnız dizin, kurulum ve blok dizini okunur (2 GB dosya ~0,6 s’de açılır; 1,9 GB sınırı kalktı). Kanal verisi istenince diskten ~32 MB’lık parçalarla tek geçişte okunur; aynı anda istenen kanallar aynı geçişte çıkar.',
+    'Bir geçişte, bellek payına (makinenin belleğine göre 0,4–1,5 GB) sığan diğer kanallar da ham hâlde önbelleğe alınır: sonraki kanallar diske gitmeden anında gelir. Kanal teslim edilince ham kopyası bırakılır, yer kalan kanallara açılır; 2 GB / 72 kanallı dosyanın tamamı en çok iki geçişte okunur. Okuma sırasında ilerleme çubuğu ve İptal; bellek yetmezse önbelleğe alma durur, istenen kanal yine okunur.',
+    'Kanal ağacı: tür / arama / ★ süzgeci bir dosyada kanal gizliyorsa dosyanın altında “N kanal süzgeç nedeniyle gizli · Süzgeci kaldır” satırı çıkar (dosya satırındaki “39/72” gibi sayı: görünen / toplam).',
+  ]},
   {v: '2.81', d: 'Dewesoft veri dosyaları: .dxd / .dxz (ve eski .d7d)', items: [
     'Dewesoft kayıtları doğrudan açılır (Aç, sürükle-bırak, Klasör paneli; karşılama ekranında “Ölçüm kaydı”). Kurulum ya da Dewesoft kütüphanesi gerekmez. Dosya yapısı resmi Dewesoft okuyucu kütüphanesinin çıktısıyla karşılaştırılarak çözüldü; herkese açık üç örnek dosyada (500 kHz 16 bit analog; zaman damgalı / karmaşık sayılı hesap kanalları ve kayıttan sonra hesaplanmış modül; eski .d7d) tüm kanallar resmi kütüphaneyle birebir aynı.',
     'Senkron kanallar (analog girişler, hesap kanalları; 8/16/32/64 bit tamsayı, float, double; azaltılmış örnekleme SRDiv) dosyanın örnekleme hızında gelir. Kayıt başı / sonu dosyadaki olaylardan alınır; zaman ekseni kayıt başından başlar. Ölçek katsayısı kurulumdan okunur ve her blokta Dewesoft’un yazdığı RMS ile doğrulanır; uymazsa (ör. farklı kart / bit derinliği) katsayı veriden bulunur.',

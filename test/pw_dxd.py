@@ -114,5 +114,20 @@ async def main():
             dg = R['diag']; print(dg.split('\n')[0:3])
             ok(not any(w in dg for w in ('ivme', 'formul', 'tepe', 'MOD')), fn + ': tanılama raporunda kanal / modül adı yok')
             ok('ölçek veriden' in dg and 'ölçek XML' in dg, fn + ': yanlış XML ölçeği IB RMS ile düzeltildi')
+        # tür süzgeci kanal gizleyince ağaçta açıkça yazar; "Süzgeci kaldır" hepsini geri getirir
+        hid = await pg.evaluate("(()=>{ const c=S.files[0].channels.find(c=>c.name==='ivme_x'); S.kinds.add(c.kind); renderChips(); renderTree(); return [...document.querySelectorAll('.thid')].map(e=>e.textContent); })()"); print('gizli', hid)
+        ok(len(hid) >= 1 and 'süzgeç nedeniyle gizli' in hid[0], 'süzgeçte gizlenen kanal satırı')
+        await pg.click('.thid button'); n = await pg.evaluate("[S.kinds.size, document.querySelectorAll('.thid').length]"); ok(n == [0, 0], 'süzgeç kaldırıldı ' + str(n))
+        # büyük dosya yolu: Blob'tan rastgele erişim, küçük bellek payı ve küçük parça → birden çok geçiş, sayfa sınırını aşan parçalar
+        import base64
+        b64 = base64.b64encode(open(d + '/sentetik.dxd', 'rb').read()).decode()
+        g = await pg.evaluate('''async(b64)=>{ const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+          const r=await DXD.read(new Blob([u]), {budget: 3000, chunk: 1000}); const out={};
+          for (const c of r.channels.filter(c=>c.kind==='sync')) { const L=await c.load(); out[c.name]=Array.from(L.y); }
+          const a=r.channels.find(c=>c.kind==='async'); const La=await a.load(); return {out, st:r.stats(), an:La.y.length}; }''', b64)
+        print('blob yolu', g['st'], g['an'])
+        for nm, key in (('ivme_x', 'v0'), ('ivme_y', 'v1'), ('MOD/formul', 'mth')):
+            y = np.array(g['out'][nm]); e = ref[key][s0:s1]; ok(len(y) == len(e) and np.max(np.abs(y - e)) < 1e-6 * max(1, np.max(np.abs(e))), 'Blob yolu: ' + nm)
+        ok(g['st']['passes'] >= 2 and g['st']['rawBytes'] == 0, 'Blob yolu: küçük bellek payıyla çok geçiş, teslimden sonra ham kopya bırakıldı ' + str(g['st']))
         await b.close(); fin(errs, 'dxd')
 asyncio.run(main())

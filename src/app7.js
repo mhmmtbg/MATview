@@ -293,17 +293,19 @@ async function tdmsOpen(file) {
 // Dewesoft .dxd / .dxz / .d7d: senkron kanallar doğrudan; asenkron (zaman damgalı) kanallar düzenli ızgaraya doğrusal aradeğerlenir
 async function dxdOpen(file) {
   await busy('Dewesoft dosyası okunuyor: ' + file.name, async () => {
-    if (file.size > 1.9e9) { toast('Dewesoft dosyası çok büyük (>1,9 GB); tarayıcı belleğine sığmaz', 8000); return; }
-    let r; try { r = await DXD.read(await file.arrayBuffer()); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
+    // dosya belleğe alınmaz: yalnız dizin / kurulum / blok dizini okunur, kanal verisi istenince diskten parça parça gelir
+    let r; try { r = await DXD.read(file); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
     const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irr = 0, empty = 0;
     const grp = c => c.name.includes('/') ? c.name.split('/')[0] : c.kind === 'sync' ? 'Senkron' : 'Asenkron';
     for (const c of r.channels) {
       const rest = c.name.includes('/') ? c.name.slice(c.name.indexOf('/') + 1) : c.name, unit = c.unit || '';
       let n = c.n, dt = c.dt, t0 = 0, load;
-      if (c.kind === 'sync') { if (!n) { empty++; continue; } load = async () => c.load().y; }
+      if (c.kind === 'sync') { if (!n) { empty++; continue; }
+        // önbellekte değilse disk geçişi: ilerleme çubuğu + iptal (aynı anda istenen kanallar tek geçişte okunur)
+        load = async () => c.cached() ? (await c.load()).y : (await busy(file.name + ': kanal verisi okunuyor (' + wspFmtSize(r.size) + ')…', setP => c.load(setP))).y; }
       else {
-        let L; try { L = c.load(); } catch (e) { r.warn.push(c.name + ': ' + e.message); continue; }
+        let L; try { L = await c.load(); } catch (e) { r.warn.push(c.name + ': ' + e.message); continue; }
         const y = L.y, t = L.t; if (!y.length) { empty++; continue; }
         if (y.length === 1) { n = 1; dt = 1; t0 = t[0]; load = async () => y; }
         else {
