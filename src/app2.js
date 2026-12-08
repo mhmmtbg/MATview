@@ -883,7 +883,7 @@ async function saveSession() {
   const o = {app: 'MATView', v: 2, notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
     axes: S.plot.axes.map(ax => ({title: ax.title, ylabel: ax.ylabel, ylabel2: ax.ylabel2 || '', xlim: ax.xlim, ylim: ax.ylim, yAuto: ax.yAuto, ylim2: ax.ylim2, yAuto2: ax.yAuto2 !== false, ylog: ax.ylog, hw: ax.hw,
       lgMin: !!ax.lgMin, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
-    deletions: {}, timing: S.files.map(f => ({name: f.name, Tpkt: f.Tpkt, baseFs: f.baseFs}))};
+    deletions: {}, timing: S.files.map(f => ({name: f.name, Tpkt: f.Tpkt, baseFs: f.baseFs})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
   for (const f of allFiles()) for (const c of f.channels) if (c.delCount) o.deletions[c.name] = rle(c.del);
   // türetilmiş kanallar
   o.derived = [];
@@ -904,6 +904,8 @@ async function loadSession(file) {
   const o = JSON.parse(await file.text()); let miss = 0, nd = 0;
   await busy('Oturum yükleniyor…', async () => {
     for (const t of o.timing || []) { const f = S.files.find(x => x.name === t.name); if (f) { f.Tpkt = t.Tpkt; f.baseFs = t.baseFs; applyTiming(f); } }
+    // kanal ad değişiklikleri (izler yeni adlarla kayıtlı)
+    if (o.renames && typeof chRenamesRestore === 'function') chRenamesRestore(o.renames);
     // türetilmiş kanallar (önce: grafik izleri bunlara başvurabilir)
     for (const e of o.derived || []) {
       if (chByName(e.name)) continue; let data = null; const src = e.src ? chByName(e.src) : null;
@@ -989,7 +991,9 @@ function init() {
   try { S.fav = new Set(JSON.parse(localStorage.getItem('mv.fav') || '[]')); } catch (_) { S.fav = new Set(); }
   { const fb = h('button', {id: 'btnFavOnly', class: 'noic', title: 'Yalnız sık kullanılan (★) kanalları göster', 'aria-pressed': 'false', onclick: () => { S.favOnly = !S.favOnly; fb.classList.toggle('on', S.favOnly); fb.setAttribute('aria-pressed', S.favOnly); renderTree(); }}, '★');
     const hb = h('button', {class: 'noic qhelp', title: 'Arama sözdizimi:\n  metin — ad içinde geçen\n  /^acc_.*x$/i — düzenli ifade\n  [g]  [°C]  [m/s²] — birim süzgeci\n  fs>1000  fs<=500  fs=2k — örnekleme frekansı\n  ★ veya fav — yalnız sık kullanılanlar\nHepsi birleştirilebilir: /^T/ [°C] fs>=10\nKanal satırında ☆ ya da * tuşu: sık kullanılan', 'aria-label': 'Arama sözdizimi'}, '?');
-    $('#q').parentElement.append(fb, hb); $('#q').placeholder = 'Ara: ad, /regex/, [g], fs>1000, ★'; }
+    // kanal adlarında toplu bul / değiştir (arama süzgeci açıksa kapsam: eşleşen kanallar)
+    const rb = h('button', {id: 'btnRename', class: 'noic', title: 'Kanal adlarında bul / değiştir (ör. baştaki ortak ifadeyi sil). Tek kanal: sağ tık ▸ Yeniden adlandır ya da F2', onclick: () => { const fl = (S.q || S.kinds.size || S.favOnly) ? allFiles().flatMap(f => f.channels.filter(c => chMatches(c))) : null; chReplaceDlg(fl && fl.length ? fl : null, fl && fl.length ? 'süzgeçle görünen ' + fl.length + ' kanal' : ''); }}, 'A→');
+    $('#q').parentElement.append(fb, rb, hb); $('#q').placeholder = 'Ara: ad, /regex/, [g], fs>1000, ★'; }
   $('#btnStack').onclick = () => { const l = chsFromSel(); if (l.length) addToNewAxes(l); else toast('Önce soldan kanal seçin'); };
   $('#btnOverlay').onclick = () => { const l = chsFromSel(); if (l.length) addToAxes(activeAxes(), l); else toast('Önce soldan kanal seçin'); };
   // sürükle-bırak

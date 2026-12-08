@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.85', d: 'Kanal adlarını değiştirme: toplu bul / değiştir ve tek kanal', items: [
+    'Kanal adlarında toplu bul / değiştir: arama kutusunun yanındaki “A→” düğmesi, kanala sağ tık ▸ “Adlarda bul / değiştir…” ya da dosyaya sağ tık ▸ “Kanal adlarında bul / değiştir…”. Konum: adın başında (ör. “harmonic_frequency_for_” silinir, değişken adı kalır), sonunda, her yerde ya da düzenli ifade ($1, $2 ile). Kapsam: seçili kanallar, süzgeçle görünenler, bir dosya ya da tüm dosyalar. Uygulamadan önce eski → yeni ad önizlemesi; boş ya da aynı dosyada çakışan ad varsa hiçbir ad değiştirilmez.',
+    'Tek kanal: sağ tık ▸ “Yeniden adlandır…” ya da ağaçta kanal seçiliyken F2.',
+    'Yeni ad her yerde geçerli: kanal ağacı, lejant, zaman / spektrum / XY iz etiketleri, imleç tablosu, sık kullanılanlar (★ korunur), dışa aktarma (.mat / CSV / Excel) ve Kod sekmesi. Grup / cihaz öneki (ör. “SİSTEM/…”) korunur. Bildirimdeki “Geri al” ile dönülür. Oturum dosyası ilk adları da saklar: oturum yeniden açılınca adlar yine uygulanır.',
+  ]},
   {v: '2.84', d: 'Tüm alt grafiklerin spektrumu, alt alta', items: [
     'Araç çubuğunda “Tüm spektrumlar”: Zaman sekmesindeki her alt grafiğin spektrumu (Analiz ▸ Spektrum ayarlarıyla: PSD / FFT, NFFT, pencere, örtüşme, kapsam) hesaplanır ve Spektrum sayfasında aynı sırayla alt alta gösterilir; her alt grafikteki izler kendi spektrum grafiğinde, ortak frekans ekseni yalnız en altta. Aynı seçenek Analiz ▸ Spektrum kartında (“Tüm grafikler (alt alta)”) ve alt grafik araç çubuğundaki spektrum düğmesinde Shift+tık ile.',
     'Spektrum bilgi metni (Δf, ENBW, bölüt, serbestlik derecesi) alt grafik alt grafik yazılır. UNV spektrumları ve test profili karşılaştırması, alt alta spektrumda etkin (tıklanan) alt grafiğe eklenir.',
