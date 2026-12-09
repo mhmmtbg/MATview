@@ -270,6 +270,9 @@ const MAT = (() => {
   // Tam ağaç çözümü (hücre, yapı, karakter, mantıksal, N boyut) — Kod sekmesi load() ve .fig önizlemesi için
   const CLSK = {6: 'd', 7: 's', 8: 'i8', 9: 'u8', 10: 'i16', 11: 'u16', 12: 'i32', 13: 'u32', 14: 'i64', 15: 'u64', 4: 'c'};
   function readAny(dv, tag, le) {
+    // miUTF8: baytlar karakter değil → UTF-8 çözülüp UTF-16 kod birimi olarak döner (Türkçe karakterler bozulmaz, sayı kırpılmaz)
+    if (tag.type === 16) { const b = new Uint8Array(dv.buffer, dv.byteOffset + tag.data, tag.size); let ascii = true; for (let i = 0; i < b.length; i++) if (b[i] > 127) { ascii = false; break; }
+      if (!ascii) { const s = new TextDecoder('utf-8').decode(b), r = new Float64Array(s.length); for (let i = 0; i < s.length; i++) r[i] = s.charCodeAt(i); return r; } }
     let ty = tag.type; if (ty === 16) ty = 2; else if (ty === 17) ty = 4; else if (ty === 18) ty = 6;
     const sz = (TYPE[ty] || [0, 1])[1]; return readNumeric(dv, tag.data, ty, Math.floor(tag.size / sz), le);
   }

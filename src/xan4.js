@@ -52,6 +52,12 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.86', d: 'MATLAB .fig grafik figürleri çizilir (arayüz sanılmaz)', items: [
+    '.fig dosyası düğme / tablo gibi arayüz öğesi içermiyorsa grafik figürü olarak açılır: eksenler, çizgiler (renk, kalınlık, kesikli / noktalı, işaretçi ve boyutu, DisplayName), başlık, eksen adları, log ölçek ve elle verilmiş eksen sınırları Figür sekmesinde çizilir; alt grafikler figürdeki yerlerine göre ızgaraya yerleşir. Eskiden her .fig GUIDE arayüzü sanılıp yalnız kutu düzeni gösteriliyordu.',
+    'Figür sekmesinde “Kanal olarak aç”: figürdeki çizgiler Zaman sekmesine kanal olarak aktarılır (x zaman ekseni olur; aralıklar düzensizse düzenli ızgaraya aradeğerlenir) — imleç, spektrum, istatistik gibi tüm analizler kullanılabilir.',
+    'Arayüz .fig’i önizlemede kalır; içinde çizim de varsa “Çizimleri göster” düğmesi çıkar. Çizgi verisi bulunamayan figürde ad ve değer içermeyen yapı raporu gösterilir.',
+    '.mat okuyucu: UTF-8 (miUTF8) yazılmış metinlerde Türkçe karakterler bozuluyor ve son harf kırpılıyordu; düzeltildi (kanal açıklamaları, birimler, metin değişkenleri, .fig başlıkları). Figür görünümü art arda açıldığında görünmez grafik bırakmıyor.',
+  ]},
   {v: '2.85', d: 'Kanal adlarını değiştirme: toplu bul / değiştir ve tek kanal', items: [
     'Kanal adlarında toplu bul / değiştir: arama kutusunun yanındaki “A→” düğmesi, kanala sağ tık ▸ “Adlarda bul / değiştir…” ya da dosyaya sağ tık ▸ “Kanal adlarında bul / değiştir…”. Konum: adın başında (ör. “harmonic_frequency_for_” silinir, değişken adı kalır), sonunda, her yerde ya da düzenli ifade ($1, $2 ile). Kapsam: seçili kanallar, süzgeçle görünenler, bir dosya ya da tüm dosyalar. Uygulamadan önce eski → yeni ad önizlemesi; boş ya da aynı dosyada çakışan ad varsa hiçbir ad değiştirilmez.',
     'Tek kanal: sağ tık ▸ “Yeniden adlandır…” ya da ağaçta kanal seçiliyken F2.',

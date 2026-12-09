@@ -1053,6 +1053,9 @@ const MAT = (() => {
   // Tam ağaç çözümü (hücre, yapı, karakter, mantıksal, N boyut) — Kod sekmesi load() ve .fig önizlemesi için
   const CLSK = {6: 'd', 7: 's', 8: 'i8', 9: 'u8', 10: 'i16', 11: 'u16', 12: 'i32', 13: 'u32', 14: 'i64', 15: 'u64', 4: 'c'};
   function readAny(dv, tag, le) {
+    // miUTF8: baytlar karakter değil → UTF-8 çözülüp UTF-16 kod birimi olarak döner (Türkçe karakterler bozulmaz, sayı kırpılmaz)
+    if (tag.type === 16) { const b = new Uint8Array(dv.buffer, dv.byteOffset + tag.data, tag.size); let ascii = true; for (let i = 0; i < b.length; i++) if (b[i] > 127) { ascii = false; break; }
+      if (!ascii) { const s = new TextDecoder('utf-8').decode(b), r = new Float64Array(s.length); for (let i = 0; i < s.length; i++) r[i] = s.charCodeAt(i); return r; } }
     let ty = tag.type; if (ty === 16) ty = 2; else if (ty === 17) ty = 4; else if (ty === 18) ty = 6;
     const sz = (TYPE[ty] || [0, 1])[1]; return readNumeric(dv, tag.data, ty, Math.floor(tag.size / sz), le);
   }
@@ -9330,7 +9333,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '2.85';
+const APP_VER = '2.86';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -9784,6 +9787,12 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.86', d: 'MATLAB .fig grafik figürleri çizilir (arayüz sanılmaz)', items: [
+    '.fig dosyası düğme / tablo gibi arayüz öğesi içermiyorsa grafik figürü olarak açılır: eksenler, çizgiler (renk, kalınlık, kesikli / noktalı, işaretçi ve boyutu, DisplayName), başlık, eksen adları, log ölçek ve elle verilmiş eksen sınırları Figür sekmesinde çizilir; alt grafikler figürdeki yerlerine göre ızgaraya yerleşir. Eskiden her .fig GUIDE arayüzü sanılıp yalnız kutu düzeni gösteriliyordu.',
+    'Figür sekmesinde “Kanal olarak aç”: figürdeki çizgiler Zaman sekmesine kanal olarak aktarılır (x zaman ekseni olur; aralıklar düzensizse düzenli ızgaraya aradeğerlenir) — imleç, spektrum, istatistik gibi tüm analizler kullanılabilir.',
+    'Arayüz .fig’i önizlemede kalır; içinde çizim de varsa “Çizimleri göster” düğmesi çıkar. Çizgi verisi bulunamayan figürde ad ve değer içermeyen yapı raporu gösterilir.',
+    '.mat okuyucu: UTF-8 (miUTF8) yazılmış metinlerde Türkçe karakterler bozuluyor ve son harf kırpılıyordu; düzeltildi (kanal açıklamaları, birimler, metin değişkenleri, .fig başlıkları). Figür görünümü art arda açıldığında görünmez grafik bırakmıyor.',
+  ]},
   {v: '2.85', d: 'Kanal adlarını değiştirme: toplu bul / değiştir ve tek kanal', items: [
     'Kanal adlarında toplu bul / değiştir: arama kutusunun yanındaki “A→” düğmesi, kanala sağ tık ▸ “Adlarda bul / değiştir…” ya da dosyaya sağ tık ▸ “Kanal adlarında bul / değiştir…”. Konum: adın başında (ör. “harmonic_frequency_for_” silinir, değişken adı kalır), sonunda, her yerde ya da düzenli ifade ($1, $2 ile). Kapsam: seçili kanallar, süzgeçle görünenler, bir dosya ya da tüm dosyalar. Uygulamadan önce eski → yeni ad önizlemesi; boş ya da aynı dosyada çakışan ad varsa hiçbir ad değiştirilmez.',
     'Tek kanal: sağ tık ▸ “Yeniden adlandır…” ya da ağaçta kanal seçiliyken F2.',
@@ -14365,10 +14374,84 @@ function mlWriteMat(trees) {
   for (const t of trees) parts.push(mat(t, t.name.slice(0, 63)));
   return new Blob(parts, {type: 'application/octet-stream'});
 }
-/* ---------- .fig (GUIDE arayüzü) önizlemesi ---------- */
+/* ---------- .fig: grafik figürü (eksen + çizgiler) ya da GUIDE arayüzü ---------- */
+// hgS_070000 ağacı: {type, handle, properties, children, special}; özellikler yalnız varsayılandan farklıysa yazılır
+const HGS = {
+  chr(t) { if (!t) return ''; if (t.k === 'num' && t.cls === 'c') { const r = t.dims[0] || 0, c = t.dims[1] || 0, rows = []; for (let i = 0; i < r; i++) { let s = ''; for (let j = 0; j < c; j++) s += String.fromCharCode(t.re[i + j * r]); rows.push(s.replace(/\s+$/, '')); } return rows.join('\n'); } if (t.k === 'cell') return t.v.map(HGS.chr).join('\n'); return ''; },
+  num(t) { return t && t.k === 'num' && t.cls !== 'c' ? t.re : null; },
+  prop(o, k) { const p = o && o.properties && o.properties.v && o.properties.v[0]; return p ? p[k] : null; },
+  kids(o) { return !o || !o.children ? [] : o.children.k === 'struct' ? o.children.v : o.children.k === 'cell' ? o.children.v.filter(x => x.k === 'struct').flatMap(x => x.v) : []; },
+  type(o) { return HGS.chr(o && o.type); },
+  hex(t) { const v = HGS.num(t); return v && v.length === 3 ? '#' + [...v].map(x => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, '0')).join('') : null; },
+};
+// figür → {axes:[{pos, title, xlabel, ylabel, xscale, yscale, xlim, ylim, traces}], nUi, nLines, name}
+function hgsFigure(root) {
+  const fig = root.v[0], P = HGS.prop, out = {axes: [], nUi: 0, nLines: 0, name: HGS.chr(P(fig, 'Name'))};
+  const fpos = HGS.num(P(fig, 'Position')) || [0, 0, 560, 420];
+  const lineOf = (o, t) => {
+    let y = HGS.num(P(o, 'YData')); if (!y || !y.length) return null; y = Float64Array.from(y);
+    let x = HGS.num(P(o, 'XData')); x = x && x.length === y.length ? Float64Array.from(x) : null;
+    const ls = HGS.chr(P(o, 'LineStyle')) || (/scatter/i.test(t) ? 'none' : '-'), mk = HGS.chr(P(o, 'Marker')) || (/scatter/i.test(t) ? 'o' : 'none');
+    const lw = (HGS.num(P(o, 'LineWidth')) || [0.5])[0], col = HGS.hex(P(o, 'Color')) || HGS.hex(P(o, 'MarkerFaceColor')) || HGS.hex(P(o, 'CData')) || HGS.hex(P(o, 'MarkerEdgeColor'));
+    const mfc = HGS.hex(P(o, 'MarkerFaceColor'));
+    const dash = {'--': [6, 4], ':': [2, 3], '-.': [6, 3, 2, 3]}[ls] || null;
+    return {x, y, color: (mk !== 'none' && ls === 'none' && mfc) ? mfc : col, lw: Math.max(1, lw * 1.33), dash, marker: mk !== 'none' ? mk : null, ms: (HGS.num(P(o, 'MarkerSize')) || [6])[0], noLine: ls === 'none', name: HGS.chr(P(o, 'DisplayName')) || ''};
+  };
+  const collect = (o, arr) => { for (const k of HGS.kids(o)) { const t = HGS.type(k);
+    if (t === 'line' || /scatter|lineseries|stairseries|errorbarseries|stemseries|areaseries/i.test(t)) { const tr = lineOf(k, t); if (tr) { arr.push(tr); out.nLines++; } }
+    else if (/hggroup|hgtransform|specgraph|group/i.test(t)) collect(k, arr); } };
+  const walk = o => { for (const k of HGS.kids(o)) { const t = HGS.type(k), tag = HGS.chr(P(k, 'Tag'));
+    if (/^(uicontrol|uitable|uibuttongroup)$/.test(t)) out.nUi++;
+    if (t === 'axes' && !/^(legend|Colorbar)$/i.test(tag)) {
+      let pos = HGS.num(P(k, 'Position')) || [0.13, 0.11, 0.775, 0.815]; const u = HGS.chr(P(k, 'Units')) || 'normalized';
+      if (u !== 'normalized') pos = [pos[0] / fpos[2], pos[1] / fpos[3], pos[2] / fpos[2], pos[3] / fpos[3]];
+      // başlık / eksen adları: "special" = [title, xlabel, ylabel, zlabel] çocuk sırası (1 tabanlı)
+      const kk = HGS.kids(k), sp = HGS.num(k.special), txt = i => sp && sp[i] > 0 && kk[sp[i] - 1] ? HGS.chr(P(kk[sp[i] - 1], 'String')) : '';
+      const traces = []; collect(k, traces);
+      const xl = HGS.num(P(k, 'XLim')), yl = HGS.num(P(k, 'YLim')), man = m => HGS.chr(P(k, m)) === 'manual';
+      out.axes.push({pos: Array.from(pos), title: txt(0), xlabel: txt(1), ylabel: txt(2), xscale: HGS.chr(P(k, 'XScale')) || 'linear', yscale: HGS.chr(P(k, 'YScale')) || 'linear',
+        xlim: xl && xl.length === 2 && (man('XLimMode') || !P(k, 'XLimMode')) ? Array.from(xl) : null, ylim: yl && yl.length === 2 && (man('YLimMode') || !P(k, 'YLimMode')) ? Array.from(yl) : null, traces});
+    }
+    if (t === 'uipanel' || t === 'uitab' || t === 'uitabgroup' || t === 'uicontainer' || t === 'figure') walk(k); } };
+  walk(fig);
+  return out;
+}
+// eksen konumlarından alt grafik ızgarası (satır: yukarıdan aşağı, sütun: soldan sağa)
+function hgsLayout(F, id, title) {
+  const A = F.axes.filter(a => a.traces.length || F.axes.length === 1), q = v => Math.round(v * 20) / 20;
+  const ys = [...new Set(A.map(a => q(a.pos[1] + a.pos[3] / 2)))].sort((a, b) => b - a), xs = [...new Set(A.map(a => q(a.pos[0] + a.pos[2] / 2)))].sort((a, b) => a - b);
+  let rows = ys.length, cols = xs.length; const ps = A.map(a => ys.indexOf(q(a.pos[1] + a.pos[3] / 2)) * cols + xs.indexOf(q(a.pos[0] + a.pos[2] / 2)) + 1);
+  const dup = new Set(ps).size !== ps.length; if (dup) { rows = A.length; cols = 1; }
+  return {id, title: title || F.name || '', rows, cols, src: 'fig', axes: A.map((a, i) => ({p: dup ? i + 1 : ps[i], title: a.title, xlabel: a.xlabel, ylabel: a.ylabel, xscale: a.xscale, yscale: a.yscale, xlim: a.xlim, ylim: a.ylim, traces: a.traces}))};
+}
+// yapı raporu: değişken adları, nesne türleri ve özellik adları (değer yok)
+function figDiag(trees, root) {
+  const L = ['MATView .fig yapı raporu (değer içermez)', 'Değişkenler: ' + trees.map(t => t.name + ':' + t.k + (t.className ? '(' + t.className + ')' : '')).join(', ')];
+  const walk = (o, d) => { if (d > 8) return; const props = o.properties && o.properties.v && o.properties.v[0] ? Object.keys(o.properties.v[0]) : [];
+    const kk = HGS.kids(o); L.push('  '.repeat(d) + (HGS.type(o) || '?') + ' · özellikler: ' + (props.join(',') || '-') + (kk.length ? ' · çocuk: ' + kk.length : '')); for (const k of kk.slice(0, 30)) walk(k, d + 1); };
+  if (root && root.k === 'struct' && root.v[0]) walk(root.v[0], 0);
+  return L.join('\n');
+}
+function figShowFile(name, F) {
+  const f = hgsLayout(F, name, F.name), i = CODE.figs.findIndex(g => g.id === name);
+  if (i >= 0) CODE.figs[i] = f; else CODE.figs.push(f); CODE.figIdx = CODE.figs.indexOf(f);
+  const fb = document.querySelector('#viewtabs button[data-v=fig]'); if (fb) fb.classList.remove('hidden'); switchView('fig'); renderFigure();
+  toast(`${name}: ${f.axes.length} eksen, ${F.nLines} çizgi — Figür sekmesinde`, 6000);
+}
 async function figFileOpen(file) {
   let trees; try { const m = await MAT.open(file); trees = await MAT.readAll(m); } catch (e) { toast('.fig okunamadı: ' + e.message); return; }
-  const root = trees.find(t => /^hgS_/.test(t.name)); if (root) { CODE.figFiles.set(file.name, root); codeOut(`${file.name} yüklendi (arayüz düzeni).\n`, 'warn'); }
+  const root = trees.find(t => /^hgS_/.test(t.name));
+  // arayüz öğesi (uicontrol / uitable) yoksa grafik figürüdür: eksen ve çizgileri Figür sekmesinde çiz
+  let F = null; if (root && root.k === 'struct') try { F = hgsFigure(root); } catch (e) { F = null; }
+  if (F && F.nLines && !F.nUi) { figShowFile(file.name, F); return; }
+  // ne arayüz öğesi ne çizgi: grafik figürü ama veri okunamadı → arayüz sanma; ad / değer içermeyen yapı raporu sun
+  if (F && !F.nUi) {
+    const rep = figDiag(trees, root);
+    modal(file.name + ' — figür', h('div', null, h('div', {class: 'note'}, `Bu .fig bir grafik figürü (${F.axes.length} eksen) ama içinde çizgi verisi bulunamadı. Yeni MATLAB sürümleri veriyi farklı bir bölümde (hgM) saklayabilir. Aşağıdaki yapı raporu ad ve değer içermez; iletirseniz okuyucuyu bu dosyaya göre genişletebilirim.`),
+      h('textarea', {readonly: true, style: 'width:100%;height:260px;font:11px ui-monospace,monospace;white-space:pre'}, rep)), [{t: 'Kopyala', fn: () => { navigator.clipboard && navigator.clipboard.writeText(rep); toast('Kopyalandı'); return false; }}, {t: 'Kapat', primary: true}]);
+    return;
+  }
+  if (root) { CODE.figFiles.set(file.name, root); codeOut(`${file.name} yüklendi (arayüz düzeni).\n`, 'warn'); }
   const mName = file.name.replace(/\.fig$/i, '.m'), di = CODE.docs.findIndex(d => d.name.toLowerCase() === mName.toLowerCase());
   if (di >= 0 && root) { CODE.cur = di; codeShowDoc(); }
   await figFilePreview(file, trees);
@@ -14405,7 +14488,7 @@ async function figFilePreview(file, pre) {
     h('div', {class: 'note'}, have ? `Arayüz düzeni (.fig) yüklendi. ${mName} açık: “Arayüzü çalıştır” ile (ya da ${mName} sekmesinde F5) arayüz açılır ve düğmeler çalışır.` : `Arayüz düzeni (.fig) yüklendi. Arayüzü çalıştırmak için düğmelerin kodunu içeren ${mName} dosyasını da açın; sonra o sekmede F5'e basın.`),
     h('div', {class: 'figprevwrap'}, canvas), info,
     cbs.length ? h('details', null, h('summary', null, `Etkileşimli öğeler (${cbs.length})`), h('table', {class: 'wst'}, h('tr', null, h('th', null, 'Tag'), h('th', null, 'Tür'), h('th', null, 'Metin'), h('th', null, 'İşlev')), cbs.map(([t, s, x]) => h('tr', null, h('td', {class: 'b'}, t), h('td', null, s), h('td', null, x), h('td', null, t + '_Callback'))))) : null),
-    have ? [{t: 'Arayüzü çalıştır', primary: true, fn: () => codeRunGui(mName)}, {t: 'Kapat'}] : [{t: 'Kapat'}]);
+    [...(have ? [{t: 'Arayüzü çalıştır', primary: true, fn: () => codeRunGui(mName)}] : []), ...(() => { let F = null; try { F = hgsFigure(root); } catch (_) {} return F && F.nLines ? [{t: `Çizimleri göster (${F.nLines})`, fn: () => figShowFile(file.name, F)}] : []; })(), {t: 'Kapat', primary: !have}]);
 }
 /* ---------- işlev listesi ---------- */
 function codeFuncDialog() {
@@ -14427,13 +14510,16 @@ function renderFigure() {
   if (!CODE.figs.length) { root.append(h('div', {class: 'note', style: 'padding:16px'}, 'Henüz figür yok. Kod sekmesinde plot / subplot komutlarını çalıştırın.')); return; }
   const f = CODE.figs[Math.min(CODE.figIdx, CODE.figs.length - 1)];
   const bar = h('div', {class: 'figbar'}, CODE.figs.map((g, i) => h('button', {class: i === CODE.figIdx ? 'on' : '', onclick: () => { CODE.figIdx = i; renderFigure(); }}, 'Figür ' + g.id)), f.title ? h('b', {style: 'margin-left:10px'}, f.title) : null,
-    h('span', {class: 'sp'}), btn('PNG', () => figPng(f)), btn('Kapat', () => { CODE.figs.splice(CODE.figIdx, 1); CODE.figIdx = 0; const fb = document.querySelector('#viewtabs button[data-v=fig]'); if (!CODE.figs.length) { fb.classList.add('hidden'); switchView('code'); } else renderFigure(); }));
+    h('span', {class: 'sp'}), btn('Kanal olarak aç', () => figToChannels(f)), btn('PNG', () => figPng(f)), btn('Kapat', () => { CODE.figs.splice(CODE.figIdx, 1); CODE.figIdx = 0; const fb = document.querySelector('#viewtabs button[data-v=fig]'); if (!CODE.figs.length) { fb.classList.add('hidden'); switchView('code'); } else renderFigure(); }));
   const grid = h('div', {class: 'figgrid', style: `grid-template-columns:repeat(${f.cols},1fr);grid-template-rows:repeat(${f.rows},1fr)`});
   root.append(bar, grid);
   for (const ax of f.axes) {
     const cell = h('div', {class: 'figcell', style: `grid-column:${((ax.p - 1) % f.cols) + 1};grid-row:${Math.floor((ax.p - 1) / f.cols) + 1}`}), cv = h('canvas'); cell.append(cv); grid.append(cell);
   }
+  // art arda çağrılarda yalnız son çizim kurulur (eski hücrelere görünmez grafik bırakılmaz)
+  const tok = CODE.figTok = (CODE.figTok || 0) + 1;
   requestAnimationFrame(() => {
+    if (tok !== CODE.figTok || !grid.isConnected) return;
     const cells = [...grid.children];
     f.axes.forEach((ax, i) => {
       const cv = cells[i].firstChild; const P = new Plot(cv, {xName: 'x', xlabel: ' ', emptyText: 'Boş eksen', onHover: p => { $('#hoverinfo').textContent = p ? `x = ${fmtNum(p.x, 7)}    y = ${fmtNum(p.y, 6)}` : ''; }}); P.grms = {mode: 'off', dc: true}; P.grid = !!ax.grid; P.legend = ax.legend === true || (ax.legend == null && ax.traces.length > 1 && ax.traces.some(t => t.name));
@@ -14443,7 +14529,7 @@ function renderFigure() {
         const color = t.color || (t.errbar && k ? (ax.traces[k - 1].color || FIG_PAL[(k - 1) % FIG_PAL.length]) : FIG_PAL[k % FIG_PAL.length]), label = t.name || ('veri' + (k + 1));
         const tr = {kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true};
         if (t.kind === 'bar') { let dx = Infinity; for (let j = 1; j < n; j++) { const d = Math.abs(x[j] - x[j - 1]); if (d > 0 && d < dx) dx = d; } tr.bars = isFinite(dx) ? dx * 0.8 : 0.8; }
-        else if (t.kind === 'stem' || t.marker) { tr.marker = true; tr.msize = 4; if (!t.noLine && t.kind !== 'stem') { pa.traces.push({kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true, dash: t.dash || null}); tr.noLegend = true; } }
+        else if (t.kind === 'stem' || t.marker) { tr.marker = true; tr.msize = t.ms ? Math.max(2.5, t.ms * 0.6) : 4; if (!t.noLine && t.kind !== 'stem') { pa.traces.push({kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true, dash: t.dash || null}); tr.noLegend = true; } }
         if (t.dash && !tr.marker) tr.dash = t.dash;
         if (t.kind === 'area') tr.area = true; if (t.errbar) { tr.segs = true; tr.noLegend = true; }
         pa.traces.push(tr);
@@ -14453,6 +14539,27 @@ function renderFigure() {
       P.invalidate(); CODE.figPlots.push(P);
     });
   });
+}
+// figürdeki çizgileri Zaman sekmesine kanal olarak aktar: x artan ise zaman ekseni; düzensizse düzenli ızgaraya doğrusal aradeğerlenir
+function figToChannels(f) {
+  const file = {id: 'f' + (importFile.seq++), name: (String(f.id).match(/\.fig$/i) ? f.id : 'Figür ' + f.id) + ' · çizgiler', table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+  let skip = 0, minDt = Infinity, maxN = 0; const used = new Set();
+  f.axes.forEach((ax, ai) => ax.traces.forEach((t, k) => {
+    const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
+    if (n < 2) { skip++; return; } let inc = true; for (let j = 1; j < n; j++) if (!(x[j] > x[j - 1])) { inc = false; break; } if (!inc) { skip++; return; }
+    const d = []; for (let j = 1; j < n; j++) d.push(x[j] - x[j - 1]); d.sort((a, b) => a - b); const dt = d[d.length >> 1];
+    let mx = 0; for (let j = 0; j < n; j++) mx = Math.max(mx, Math.abs(x[j] - (x[0] + j * dt))); const uni = mx <= 0.01 * dt;
+    const N = uni ? n : Math.min(2e7, Math.floor((x[n - 1] - x[0]) / dt + 1e-9) + 1); let data = y;
+    if (!uni) { data = new Float64Array(N); let j = 0; for (let i = 0; i < N; i++) { const tt = x[0] + i * dt; while (j < n - 2 && x[j + 1] < tt) j++; const fr = Math.max(0, Math.min(1, (tt - x[j]) / (x[j + 1] - x[j]))); data[i] = y[j] * (1 - fr) + y[j + 1] * fr; } }
+    let nm = t.name || ((ax.ylabel || 'çizgi') + ' ' + (k + 1)); while (used.has(nm)) nm += '′'; used.add(nm);
+    const dev = ax.title || (f.axes.length > 1 ? 'Eksen ' + (ai + 1) : 'Figür'), dd = data;
+    const ch = new Channel({name: nm, rest: nm, base: nm, comp: '', dev, kind: 'other', n: N, file, label: nm, varIdx: -1, unit: '', tbl: true, binLoad: async () => dd});
+    ch.dtS = dt; ch.t0 = x[0]; ch.spp = 1; ch.Tpkt = dt; file.channels.push(ch); minDt = Math.min(minDt, dt); maxN = Math.max(maxN, N);
+  }));
+  if (!file.channels.length) return toast('Aktarılabilecek çizgi yok (x değerleri artan olmalı)');
+  file.Tpkt = minDt; file.baseFs = 1 / minDt; file.baseN = maxN;
+  S.files.push(file); S.fopen.add(file.id); for (const g of new Set(file.channels.map(c => c.dev))) S.open.add(file.id + '/' + g); renderChips(); renderTree();
+  toast(`${file.channels.length} çizgi kanal olarak açıldı (Zaman sekmesi, soldaki listede)` + (skip ? ` · ${skip} çizgi atlandı (x artan değil / tek nokta)` : ''), 7000);
 }
 function figPng(f) {
   const cells = [...document.querySelectorAll('#v-fig .figcell canvas')]; if (!cells.length) return;
@@ -14609,7 +14716,7 @@ function guiAxes(a) {
     const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
     const color = t.color || (t.errbar && k ? (a.traces[k - 1].color || FIG_PAL[(k - 1) % FIG_PAL.length]) : FIG_PAL[k % FIG_PAL.length]), label = t.name || ('veri' + (k + 1)), tr = {kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true};
     if (t.kind === 'bar') { let dx = Infinity; for (let j = 1; j < n; j++) { const d = Math.abs(x[j] - x[j - 1]); if (d > 0 && d < dx) dx = d; } tr.bars = isFinite(dx) ? dx * 0.8 : 0.8; }
-    else if (t.kind === 'stem' || t.marker) { tr.marker = true; tr.msize = 4; if (!t.noLine && t.kind !== 'stem') { pa.traces.push({kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true, dash: t.dash || null}); tr.noLegend = true; } }
+    else if (t.kind === 'stem' || t.marker) { tr.marker = true; tr.msize = t.ms ? Math.max(2.5, t.ms * 0.6) : 4; if (!t.noLine && t.kind !== 'stem') { pa.traces.push({kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true, dash: t.dash || null}); tr.noLegend = true; } }
     if (t.dash && !tr.marker) tr.dash = t.dash; if (t.kind === 'area') tr.area = true; if (t.errbar) { tr.segs = true; tr.noLegend = true; } pa.traces.push(tr);
   });
   P.active = pa; P.fitAll(); if (a.xlim) pa.xlim = a.xlim.slice(); if (a.ylim) { pa.yAuto = false; pa.ylim = a.ylim.slice(); } P.invalidate();
