@@ -52,6 +52,14 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.87', d: 'Telemetri şablonunda referans aralığı (Ref Min / Ref Max) denetimi', items: [
+    'Çözücü şablondaki Ref Min / Ref Max sütunlarını başlık adından tanır (sütun yeri serbest; "Ref. Min", "ref_min", "Referans Maks" vb.); ondalık virgül kabul edilir',
+    'Değeri girilmiş parametrelerde aralık dışı örnekler günlüğe UYARI olarak yazılır (adet, oran, ilk zaman, en küçük / en büyük) ve sonda özet verilir; ref girilmemiş parametreler eskisi gibi çözülür',
+    '.mat çıktısına ad_ref ([min max], tanımsız taraf NaN) ve ad_aralikDisi (aralık dışı satır indeksleri) alanları eklenir',
+    'Canlı tabloda aralık dışı değerler kırmızı ⚠ ile gösterilir; Ref Min / Ref Max sütunları tabloda düzenlenebilir',
+    'MATView: grafikte kesikli kırmızı ref min / ref max çizgileri ve aralık dışı örneklerde kırmızı noktalar; ağaçta ⚠; açılışta özet bildirimi ve "Listele" tablosu; Kalite denetiminde "referans dışı"',
+    'Çözücünün yazdığı .mat dosyaları MATView\'de açılınca ad_ref alanı tanınıp kanala bağlanır',
+    'Giriş sayfasındaki ayrı "Binary" kartı kaldırıldı (aynı işi "Telemetri binary" yapıyor)']},
   {v: '2.86', d: 'MATLAB .fig grafik figürleri çizilir (arayüz sanılmaz)', items: [
     '.fig dosyası düğme / tablo gibi arayüz öğesi içermiyorsa grafik figürü olarak açılır: eksenler, çizgiler (renk, kalınlık, kesikli / noktalı, işaretçi ve boyutu, DisplayName), başlık, eksen adları, log ölçek ve elle verilmiş eksen sınırları Figür sekmesinde çizilir; alt grafikler figürdeki yerlerine göre ızgaraya yerleşir. Eskiden her .fig GUIDE arayüzü sanılıp yalnız kutu düzeni gösteriliyordu.',
     'Figür sekmesinde “Kanal olarak aç”: figürdeki çizgiler Zaman sekmesine kanal olarak aktarılır (x zaman ekseni olur; aralıklar düzensizse düzenli ızgaraya aradeğerlenir) — imleç, spektrum, istatistik gibi tüm analizler kullanılabilir.',

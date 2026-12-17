@@ -65,6 +65,8 @@ function tlmAddSession(ss, client) {
       const nm = u.name + '/' + col.name, spp = Math.max(1, col.perFrame | 0);
       const c = new Channel({name: nm, rest: col.name, base: col.group, comp: '', dev: u.name, kind: col.counter ? 'other' : kindOf(u.name, col.name), n: col.n, file: f, label: nm, varIdx: -1, bin: true, tbl: true, unit: ''});
       c.dtS = col.ownT ? (ss.span * T) / col.n : T / spp; c.Tpkt = c.dtS; c.t0 = 0; c.spp = 1; c.tlmCol = col;
+      // şablondaki referans aralığı (Ref Min / Ref Max) ve çözücünün saydığı aralık dışı örnek sayısı
+      if (col.ref && (col.ref[0] != null || col.ref[1] != null)) { c.ref = [col.ref[0] != null ? col.ref[0] : -Infinity, col.ref[1] != null ? col.ref[1] : Infinity]; c.oorN = col.oor || 0; }
       c.binLoad = async () => {
         const r = await client.request('col', {sid: ss.id, u: ui, c: col.i});
         if (col.ownT && r.t && r.t.length === r.v.length) { c.g = r.t; c.spp = 1; c.Tpkt = T; }
@@ -121,7 +123,9 @@ window.MATViewTLM = {
     }
     if (videos && videos.length) renderTree();
     const vid = videos && videos.length ? ` · ${videos.length} kamera videosu (sol panelde Kamera)` : '';
-    toast(`${sessions.map(s => s.label).join(', ')}: ${fmtCnt(n)} kanal MATView’e eklendi` + (sk ? ` (${sk} byte array kanal yalnız tek .mat’te)` : '') + vid, 9000, {t: 'Kanalları göster', fn: () => { if (typeof wspShowPane === 'function') wspShowPane('data'); switchView('time'); }});
+    // referans aralığı özeti: aralık dışı varsa bildirim "Listele" ile açılır (tablodan kanal çizilir)
+    const rs = refSummary(S.files.slice(-sessions.length)), show = {t: 'Kanalları göster', fn: () => { if (typeof wspShowPane === 'function') wspShowPane('data'); switchView('time'); }};
+    toast(`${sessions.map(s => s.label).join(', ')}: ${fmtCnt(n)} kanal MATView’e eklendi` + (sk ? ` (${sk} byte array kanal yalnız tek .mat’te)` : '') + vid + (rs ? ' · ' + rs.text : ''), rs && rs.bad ? 15000 : 9000, rs && rs.bad ? {t: 'Listele', fn: () => { show.fn(); refListDlg(rs.chs); }} : show);
     if (typeof wspShowPane === 'function') wspShowPane('data');
   },
   // klasör paneli yazılabilir bir klasördeyse oraya, değilse kaydetme penceresi / indirme

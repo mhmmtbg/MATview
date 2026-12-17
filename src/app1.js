@@ -306,7 +306,7 @@ function chRow(c, label, sub) {
     onkeydown: e => { if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); chRenameDlg(c); return; } if (e.key === 'Enter') { e.preventDefault(); dblAct(e, S.selCh.size > 1 && S.selCh.has(c.uid) ? chsFromSel() : [c]); } else if (e.key === ' ') { e.preventDefault(); S.selCh.has(c.uid) ? S.selCh.delete(c.uid) : S.selCh.add(c.uid); S.lastSel = c.uid; const u = c.uid; renderTree(); treeFocusUid(u); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const o = S.rowOrder, i = o.indexOf(c), n = o[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) treeFocusUid(n.uid); } else if (e.key === '*' || (e.key.toLowerCase() === 'f' && e.altKey)) { e.preventDefault(); const u = c.uid; toggleFav(c); treeFocusUid(u); } },
     title: c.name + '\n' + fmtCnt(c.n) + ' örnek · ' + fmtNum(c.fs, 6) + ' Hz' + chMM(c)},
     h('button', {class: 'fav noic' + (isFav(c) ? ' on' : ''), title: isFav(c) ? 'Sık kullanılanlardan çıkar (*)' : 'Sık kullanılanlara ekle (*)', 'aria-label': 'Sık kullanılan', onclick: e => { e.stopPropagation(); toggleFav(c); }}, isFav(c) ? '★' : '☆'),
-    kic(c.kind), h('span', {class: 'nm'}, hl(label)), h('span', {class: 'meta'}, c.n >= 1e6 ? (c.n / 1e6).toFixed(1) + 'M' : c.n >= 1e3 ? (c.n / 1e3).toFixed(0) + 'k' : c.n),
+    kic(c.kind), h('span', {class: 'nm'}, hl(label)), c.oorN > 0 ? h('span', {class: 'refw', title: `${c.oorN} örnek referans aralığı [${refTxt(c.ref)}] dışında`}, '⚠') : null, h('span', {class: 'meta'}, c.n >= 1e6 ? (c.n / 1e6).toFixed(1) + 'M' : c.n >= 1e3 ? (c.n / 1e3).toFixed(0) + 'k' : c.n),
     h('button', {class: 'add', 'data-ic': 'stack', title: 'Yeni alt grafik olarak ekle', onclick: e => { e.stopPropagation(); addToNewAxes([c]); }}),
     h('button', {class: 'add', 'data-ic': 'layers', title: 'Aktif grafiğe aynı eksende ekle', onclick: e => { e.stopPropagation(); addToAxes(activeAxes(), [c]); }}),
     h('button', {class: 'add', 'data-ic': 'swap', title: 'Mevcut grafiği kaldırıp yerine bunu çiz', onclick: e => { e.stopPropagation(); replacePlot([c]); }}));
@@ -348,7 +348,7 @@ async function openFiles(files) {
       toast(file.name + ': ' + f.channels.length + ' kanal');
     });
   }
-  renderChips(); renderTree(); const fresh = S.files.filter(f => !_seenFiles.has(f)); if (typeof qualAuto === 'function') qualAuto(fresh);
+  renderChips(); renderTree(); const fresh = S.files.filter(f => !_seenFiles.has(f)); if (typeof refFromMat === 'function') { let nr = 0; for (const f of fresh) if (f.channels.some(c => /_ref$/.test(c.name))) nr += await refFromMat(f); if (nr) refSummaryToast(fresh); } if (typeof qualAuto === 'function') qualAuto(fresh);
   // dosyada zamanı bulunamayan kanallar: varsayılan hızla açıldı (kalite bildiriminden sonra da görünsün)
   const nt = fresh.filter(f => f.noTime); if (nt.length) { const msg = nt.map(f => `${f.name}: ${f.noTime} kanalda dosyada eşleşen zaman vektörü yok, ${fmtNum(f.baseFs, 4)} Hz varsayıldı`).join(' · ') + ' (Zaman ayarlarından değiştirilebilir)';
     S.timeWarn = msg; toast(msg, 9000); setTimeout(() => { if (S.timeWarn === msg) toast(msg, 9000); }, 3800); }

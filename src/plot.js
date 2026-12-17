@@ -778,6 +778,19 @@ function robustYRange(ax, right, lo = 0.005, hi = 0.995) {
   if (ax.ylog) { const la = Math.log10(l), lb = Math.log10(h), p = (lb - la) * 0.05 || 0.5; return [Math.pow(10, la - p), Math.pow(10, lb + p)]; }
   const p = (h - l) * 0.05; return [l - p, h + p];
 }
+// Referans aralığı (Ref Min / Ref Max): kesikli kırmızı sınır çizgileri + aralık dışı örneklere kırmızı işaret
+// (yoğun görünümde piksel sütunu başına: sütunun en küçüğü / en büyüğü sınırı aşıyorsa o uçta)
+function drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y) {
+  const r = ax.rect, [lo, hi] = ch.ref, RED = '#d62728';
+  ctx.save(); ctx.strokeStyle = RED; ctx.fillStyle = RED; ctx.globalAlpha = 0.85; ctx.lineWidth = 1; ctx.setLineDash([6, 4]); ctx.font = '10px system-ui,sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  for (const [v, nm] of [[lo, 'ref min'], [hi, 'ref max']]) { if (!isFinite(v) || (ax.ylog && v <= 0)) continue; const y = Math.round(Y(v)) + 0.5; if (y < r.y || y > r.y + r.h) continue; ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); ctx.fillText(nm + ' ' + fmtNum(v, 5), r.x + r.w - 4, nm === 'ref max' ? y - 2 : y + 12); }
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  const data = ch.data, del = ch.del, out = v => v < lo || v > hi, dot = (x, y) => { if (y >= r.y - 3 && y <= r.y + r.h + 3) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 6.283); ctx.fill(); } };
+  const count = i1 - i0 + 1, W = Math.floor(r.w);
+  if (count <= 2 * W) { for (let i = i0; i <= i1; i++) { const v = data[i]; if ((del && del[i]) || !isFinite(v) || !out(v)) continue; dot(r.x + (ch.t(i) - x0) * xs, Y(v)); } }
+  else { const dt = (x1 - x0) / W; for (let c = 0; c < W; c++) { const a = Math.max(0, Math.ceil(ch.timeIdx(x0 + c * dt))), b = Math.min(ch.n, Math.ceil(ch.timeIdx(x0 + (c + 1) * dt))); if (b <= a || !ch.minmax(a, b)) continue; if (ch._mn < lo) dot(r.x + c + 0.5, Y(ch._mn)); if (ch._mx > hi) dot(r.x + c + 0.5, Y(ch._mx)); } }
+  ctx.restore();
+}
 function drawTrace(ctx, tr, ax, P, T) {
   const r = ax.rect; ctx.lineWidth = tr.width || 1; ctx.strokeStyle = tr.color; ctx.fillStyle = tr.color; ctx.lineJoin = 'round';
   if (tr.kind === 'ts') {
@@ -825,6 +838,7 @@ function drawTrace(ctx, tr, ax, P, T) {
       if (lastY !== null && lastB >= 0 && ok(lastB)) ctx.lineTo(r.x + (ch.t(lastB) - x0) * xs, Y(data[lastB]));
       ctx.stroke();
     }
+    if (ch.ref && P.refShow !== false) drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y);
   } else if (tr.bars) { // histogram çubukları
     const x = tr.x, y = tr.y, w = tr.bars; ctx.globalAlpha = tr.alpha || 0.7;
     for (let i = 0; i < x.length; i++) { if (!(y[i] > 0)) continue; const a = P.xPx(ax, x[i] - w / 2), b = P.xPx(ax, x[i] + w / 2); if (b < r.x || a > r.x + r.w) continue; const y0 = P.yPx(ax, ax.ylog ? ax.ylim[0] : 0), y1 = P.yPx(ax, y[i]); ctx.fillRect(a + .5, y1, Math.max(1, b - a - 1), y0 - y1); }
