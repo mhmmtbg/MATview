@@ -52,6 +52,14 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.88', d: 'Telemetri çözümü hızlandı; şablonda açıklama / bit anlamları sütunu', items: [
+    'Çözüm sırasında arka plandaki çerçeve sayımı durdurulur (aynı dosya ikinci kez okunmaz, ağ paylaşımında trafik yarıya iner); sayım gerekirse dosya satırındaki "çerçeveleri say" ile başlatılır',
+    'Dosya 16 MB parçalarla ve iki parça önden okunur (okuma ile çözüm üst üste biner); parça sınırında büyük kopya yapılmaz. 1,4 GB sentetik kayıtta çözüm ~9 sn → ~5 sn',
+    'Referans aralığı denetimi çözüm sırasında yapılır (veri ikinci kez okunmaz); aralık dışı satırlar .mat\'e K×2 [ilk son] kesimler olarak yazılır (ad_aralikDisi), dosya şişmez',
+    'Seçili kanalları .mat kaydetmede kanallar önden yüklenir',
+    'Şablonda Açıklama / Bit Anlamları sütunu başlıktan tanınır (yeri serbest, çok satırlı); telemetri ekranında Sütunlar menüsünden açılır, değer ipucunda görünür; çözülen verilere eklenmez',
+    'Şablon başlıklarında Türkçe karakterler doğru tanınır (ör. "Referans Üst")',
+    'Giriş sayfası kartları 3×2 eşit ızgara']},
   {v: '2.87', d: 'Telemetri şablonunda referans aralığı (Ref Min / Ref Max) denetimi', items: [
     'Çözücü şablondaki Ref Min / Ref Max sütunlarını başlık adından tanır (sütun yeri serbest; "Ref. Min", "ref_min", "Referans Maks" vb.); ondalık virgül kabul edilir',
     'Değeri girilmiş parametrelerde aralık dışı örnekler günlüğe UYARI olarak yazılır (adet, oran, ilk zaman, en küçük / en büyük) ve sonda özet verilir; ref girilmemiş parametreler eskisi gibi çözülür',

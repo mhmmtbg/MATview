@@ -16,6 +16,14 @@ async function readMat(u8) { const m = await MAT.open(memFile(Buffer.from(u8)));
   const rows = TP.readTemplateFile('s.csv', Buffer.from(csv));
   ok(rows[1][2] === 'temp' && rows[1][3] === 'int16' && rows[1][5] === 'x/100' && rows[1][12] === '-5' && rows[1][13] === '12,5', 'ortadaki ref sütunu başlıktan bulundu, diğer sütunlar kaymadı: ' + JSON.stringify(rows[1]));
   ok(rows[2][12] === '' && rows[2][13] === '' && rows[0][12] === 'Ref Min', 'ref boş satır / başlık');
+  // açıklama / bit anlamları sütunu: başlıktan bulunur (Türkçe karakterli başlıklar), çok satırlı metin korunur, diğer sütunlar kaymaz
+  const csv2 = 'Birim,Bit Anlamları,Index,Değişken,Tip,Referans Üst\nOBC,"0: kapalı\n1: açık",4,mode,uint8,3\nOBC,,5,temp,int16,\n';
+  const r2 = TP.readTemplateFile('d.csv', Buffer.from(csv2));
+  ok(r2[1][0] === 'OBC' && r2[1][1] === '4' && r2[1][2] === 'mode' && r2[1][3] === 'uint8' && r2[1][14] === '0: kapalı\n1: açık' && r2[1][13] === '3' && r2[0][14] === 'Bit Anlamları', 'açıklama sütunu (başlık "Bit Anlamları", çok satırlı) ve "Referans Üst": ' + JSON.stringify(r2[1]));
+  for (const hd of ['Açıklama', 'AÇIKLAMA', 'Description', 'Bit açıklaması', 'Notlar']) { const rr = TP.readTemplateFile('h.csv', Buffer.from('Birim,Index,Değişken,Tip,' + hd + '\nOBC,4,mode,uint8,x\n')); ok(rr[1][14] === 'x' && rr[1][3] === 'uint8', 'başlık tanındı: ' + hd); }
+  const xb = TP.writeXlsx(r2, 'Template'), r3 = TP.readTemplateFile('d.xlsx', xb);
+  ok(r3[1][14] === '0: kapalı\n1: açık' && r3[1][2] === 'mode' && r3[0][14] === 'Bit Anlamları', 'Excel\'e yaz / geri oku: açıklama korunur');
+  const comp = TP.compileTemplate(r2, TP.buildSamples().settings); ok(!comp.errors.length, 'açıklamalı şablon derlenir');
   const old = 'Birim,Index,Değişken,Tip\nOBC,4,mode,uint8\n', r0 = TP.readTemplateFile('o.csv', Buffer.from(old));
   ok(r0[1][2] === 'mode' && r0[1][12] === '' && r0[1][13] === '', 'ref sütunsuz eski şablon aynen okunur');
   // 2) çözüm: önce ref'siz değerler, sonra OBC.temp için aralık
@@ -38,8 +46,12 @@ async function readMat(u8) { const m = await MAT.open(memFile(Buffer.from(u8)));
   ok(Array.from(B.tum['OBC.temp'].d).every((v, i) => v === temp[i]), 'veri değişmedi');
   const R = B.tum['OBC.temp_ref'], X = B.tum['OBC.temp_aralikDisi'];
   ok(R && R.d[0] === lo && R.d[1] === hi, 'tek .mat: OBC.temp_ref = [min max]');
-  ok(X && X.d.length === exp.length && Array.from(X.d).every((v, i) => v === exp[i]), 'tek .mat: OBC.temp_aralikDisi = aralık dışı satırlar (1 tabanlı)');
-  ok(B.obc.temp_ref && B.obc.temp_aralikDisi && B.obc.temp_aralikDisi.d.length === exp.length, 'birim .mat da aynı alanlar');
+  const runs = []; exp.forEach(r => { if (runs.length && runs[runs.length - 1][1] === r - 1) runs[runs.length - 1][1] = r; else runs.push([r, r]); });
+  const K = runs.length; console.log('kesim', K, 'örnek', exp.length);
+  ok(X && X.dims[0] === K && X.dims[1] === 2 && runs.every((r, i) => X.d[i] === r[0] && X.d[K + i] === r[1]), 'tek .mat: OBC.temp_aralikDisi = K×2 [ilk son] satır kesimleri (1 tabanlı)');
+  const M = TP.mergeRuns(Float64Array.from([1, 3, 10, 12]), Float64Array.from([2, 5, 6, 6, 13, 20]));
+  ok(Array.from(M).join() === '1,6,10,20', 'kesim birleşimi (çakışan / bitişik): ' + Array.from(M).join());
+  ok(B.obc.temp_ref && B.obc.temp_aralikDisi && B.obc.temp_aralikDisi.d.length === 2 * K, 'birim .mat da aynı alanlar');
   ok(B.obc.uptime_ref && isNaN(B.obc.uptime_ref.d[1]) && !B.obc.uptime_aralikDisi, 'tek taraflı ref: üst NaN, aralık dışı yok');
   // 3) MATView oturumu: sütunlarda ref ve sayı
   let done = null; const host = TP.createHost(m => { if (m.t === 'done' || m.t === 'error') done = m; });

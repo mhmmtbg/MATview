@@ -146,7 +146,7 @@ mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:inherit;b
 .dz.over{background:color-mix(in srgb,var(--accent) 22%,var(--panel))}
 #welcome{position:absolute;inset:0;display:flex;align-items:safe center;justify-content:safe center;overflow:auto;background:var(--panel);z-index:3;text-align:center}
 .wbox{max-width:820px;padding:20px}.wbox h2{margin:0 0 4px;font-size:26px}
-.wcards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px auto;max-width:820px}@media (max-width:1100px){.wcards{grid-template-columns:repeat(3,1fr)}}@media (max-width:760px){.wcards{grid-template-columns:repeat(2,1fr)}}
+.wcards{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:12px;margin:18px auto;max-width:720px}@media (max-width:760px){.wcards{grid-template-columns:repeat(2,1fr)}}
 .wcard{display:flex!important;flex-direction:column;justify-content:flex-start!important;gap:6px;padding:18px 10px!important;border-radius:6px}.wcard b{font-size:14px}.wcard span:not(.ico){color:var(--muted);font-size:12px}.wcard .ic{width:28px;height:28px}
 .wcard:hover{border-color:var(--accent)}
 #busycancel{margin-top:10px}

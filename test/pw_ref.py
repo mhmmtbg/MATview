@@ -61,12 +61,12 @@ async def main():
         q = await pg.evaluate("(async()=>{ const f = S.files[S.files.length-1]; const r = await qualRun(f.channels); return r.map(x => x.ch.rest + ':' + x.flags.join(',') + ':' + (x.oor||0)); })()"); print(q)
         ok(any(x.startswith('temp:') and 'referans dışı 3' in x for x in q) and not any(x.startswith('volt:') and 'referans' in x for x in q), 'Kalite: referans dışı yalnız temp')
         # çözücünün yazdığı .mat biçimi: OBC.temp, OBC.temp_ref, OBC.temp_aralikDisi
-        t = 2.5 + 2 * np.sin(np.arange(3000) / 200.0); t[[10, 2000]] = [8, -2]
-        sio.savemat('/tmp/pw_ref.mat', {'OBC': {'t': np.arange(3000) * 0.01, 'temp': t, 'temp_ref': np.array([[0.0, 5.0]]), 'temp_aralikDisi': np.array([[11.0], [2001.0]]), 'hiz': np.ones(3000), 'hiz_ref': np.array([[np.nan, 4.0]])}})
+        t = 2.5 + 2 * np.sin(np.arange(3000) / 200.0); t[10] = 8; t[2000:2003] = -2
+        sio.savemat('/tmp/pw_ref.mat', {'OBC': {'t': np.arange(3000) * 0.01, 'temp': t, 'temp_ref': np.array([[0.0, 5.0]]), 'temp_aralikDisi': np.array([[11.0, 11.0], [2001.0, 2003.0]]), 'hiz': np.ones(3000), 'hiz_ref': np.array([[np.nan, 4.0]])}})
         await pg.set_input_files('#fileIn', '/tmp/pw_ref.mat'); await pg.wait_for_timeout(1500)
         m = await pg.evaluate("(()=>{ const f = S.files[S.files.length-1]; return f.channels.map(c => c.name + '=' + JSON.stringify(c.ref || null) + '/' + (c.oorN == null ? '' : c.oorN) + (c.refAux ? '*' : '')); })()"); print(m)
         tm = [x for x in m if x.split('=')[0].endswith('temp')]; hz = [x for x in m if x.split('=')[0].endswith('hiz')]
-        ok(tm and '[0,5]/2' in tm[0], '.mat: temp_ref tanındı, aralikDisi sayısı 2')
+        ok(tm and '[0,5]/4' in tm[0], '.mat: temp_ref tanındı, aralikDisi kesimlerinden 4 örnek')
         ok(hz and '[null,4]/0' in hz[0], '.mat: NaN alt sınır → tek taraflı')
         ok(not errs, 'sayfa hatası yok ' + str(errs[:3]))
         await b.close()

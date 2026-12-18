@@ -8,7 +8,12 @@ async function refFromMat(f) {
   for (const c of f.channels) {
     const m = /^(.*)_ref$/.exec(c.name); if (!m || c.n > 2) continue; const base = by.get(m[1]); if (!base) continue;
     try { await ensureLoaded(c); const d = c.data; if (!d || d.length !== 2) continue; base.ref = [isNaN(d[0]) ? -Infinity : d[0], isNaN(d[1]) ? Infinity : d[1]]; c.refAux = true; n++;
-      const ix = by.get(m[1] + '_aralikDisi'); if (ix) { ix.refAux = true; base.oorN = ix.n; } else base.oorN = 0; } catch (_) {}
+      // <ad>_aralikDisi: K×2 [ilk son] satır kesimleri (2.88+), eski dosyalarda K×1 satır listesi; MATView'de tek ya da sütun başına kanal olabilir
+      const ixs = f.channels.filter(x => x.name === m[1] + '_aralikDisi' || /^[[(/_]/.test(x.name.slice(m[1].length + 11)) && x.name.startsWith(m[1] + '_aralikDisi'));
+      let k = 0;
+      if (ixs.length === 2) { await ensureLoaded(ixs[0]); await ensureLoaded(ixs[1]); const a = ixs[0].data, e = ixs[1].data; for (let i = 0; i < Math.min(a.length, e.length); i++) k += e[i] - a[i] + 1; }
+      else if (ixs.length === 1) { const ix = ixs[0]; await ensureLoaded(ix); const d = ix.data; if (ix.cols === 2 || (ix.mshape && ix.mshape[1] === 2)) { const K = d.length / 2; for (let i = 0; i < K; i++) k += d[K + i] - d[i] + 1; } else k = d.length; }
+      ixs.forEach(x => { x.refAux = true; }); base.oorN = k; } catch (_) {}
   }
   if (n) renderTree();
   return n;

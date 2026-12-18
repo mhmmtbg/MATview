@@ -69,7 +69,10 @@ async function matSelExport(chs, o = {}) {
       const offs = list.map(c => f.bin.lay.pos.get(c.name)), n = f.bin.sc.frames; if (offs.length * n > MAT_CAP) throw new Error('Seçim çok büyük (' + fmtCnt(Math.round(offs.length * n / 1e6)) + ' MB)');
       const m = await binRawU8(f, offs, p => prog(p * 0.5)); list.forEach((c, j) => { const vn = uniq(c.name, 55); vars.push({name: vn, data: m.subarray(j * n, (j + 1) * n), u8: true}); addT(c, vn); });
     }
-    for (const c of chs) { if (byF.has(c.file) && byF.get(c.file).includes(c)) continue; await ensureLoaded(c); let d = c.data; if (o.nan !== false && c.del) { d = Float64Array.from(d); for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN; } const vn = uniq(c.name, 55); vars.push({name: vn, data: d}); addT(c, vn); prog(0.5 + 0.5 * (++k / chs.length)); }
+    // kanallar önden (en çok 4 istek açık) yüklenir: telemetri işçisi bir sütunu okurken sıradaki istek hazır bekler
+    const rest = chs.filter(c => !(byF.has(c.file) && byF.get(c.file).includes(c))), pre = new Map(); let pi = 0;
+    const kick = () => { while (pi < rest.length && pre.size < 4) { const c = rest[pi++]; pre.set(c, ensureLoaded(c).catch(e => e)); } };
+    for (const c of chs) { if (byF.has(c.file) && byF.get(c.file).includes(c)) continue; kick(); const pr = pre.get(c) || ensureLoaded(c); pre.delete(c); const er = await pr; if (er instanceof Error) throw er; kick(); let d = c.data; if (o.nan !== false && c.del) { d = Float64Array.from(d); for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN; } const vn = uniq(c.name, 55); vars.push({name: vn, data: d}); addT(c, vn); prog(0.5 + 0.5 * (++k / chs.length)); }
     await saveBlob(matWrite(vars), 'MATView_secim_' + chs.length + '_kanal.mat');
   });
 }

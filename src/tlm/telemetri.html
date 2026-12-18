@@ -645,6 +645,7 @@ main.tl-main > #lvRawCard { flex: none; }
 .vpmodal { width: 980px; }
 #logOverlay .log { height: min(62vh, 640px); border-top: none; }
 .oor{color:#c62828;font-weight:600}.oor::before{content:'⚠ ';font-weight:400}
+td:has(> .cmulti){position:relative}td:has(> .cmulti:focus){overflow:visible;z-index:20}tr:has(.cmulti:focus){position:relative;z-index:20}.lv-table .ci.cmulti{resize:none;overflow:hidden;white-space:pre;display:block;padding:3px 5px;line-height:16px}.lv-table .ci.cmulti:focus{position:absolute;left:0;top:0;width:max(100%,340px);height:10em;z-index:20;overflow:auto;white-space:pre-wrap;background:var(--panel);border-color:var(--line2)}
 </style>
 </head>
 <body>
@@ -1372,7 +1373,8 @@ if errorlevel 1 pause
               <tr><td>J</td><td>Örnek Sayısı</td><td>Oversample. Boşsa 1. <code>60</code>: değişkenin 60 örneği art arda gelir, tek sütunda alt alta yazılır. <code>B2</code>: birimin tüm bloğu 2 kez art arda tekrar eder (birimin bütün satırlarına aynı değer yazılır, satırlar ardışık olmalıdır).</td></tr>
               <tr><td>K</td><td>Undersample Header</td><td>Yalnızca <code>stream</code> satırında: birimin paket header'ı (hex), örn. <code>AA BB</code>.</td></tr>
               <tr><td>L</td><td>isUndersample</td><td><code>1</code>: satır undersample birime aittir. <code>stream</code> satırından sonraki <code>1</code> işaretli satırlar paketin içeriğini tanımlar; index'leri paket başına göre ve header dahil sayılır (2 byte header'da ilk veri 2'dir). Paket uzunluğu bu satırlardan hesaplanır.</td></tr>
-              <tr><td>M, N (isteğe bağlı)</td><td>Ref Min / Ref Max</td><td>Parametrenin referans aralığı (formül uygulandıktan sonraki değer üzerinden). Sütun yeri serbesttir; başlığı <code>Ref Min</code>, <code>Ref. Min</code>, <code>ref_min</code>, <code>Referans Min</code> (Max için <code>Ref Max</code>, <code>Referans Maks</code>, <code>Ref Üst</code> …) olarak tanınır. Ondalık virgül kabul edilir. Yalnız biri girilirse tek taraflı denetlenir; ikisi de boşsa parametre eskisi gibi çözülür. Aralık dışı örnekler günlükte <b>UYARI</b> olarak listelenir, .mat'e <code>ad_ref</code> ([min max], tanımsız taraf NaN) ve <code>ad_aralikDisi</code> (aralık dışı satır indeksleri, 1 tabanlı) alanları yazılır, canlı tabloda değer kırmızı görünür, MATView'de grafikte sınır çizgileri ve kırmızı işaretler çıkar.</td></tr>
+              <tr><td>isteğe bağlı</td><td>Açıklama / Bit anlamları</td><td>Parametrenin açıklaması ya da bit anlamları (çok satırlı olabilir, ör. <code>0: kapalı</code> ↵ <code>1: açık</code>). Sütun yeri serbesttir; başlığı <code>Açıklama</code>, <code>Bit Anlamları</code>, <code>Bit Açıklaması</code>, <code>Anlam</code>, <code>Description</code>, <code>Not</code> / <code>Notlar</code> olarak tanınır. Yalnız telemetri ekranında gösterilir (Sütunlar menüsünden açılır, başlığı şablondaki adla görünür; değer hücresinin üzerine gelince de görünür). Çözülen verilere, .mat ve CSV çıktılarına yazılmaz.</td></tr>
+              <tr><td>M, N (isteğe bağlı)</td><td>Ref Min / Ref Max</td><td>Parametrenin referans aralığı (formül uygulandıktan sonraki değer üzerinden). Sütun yeri serbesttir; başlığı <code>Ref Min</code>, <code>Ref. Min</code>, <code>ref_min</code>, <code>Referans Min</code> (Max için <code>Ref Max</code>, <code>Referans Maks</code>, <code>Ref Üst</code> …) olarak tanınır. Ondalık virgül kabul edilir. Yalnız biri girilirse tek taraflı denetlenir; ikisi de boşsa parametre eskisi gibi çözülür. Aralık dışı örnekler günlükte <b>UYARI</b> olarak listelenir, .mat'e <code>ad_ref</code> ([min max], tanımsız taraf NaN) ve <code>ad_aralikDisi</code> (aralık dışı satır kesimleri: K×2 matris, her satırı [ilk son], 1 tabanlı; sürekli aşım tek satırdır, dosya şişmez) alanları yazılır, canlı tabloda değer kırmızı görünür, MATView'de grafikte sınır çizgileri ve kırmızı işaretler çıkar.</td></tr>
             </tbody>
           </table>
           <h4>Formüller</h4>
@@ -1819,18 +1821,21 @@ function trimRows(rows) { while (rows.length && !rows[rows.length - 1].some(Bool
 /* Etiket sütunu: Excel'de B sütunudur (Birim'den hemen sonra). İçeride satırlar eski 11 sütunluk
    sırayı korur ve etiket en sona (12. hücre) eklenir; okuma ve yazmada sıra dönüştürülür.
    Etiket sütunu olmayan eski template'ler de okunur (etiket boş = birim adı). */
-var XLSX_ORDER = [0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13];   // 12, 13: Ref Min, Ref Max (iç sırada en sonda)
+var XLSX_ORDER = [0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14];   // 12, 13: Ref Min, Ref Max; 14: Açıklama / bit anlamları (iç sırada en sonda)
 TP.XLSX_ORDER = XLSX_ORDER;
 var LABEL_RE = /^(etiket|label|tag|grup|group)$/i;
 function fromExternal(r) { var o = new Array(12); for (var j = 0; j < 12; j++) o[XLSX_ORDER[j]] = r[j]; return o; }
 /* Referans aralığı sütunları (Ref Min / Ref Max): yeri sabit değil, başlık adından bulunur ve satırdan çıkarılır; kalan sütunlar eski sırayla okunur.
-   Kabul edilen başlıklar: ref min, ref_min, refmin, ref. min, referans min(imum), min ref (max için aynısı). */
-function refKey(h) { return String(h || '').toLowerCase().replace(/ı/g, 'i').replace(/[^a-z0-9]/g, ''); }
+   Kabul edilen başlıklar: ref min, ref_min, refmin, ref. min, referans min(imum), min ref (max için aynısı).
+   Açıklama sütunu (bit anlamları vb.) da aynı şekilde başlıktan bulunur: yalnız telemetri ekranında gösterilir, çözüme / .mat'e girmez. */
+var TR_FOLD = { 'ç': 'c', 'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ı': 'i', 'i̇': 'i', 'â': 'a', 'î': 'i', 'û': 'u' };
+function refKey(h) { return String(h || '').toLocaleLowerCase('tr').replace(/i̇|[çşğüöıâîû]/g, function (m) { return TR_FOLD[m]; }).replace(/[^a-z0-9]/g, ''); }
+var DESC_K = /^(aciklama|aciklamalar|aciklamasi|bitaciklama|bitaciklamasi|bitaciklamalari|bitanlam|bitanlami|bitanlamlari|anlam|anlami|anlamlar|anlamlari|description|desc|descriptions|bitdescription|bitdescriptions|bitmeaning|bitmeanings|meaning|not|notlar|note|notes|yorum|comment|comments)$/;
 var REFMIN_K = /^(ref|referans)(min|minimum|alt|altsinir)$|^min(ref|referans)$/, REFMAX_K = /^(ref|referans)(max|maks|maksimum|maximum|ust|ustsinir)$|^(max|maks)(ref|referans)$/;
-function refColIdx(head) { var a = -1, b = -1; (head || []).forEach(function (h, i) { var k = refKey(h); if (a < 0 && REFMIN_K.test(k)) a = i; else if (b < 0 && REFMAX_K.test(k)) b = i; }); return a < 0 && b < 0 ? null : { min: a, max: b }; }
-function stripRef(r, rc) { if (!rc) return { core: r, mn: '', mx: '' }; var core = r.filter(function (_, i) { return i !== rc.min && i !== rc.max; }); while (core.length < 12) core.push(''); return { core: core, mn: rc.min >= 0 ? cellStr(r[rc.min]) : '', mx: rc.max >= 0 ? cellStr(r[rc.max]) : '' }; }
+function refColIdx(head) { var a = -1, b = -1, d = -1; (head || []).forEach(function (h, i) { var k = refKey(h); if (a < 0 && REFMIN_K.test(k)) a = i; else if (b < 0 && REFMAX_K.test(k)) b = i; else if (d < 0 && DESC_K.test(k)) d = i; }); return a < 0 && b < 0 && d < 0 ? null : { min: a, max: b, desc: d, descHead: d >= 0 ? cellStr(head[d]) : '' }; }
+function stripRef(r, rc) { if (!rc) return { core: r, mn: '', mx: '', ds: '' }; var core = r.filter(function (_, i) { return i !== rc.min && i !== rc.max && i !== rc.desc; }); while (core.length < 12) core.push(''); return { core: core, mn: rc.min >= 0 ? cellStr(r[rc.min]) : '', mx: rc.max >= 0 ? cellStr(r[rc.max]) : '', ds: rc.desc >= 0 ? (r[rc.desc] == null ? '' : String(r[rc.desc]).replace(/\r\n?/g, '\n').trim()) : '' }; }
 TP.refColIdx = refColIdx;
-function toExternal(r) { var o = XLSX_ORDER.map(function (i) { return r[i] == null ? '' : r[i]; }); if (!o[12] && !o[13] && !(r.length > 12)) o.length = 12; return o; }
+function toExternal(r) { var o = XLSX_ORDER.map(function (i) { return r[i] == null ? '' : r[i]; }); if (!o[14] && !(r.length > 14)) { o.length = 14; if (!o[12] && !o[13] && !(r.length > 12)) o.length = 12; } return o; }
 function idxLike(s) { var x = parseIndex(cellStr(s)); return !x.error && !x.blank; }
 function hasLabelCol(rows) {
   for (var i = 0; i < rows.length; i++) if (isHeaderRow(rows[i])) return LABEL_RE.test(cellStr(rows[i][1]));
@@ -1844,7 +1849,8 @@ function toInternal(rows, lab, rc) {
     var sr = stripRef(r, rc), c = sr.core;
     var o = lab ? fromExternal(c) : c.slice(0, 11).concat(['']);
     if (isHeaderRow(o) && !o[11]) o[11] = 'Etiket';
-    o[12] = isHeaderRow(o) ? 'Ref Min' : sr.mn; o[13] = isHeaderRow(o) ? 'Ref Max' : sr.mx;
+    var hd = isHeaderRow(o);
+    o[12] = hd ? 'Ref Min' : sr.mn; o[13] = hd ? 'Ref Max' : sr.mx; o[14] = hd ? (rc && rc.descHead || 'Açıklama') : sr.ds;
     return o;
   });
 }
@@ -2188,7 +2194,7 @@ TP.compileFormula = compileFormula;
 
 /* ---------------- Template derleme ve doğrulama ---------------- */
 // içerideki sütun sırası (Etiket en sonda); Excel'deki sıra için XLSX_ORDER
-TP.TEMPLATE_COLUMNS = ['Birim', 'Index', 'Değişken', 'Tip', 'Eleman Sayısı', 'Formül', 'Byte Endian', 'Bit Endian', 'Örnek Sayısı', 'Undersample Header', 'isUndersample', 'Etiket', 'Ref Min', 'Ref Max'];
+TP.TEMPLATE_COLUMNS = ['Birim', 'Index', 'Değişken', 'Tip', 'Eleman Sayısı', 'Formül', 'Byte Endian', 'Bit Endian', 'Örnek Sayısı', 'Undersample Header', 'isUndersample', 'Etiket', 'Ref Min', 'Ref Max', 'Açıklama'];
 
 function cellStr(v) { return v == null ? '' : String(v).trim(); }
 function parseIndex(s) {
@@ -2295,8 +2301,8 @@ function compileTemplate(rows, S) {
     if (isSheetMark(rows[i])) { sheet = { name: cellStr(rows[i][1]), at: i, hdr: cellStr(rows[i][2]) !== '0' }; continue; }
     var c = (rows[i] || []).map(cellStr);
     if (!c.some(Boolean)) continue;
-    while (c.length < 14) c.push('');
-    var d = { line: i + 1, refMinStr: c[12], refMaxStr: c[13], unit: c[0], label: c[11] || c[0], idxStr: c[1], name: c[2], typeStr: c[3], eStr: c[4], formulaText: c[5], beStr: c[6], btStr: c[7], sStr: c[8], hdrStr: c[9], usStr: c[10], bad: false };
+    while (c.length < 15) c.push('');
+    var d = { line: i + 1, refMinStr: c[12], refMaxStr: c[13], desc: c[14] || '', unit: c[0], label: c[11] || c[0], idxStr: c[1], name: c[2], typeStr: c[3], eStr: c[4], formulaText: c[5], beStr: c[6], btStr: c[7], sStr: c[8], hdrStr: c[9], usStr: c[10], bad: false };
     if (sheet) { d.sheet = sheet.name; d.sheetLine = i - sheet.at + (sheet.hdr ? 1 : 0); }
     defs.push(d);
     // referans aralığı (isteğe bağlı): boşsa denetim yok; tek taraf da olabilir
@@ -2638,10 +2644,45 @@ Col.prototype.pushZeros = function (cnt) {
 };
 Col.prototype._flush = function () {
   if (!this.ci) return;
+  if (this.ref) this._refScan();
   this.chunks.push(this.store.put(new Uint8Array(this.cur.buffer, 0, this.ci * this.esize)));
   this.ci = 0;
 };
 Col.prototype.finish = function () { this._flush(); this.cur = null; };
+/* Referans aralığı denetimi çözüm sırasında, parça depoya yazılmadan hemen önce yapılır (veri ikinci kez okunmaz).
+   Aralık dışı satırlar ardışık aralıklar (run) olarak tutulur: [ilk son] (1 tabanlı). Sürekli aşımlar tek kayıt olur,
+   bellek ve .mat boyutu şişmez. Sayı, ilk indeks ve en küçük / en büyük değer de tutulur; aralık kaydı en çok REF_RUN_CAP. */
+var REF_RUN_CAP = 1e6;
+Col.prototype.setRef = function (ref) { this.ref = ref; this.oorN = 0; this.oorFirst = -1; this.oorMin = Infinity; this.oorMax = -Infinity; this.oorRuns = null; this.oorK = 0; this.oorCut = false; };
+Col.prototype._refScan = function () {
+  var v = this.cur, m = this.ci, lo = this.ref[0], hi = this.ref[1], base = this.n - m, big = this.kind !== 'f64', i, x;
+  // hızlı yol: parçada aralık dışı yoksa yalnız bir karşılaştırma döngüsü
+  if (big) { for (i = 0; i < m; i++) { x = Number(v[i]); if (x < lo || x > hi) break; } }
+  else { for (i = 0; i < m; i++) { x = v[i]; if (x < lo || x > hi) break; } }
+  if (i === m) return;
+  var R = this.oorRuns, k = this.oorK;
+  for (; i < m; i++) {
+    x = big ? Number(v[i]) : v[i]; if (!(x < lo || x > hi)) continue;
+    var row = base + i + 1;
+    if (this.oorFirst < 0) this.oorFirst = row - 1;
+    this.oorN++; if (x < this.oorMin) this.oorMin = x; if (x > this.oorMax) this.oorMax = x;
+    if (k && R[2 * k - 1] === row - 1) { R[2 * k - 1] = row; continue; }
+    if (k >= REF_RUN_CAP) { this.oorCut = true; continue; }
+    if (!R || 2 * k === R.length) { var nb = new Float64Array(Math.min(2 * REF_RUN_CAP, Math.max(256, (R ? R.length : 0) * 2))); if (R) nb.set(R); R = this.oorRuns = nb; }
+    R[2 * k] = row; R[2 * k + 1] = row; k++;
+  }
+  this.oorK = k;
+};
+// iki sıralı aralık listesinin birleşimi (çakışan / bitişik aralıklar birleşir)
+function mergeRuns(a, b) {
+  var o = new Float64Array(a.length + b.length), i = 0, j = 0, k = 0;
+  while (i < a.length || j < b.length) {
+    var s, e; if (j >= b.length || (i < a.length && a[i] <= b[j])) { s = a[i]; e = a[i + 1]; i += 2; } else { s = b[j]; e = b[j + 1]; j += 2; }
+    if (k && s <= o[k - 1] + 1) { if (e > o[k - 1]) o[k - 1] = e; } else { o[k++] = s; o[k++] = e; }
+  }
+  return o.subarray(0, k);
+}
+TP.mergeRuns = mergeRuns;
 Col.prototype.rawChunk = function (k) { return this.pre ? Promise.resolve(this.pre[k]) : this.store.get(this.chunks[k]); };
 Col.prototype.chunk = async function (k) {
   if (k === this.cacheK) return this.cacheV;
@@ -3614,30 +3655,36 @@ function describeUnits(units) {
    Ref girilmemiş parametreler hiç taranmaz (eski davranış). */
 async function refCheck(units, log, T, stats) {
   var nPar = 0, nBad = 0, nSmp = 0, lines = [];
+  // çözüm sırasında (Col._refScan) toplanan sayılardan özet; veri yeniden okunmaz
+  async function valAt(col, i) { var k = Math.floor(i / col.chunkRows), v = await col.chunk(k), x = v[i - k * col.chunkRows]; col.release(); return Number(x); }
   for (var ui = 0; ui < units.length; ui++) {
-    var u = units[ui], tRow = null;
+    var u = units[ui];
     for (var gi = 0; gi < u.groups.length; gi++) {
-      var g = u.groups[gi], cs = g.cols.filter(function (c) { return c.kind !== 'bytes' && c.n > 0 && c.meta && c.meta.ref; });
+      var g = u.groups[gi], cs = g.cols.filter(function (c) { return c.kind !== 'bytes' && c.n > 0 && c.ref; });
       if (!cs.length) continue;
-      var ref = cs[0].meta.ref, lo = ref[0], hi = ref[1], rows = new Set(), cnt = 0, vmin = Infinity, vmax = -Infinity, first = -1, firstC = null, nTot = 0;
+      var ref = cs[0].ref, lo = ref[0], hi = ref[1], cnt = 0, vmin = Infinity, vmax = -Infinity, first = -1, firstC = null, nTot = 0, parts = [], cut = false;
       nPar++;
       for (var ci = 0; ci < cs.length; ci++) {
-        var c = cs[ci], v = await readColumn(c), k = 0, f = -1, idx = [];
-        for (var i = 0; i < v.length; i++) { var x = v[i]; if (x < lo || x > hi) { k++; if (f < 0) f = i; if (idx.length < 5e6) idx.push(i + 1); if (x < vmin) vmin = x; if (x > vmax) vmax = x; } }
-        nTot += v.length;
-        c.oor = { n: k, ref: ref };
-        if (k) { cnt += k; idx.forEach(function (r) { rows.add(r); }); if (first < 0 || f < first) { first = f; firstC = c; } }
+        var c = cs[ci]; nTot += c.n; c.oor = { n: c.oorN, ref: ref };
+        if (!c.oorN) continue;
+        cnt += c.oorN; if (c.oorMin < vmin) vmin = c.oorMin; if (c.oorMax > vmax) vmax = c.oorMax; if (c.oorCut) cut = true;
+        if (first < 0 || c.oorFirst < first) { first = c.oorFirst; firstC = c; }
+        parts.push(c.oorRuns.subarray(0, 2 * c.oorK));
       }
-      var ri = Float64Array.from(Array.from(rows).sort(function (a, b) { return a - b; }));
-      g.oor = { ref: ref, n: cnt, rows: ri };
+      // elemanların aralıkları birleştirilir (ikili ağaçla: toplam boy × log eleman sayısı)
+      while (parts.length > 1) { var nx = []; for (var pi = 0; pi < parts.length; pi += 2) nx.push(pi + 1 < parts.length ? mergeRuns(parts[pi], parts[pi + 1]) : parts[pi]); parts = nx; }
+      var runs = parts.length ? parts[0].slice() : new Float64Array(0), nRows = 0;
+      for (var rr = 0; rr < runs.length; rr += 2) nRows += runs[rr + 1] - runs[rr] + 1;
+      cs.forEach(function (c) { c.oorRuns = null; });
+      g.oor = { ref: ref, n: cnt, runs: runs, rows: nRows, cut: cut };
       if (!cnt) continue;
       nBad++; nSmp += cnt;
-      // ilk aralık dışı örneğin zamanı: kendi zaman sütunu, yoksa birim satır zamanı (örnek / satır oranıyla)
+      // ilk aralık dışı örneğin zamanı: kendi zaman sütunu, yoksa birim satır zamanı (örnek / satır oranıyla) — yalnız o parça okunur
       var tf = null;
-      try { if (firstC.tc && firstC.tc.n === firstC.n) tf = (await readColumn(firstC.tc))[first] * T; else if (u.tCol && u.tCol.n) { if (!tRow) tRow = await readColumn(u.tCol); var spp = Math.max(1, Math.round(firstC.n / tRow.length)); tf = tRow[Math.min(tRow.length - 1, Math.floor(first / spp))] * T; } } catch (_) {}
+      try { if (firstC.tc && firstC.tc.n === firstC.n) tf = (await valAt(firstC.tc, first)) * T; else if (u.tCol && u.tCol.n) { var spp = Math.max(1, Math.round(firstC.n / u.tCol.n)); tf = (await valAt(u.tCol, Math.min(u.tCol.n - 1, Math.floor(first / spp)))) * T; } } catch (_) {}
       var rs = (isFinite(lo) ? lo : '−∞') + ' … ' + (isFinite(hi) ? hi : '+∞');
       lines.push({ u: u.name, g: g.name, cnt: cnt, pct: 100 * cnt / Math.max(1, nTot), rs: rs, tf: tf, vmin: vmin, vmax: vmax });
-      log('UYARI', u.name + '.' + g.name + ': ' + cnt + ' örnek referans aralığı [' + rs + '] dışında (%' + (100 * cnt / Math.max(1, nTot)).toFixed(cnt * 1000 < nTot ? 3 : 1) + ')' + (tf != null ? ' · ilk t = ' + (+tf.toFixed(4)) + ' s' : '') + ' · en küçük ' + (+vmin.toPrecision(6)) + ', en büyük ' + (+vmax.toPrecision(6)));
+      log('UYARI', u.name + '.' + g.name + ': ' + cnt + ' örnek referans aralığı [' + rs + '] dışında (%' + (100 * cnt / Math.max(1, nTot)).toFixed(cnt * 1000 < nTot ? 3 : 1) + ')' + (tf != null ? ' · ilk t = ' + (+tf.toFixed(4)) + ' s' : '') + ' · en küçük ' + (+vmin.toPrecision(6)) + ', en büyük ' + (+vmax.toPrecision(6)) + ' · ' + (runs.length / 2) + ' kesim' + (cut ? ' (kesim listesi ' + REF_RUN_CAP + ' kayıtta kesildi)' : ''));
     }
   }
   if (stats) { stats.refParams = nPar; stats.refBad = nBad; stats.refSamples = nSmp; }
@@ -3690,9 +3737,9 @@ function unitFields(u, T) {
     var ownT = function (c) { return c.tc && c.tc.n === c.n; };
     if (same) { add(g.name, cs); if (ownT(c0)) add(g.name + '_t', [c0.tc], { scale: T }); }
     else cs.forEach(function (c) { add(c.name, [c]); if (ownT(c)) add(c.name + '_t', [c.tc], { scale: T }); });
-    // referans: <ad>_ref = [min max] (tanımsız taraf NaN) ve aralık dışı satırlar <ad>_aralikDisi (1 tabanlı satır numaraları)
+    // referans: <ad>_ref = [min max] (tanımsız taraf NaN) ve aralık dışı satır kesimleri <ad>_aralikDisi (K×2, her satır [ilk son], 1 tabanlı)
     if (g.oor) { add(g.name + '_ref', [], { lit: Float64Array.from(g.oor.ref.map(function (x) { return isFinite(x) ? x : NaN; })), litRows: 1, litCols: 2 });
-      if (g.oor.rows.length) add(g.name + '_aralikDisi', [], { lit: g.oor.rows, litRows: g.oor.rows.length, litCols: 1 }); }
+      var K = g.oor.runs.length / 2; if (K) { var cm = new Float64Array(2 * K); for (var q = 0; q < K; q++) { cm[q] = g.oor.runs[2 * q]; cm[K + q] = g.oor.runs[2 * q + 1]; } add(g.name + '_aralikDisi', [], { lit: cm, litRows: K, litCols: 2 }); } }   // K×2: [ilk son] satır aralıkları
   });
   out.forEach(function (f) {
     if (f.lit) { f.cls = MAT_CLS.f64; f.rows = f.litRows; f.ncol = f.litCols; f.dataBytes = f.lit.length * 8; f.elSize = 8 + 16 + 16 + 8 + 8 + pad8(f.dataBytes); return; }
@@ -4176,26 +4223,31 @@ TP.createScanner = function (S, onFrame, onSkip) {
   var dOut = D ? new Uint8Array(FL) : null;
   // akıştaki WFL byte'lık çerçeveden atılacak byte'ları çıkarır (dönen tampon yeniden kullanılır)
   function emit(work, s) {
+    if (pg) flushGap();
     if (!D) { onFrame(work.subarray(s, s + FL), wAbs + s); return; }
     dOut.set(work.subarray(s, s + J), 0);
     dOut.set(work.subarray(s + J + D, s + WFL), J);
     onFrame(dOut, wAbs + s);
   }
   var carry = new Uint8Array(0), searchFrom = 0, havePrev = false, wAbs = 0;
-  function gap(n, at) { havePrev = false; onSkip(n, at, 'gap'); }
+  // bitişik atlamalar tek bildirimde birleştirilir (parça / köprü sınırında bölünmesin)
+  var pg = null;
+  function flushGap() { var g = pg; pg = null; onSkip(g.n, g.at, 'gap'); }
+  function endSkip(n, at) { if (pg) flushGap(); onSkip(n, at, 'end'); }
+  function gap(n, at) { havePrev = false; if (pg && pg.at + pg.n === at) pg.n += n; else { if (pg) flushGap(); pg = { n: n, at: at }; } }
   function scan(work, fin) {
     var pos = 0, search = searchFrom, WL = work.length;
     for (;;) {
       if (h === 0) {
         if (WL - pos >= WFL) { emit(work, pos); pos += WFL; continue; }
-        if (fin && WL > pos) { onSkip(WL - pos, wAbs + pos, 'end'); pos = WL; }
+        if (fin && WL > pos) { endSkip(WL - pos, wAbs + pos); pos = WL; }
         break;
       }
       var minP = pos + hOff;
       if (search < minP) search = minP;
       var p = findSeq(work, hdr, search, WL);
       if (p < 0) {
-        if (fin) { if (WL > pos) onSkip(WL - pos, wAbs + pos, 'end'); pos = WL; }
+        if (fin) { if (WL > pos) endSkip(WL - pos, wAbs + pos); pos = WL; }
         else {
           var keepFrom = Math.max(pos, WL - h + 1 - hOff);
           if (keepFrom > pos) { gap(keepFrom - pos, wAbs + pos); pos = keepFrom; }
@@ -4205,7 +4257,7 @@ TP.createScanner = function (S, onFrame, onSkip) {
       }
       var s = p - hOff;
       if (s + WFL > WL) {
-        if (fin) { onSkip(WL - pos, wAbs + pos, 'end'); pos = WL; break; }
+        if (fin) { endSkip(WL - pos, wAbs + pos); pos = WL; break; }
         if (s > pos) { gap(s - pos, wAbs + pos); pos = s; }
         search = p; break;
       }
@@ -4226,10 +4278,21 @@ TP.createScanner = function (S, onFrame, onSkip) {
   return {
     frameLen: WFL,
     push: function (chunk, fin) {
-      var work;
-      if (carry.length) { work = new Uint8Array(carry.length + chunk.length); work.set(carry); work.set(chunk, carry.length); }
-      else work = chunk;
+      var work = chunk;
+      if (carry.length) {
+        // önceki parçadan kalan kısım: önce yalnız kalan + yeni parçanın başı (köprü) taranır; tarama yeni parçanın içine
+        // geçerse devamı parçanın kendisi üzerinden yapılır (büyük parça her seferinde kopyalanmaz)
+        var K = Math.min(chunk.length, 2 * WFL + 4 * h + 64), bridge = new Uint8Array(carry.length + K);
+        bridge.set(carry); bridge.set(chunk.subarray(0, K), carry.length);
+        if (K === chunk.length) work = bridge;
+        else {
+          var r0 = scan(bridge, false), at = bridge.length - r0.length - carry.length;
+          if (at >= 0) work = chunk.subarray(at);
+          else { work = new Uint8Array(r0.length + chunk.length - K); work.set(r0); work.set(chunk.subarray(K), r0.length); }
+        }
+      }
       var rest = scan(work, !!fin);
+      if (fin && pg) flushGap();
       carry = (!fin && rest.length) ? rest.slice() : new Uint8Array(0);
     }
   };
@@ -4434,7 +4497,7 @@ async function runJob(job, post) {
       if (wantT && own && !c.tc) { c.tc = new Col(store, key + '__t', 'f64'); tcUpgraded++; }   // önceki çerçeve tiplerinin işlemleri yeniden kurulur
       return c;
     }
-    c = new Col(store, key, kind, width); c.meta = meta;
+    c = new Col(store, key, kind, width); c.meta = meta; if (meta.ref && kind !== 'bytes') c.setRef(meta.ref);
     if (own) c.tc = new Col(store, key + '__t', 'f64');
     u.colMap.set(key, c); u.cols.push(c);
     var g = u.groupMap.get(meta.group);
@@ -4719,14 +4782,17 @@ async function runJob(job, post) {
     if (kind === 'end') log('UYARI', 'Kayıt sonunda ' + n + ' byte tam çerçeve oluşturmadığı için atlandı (ofset ' + at + ')');
     else log('UYARI', n + ' byte atlandı (çerçeve dışı veri), ofset ' + at, 'skip');
   });
-  var CH = 8 << 20;
+  var CH = 16 << 20;   // okuma parçası (önden okuma ile iki parça ileride)
   for (var fi = 0; fi < files.length; fi++) {
     var f = files[fi];
     log('BİLGİ', 'Dosya ' + (fi + 1) + '/' + files.length + ': ' + f.name + ' (' + fmtBytes(f.size) + ')');
     if (!f.size && fi === files.length - 1) scanner.push(new Uint8Array(0), true);
+    // önden okuma: sonraki iki parça çözüm sürerken diskten / ağdan okunur (okuma ile çözüm üst üste biner)
+    var rdq = [], rdo = 0, rdNext = function () { if (rdo < f.size) { var e2 = Math.min(f.size, rdo + CH); rdq.push(f.slice(rdo, e2).arrayBuffer()); rdo = e2; } };
+    rdNext(); rdNext();
     for (var off = 0; off < f.size; off += CH) {
       var end = Math.min(f.size, off + CH);
-      var chunk = new Uint8Array(await f.slice(off, end).arrayBuffer());
+      var chunk = new Uint8Array(await rdq.shift()); rdNext();
       scanner.push(chunk, fi === files.length - 1 && end >= f.size);
       chunk = null;
       stats.bytesDone += end - off;
@@ -4866,7 +4932,7 @@ async function indexFrames(S, f, onProgress) {
     var v = rd(tmp, tdv, 0, 0);
     cnt.push(typeof v === 'bigint' ? Number(v) : v); off.push(o);
   }, function () {});
-  var CH = 8 << 20;
+  var CH = 16 << 20;   // okuma parçası (önden okuma ile iki parça ileride)
   if (!f.size) sc.push(new Uint8Array(0), true);
   for (var o = 0; o < f.size; o += CH) {
     var e = Math.min(f.size, o + CH);
@@ -5568,6 +5634,7 @@ function renderFiles() {
 function ixSig() { var cd = S.colDrop || {}; return JSON.stringify([S.cols, S.rows, S.header, S.headerPos, !!S.strictSync, !!S.discardEnabled && [S.discardCount, S.discardPos], cd.enabled && cd.file ? [cd.total, cd.list] : null]); }
 function rangeOk(f) { return f._ix && f._ixSig === ixSig(); }
 function rangeHtml(f) {
+  if (!rangeOk(f) && f._ixLazy) return '<span class="frg-t">tamamı çözülür · <a href="#" data-frscan title="Çerçeve aralığı seçebilmek için dosyadaki çerçeveler sayılır">çerçeveleri say</a></span>';
   if (!rangeOk(f)) return f._ixErr && f._ixSig === ixSig() ? '<span style="color:var(--err)" title="' + esc(f._ixErr) + '">sayılamadı</span>' : '<span class="frg-p">çerçeveler sayılıyor…</span>';
   var N = f._ix.n;
   if (!N) return '<span style="color:var(--err)">çerçeve bulunamadı</span>';
@@ -5601,10 +5668,14 @@ function indexFrames(files, where, onProgress) {
 }
 var ixJob = null;
 function ensureIndexes() {
+  // çözüm sürerken çerçeve sayımı yapılmaz: aynı dosyayı ikinci kez okuyup (ağ paylaşımında iki kat trafik) çözümle CPU paylaşırdı
+  // yarıda kalan sayım çözüm bitince kendiliğinden yeniden başlamaz (ardından yapılan .mat kaydıyla da yarışmasın): aralık seçmek
+  // gerektiğinde dosya satırındaki "çerçeveleri say" ile başlatılır
+  if (running) { var chg = false; if (ixJob) { ixJob.f._ixLazy = true; ixJob.job.cancel(); ixJob = null; chg = true; } files.forEach(function (x) { if (!rangeOk(x) && !x._ixLazy) { x._ixLazy = true; chg = true; } }); if (chg) renderFiles(); return; }
   var sig = ixSig();
   if (ixJob && (files.indexOf(ixJob.f) < 0 || ixJob.sig !== sig)) { ixJob.job.cancel(); ixJob = null; }
   if (ixJob) return;
-  var f = files.filter(function (x) { return x._ixSig !== sig; })[0];
+  var f = files.filter(function (x) { return x._ixSig !== sig && !x._ixLazy; })[0];
   if (!f) return;
   var job = indexFrames([f], 'file', function (fr) {
     var td = document.querySelector('#fileBody td[data-frg="' + files.indexOf(f) + '"] .frg-p');
@@ -5629,6 +5700,11 @@ function setRange(f, which, v) {
   v = Math.max(1, Math.min(N, Math.round(v) || 1));
   if (which === 'a') { f._a = v; if (f._b < v) f._b = v; } else { f._b = v; if (f._a > v) f._a = v; }
 }
+$('#fileBody').addEventListener('click', function (e) {
+  var a = e.target.closest('[data-frscan]'); if (!a) return; e.preventDefault(); if (running) return;
+  var td = a.closest('td[data-frg]'), f = td && files[+td.dataset.frg]; if (!f) return;
+  f._ixLazy = false; ensureIndexes(); renderFiles();
+});
 $('#fileBody').addEventListener('change', function (e) {
   var el = e.target, td = el.closest('td[data-frg]'); if (!td || running) return;
   var f = files[+td.dataset.frg]; if (!f || !rangeOk(f)) return;
@@ -6526,7 +6602,7 @@ async function runDecode(toMv) {
   var base = files[0].name.replace(/\.[^.\\/]*$/, '').replace(/[\\/:*?"<>|]/g, '_');
   var folder = stamp() + '_' + base;
   var runFiles = filesForRun(), total = runFiles.reduce(function (a, f) { return a + f.size; }, 0);
-  running = true; runStart = Date.now(); lastResult = null;
+  running = true; runStart = Date.now(); lastResult = null; ensureIndexes();
   $('#result').innerHTML = '';
   resetStats(total); setProgress(0, 'Başlatılıyor…'); setState('Çalışıyor', 'warn'); renderFiles(); updateRunButton();
   uiLog('BİLGİ', '────────── Yeni çözümleme: ' + folder + ' ──────────');
@@ -6785,6 +6861,7 @@ var COLS = [
   { key: 'us', label: 'isUndersample', tpl: 10, w: 56, mono: true },
   { key: 'rmin', label: 'Ref Min', tpl: 12, w: 70, mono: true },
   { key: 'rmax', label: 'Ref Max', tpl: 13, w: 70, mono: true },
+  { key: 'desc', label: 'Açıklama', tpl: 14, w: 220, multi: true, hide: true },   // bit anlamları vb.; varsayılan gizli (Sütunlar menüsünden açılır)
   { key: 'calc', label: 'Hesaplanan Index', w: 120 },
   { key: 'raw', label: 'Ham', w: 120 },
   { key: 'value', label: 'Sonuç', w: 190 },
@@ -6792,7 +6869,7 @@ var COLS = [
   { key: 'age', label: 'Son Güncelleme', w: 96 }
 ];
 var COLMAP = {}; COLS.forEach(function (c) { COLMAP[c.key] = c; });
-var DEFAULT_ORDER = ['unit', 'label', 'index', 'name', 'type', 'E', 'formula', 'value', 'rmin', 'rmax', 'raw', 'hex', 'age', 'calc', 'samples', 'be', 'bt', 'ush', 'us'];
+var DEFAULT_ORDER = ['unit', 'label', 'index', 'name', 'type', 'E', 'formula', 'value', 'desc', 'rmin', 'rmax', 'raw', 'hex', 'age', 'calc', 'samples', 'be', 'bt', 'ush', 'us'];
 function colOrder() {
   var lv = S().live, seen = {}, list = [];
   (Array.isArray(lv.columns) ? lv.columns : []).forEach(function (c) { if (c && COLMAP[c.key] && !seen[c.key]) { seen[c.key] = 1; var o = { key: c.key, visible: c.visible !== false }; if (c.w > 0) o.w = Math.round(c.w); list.push(o); } });
@@ -6801,7 +6878,7 @@ function colOrder() {
     if (seen[k]) return;
     var at = list.length;
     for (var q = j - 1; q >= 0; q--) { var f = list.findIndex(function (c) { return c.key === DEFAULT_ORDER[q]; }); if (f >= 0) { at = f + 1; break; } }
-    list.splice(at, 0, { key: k, visible: true }); seen[k] = 1;
+    list.splice(at, 0, { key: k, visible: !COLMAP[k].hide }); seen[k] = 1;
   });
   lv.columns = list;
   return list;
@@ -6814,7 +6891,7 @@ function setColW(key, w) { colOrder().forEach(function (c) { if (c.key === key) 
 var work = [], nextId = 1;
 function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16) + ':' + s.length; }
 function sigOf(rows) { return rows ? hashStr(JSON.stringify(rows)) : 'none'; }
-function pad12(r) { var o = (r || []).slice(0, 14).map(function (c) { return c == null ? '' : String(c); }); while (o.length < 14) o.push(''); return o; }
+function pad12(r) { var o = (r || []).slice(0, 15).map(function (c) { return c == null ? '' : String(c); }); while (o.length < 15) o.push(''); return o; }
 function makeWork(rows) {
   var r = rows ? rows.map(pad12) : null;
   return { rows: r, ids: r ? r.slice(1).map(function () { return nextId++; }) : [], dirty: false, origSig: sigOf(rows) };
@@ -7584,7 +7661,8 @@ function rowHtml(it) {
     (it.n > 1 ? '<button class="exp" type="button" data-act="exp" title="Tüm değerleri göster">' + (ex ? '▾' : '▸') + '</button>' : '') + '</td>';
   for (var q = 0; q < vt.cols.length; q++) {
     var cd = vt.cols[q];
-    if (cd.tpl != null) s += '<td><input class="ci' + (cd.mono ? ' mono' : '') + '" data-c="' + cd.tpl + '"' + (cd.list ? ' list="' + cd.list + '"' : '') + (cd.tpl === 11 ? ' placeholder="' + esc(row[0]) + '" title="Boşsa birim adı (' + esc(row[0]) + ') kullanılır"' : '') + ' value="' + esc(row[cd.tpl]) + '" spellcheck="false"></td>';
+    if (cd.multi) s += '<td><textarea class="ci cmulti" rows="1" data-c="' + cd.tpl + '" spellcheck="false" title="' + esc(row[cd.tpl] || '') + '">' + esc(row[cd.tpl] || '') + '</textarea></td>';
+    else if (cd.tpl != null) s += '<td><input class="ci' + (cd.mono ? ' mono' : '') + '" data-c="' + cd.tpl + '"' + (cd.list ? ' list="' + cd.list + '"' : '') + (cd.tpl === 11 ? ' placeholder="' + esc(row[0]) + '" title="Boşsa birim adı (' + esc(row[0]) + ') kullanılır"' : '') + ' value="' + esc(row[cd.tpl]) + '" spellcheck="false"></td>';
     else s += '<td class="' + (cd.key === 'calc' ? 'calc num' : cd.key === 'age' ? '' : 'num') + '" data-v="' + cd.key + '"></td>';
   }
   var dv0 = defOf(id), isVid = !!(dv0 && dv0.type && dv0.type.video);
@@ -7605,6 +7683,8 @@ function findIdx(y) {
   return lo;
 }
 function renderTable() {
+  // açıklama sütununun başlığı şablondaki adıyla (ör. "Bit Anlamları"); yoksa "Açıklama"
+  var hd0 = work[liveTab] && work[liveTab].rows && work[liveTab].rows[0]; COLMAP.desc.label = (hd0 && String(hd0[14] || '').trim()) || 'Açıklama';
   rowRefs = new Map(); subRefs = new Map(); vt = null;
   renderUnitChips();
   var wrap = $('#lvWrap'), w = work[liveTab], ft = S().frameTypes[liveTab], keepTop = wrap.scrollTop;
@@ -7820,7 +7900,7 @@ function updateValues(now) {
     var dd = defOf(id); while (dd && dd.reps) dd = dd.reps[0];
     var oor = false; if (dd && (dd.refMin != null || dd.refMax != null)) for (var q2 = 0; q2 < n; q2++) { var w2 = typeof s.val[q2] === 'bigint' ? Number(s.val[q2]) : s.val[q2]; if (typeof w2 === 'number' && w2 === w2 && ((dd.refMin != null && w2 < dd.refMin) || (dd.refMax != null && w2 > dd.refMax))) { oor = true; break; } }
     var vtd = ref.v.value, vtxt = fmtVal(v0) + '|' + extra + '|' + oor;
-    if (vtd && ref.cache.value !== vtxt) { vtd.innerHTML = esc(fmtVal(v0)) + (extra ? '<span class="vm">' + esc(extra) + '</span>' : ''); vtd.classList.toggle('oor', oor); vtd.title = oor ? 'Referans aralığı dışında: [' + (dd.refMin != null ? dd.refMin : '−∞') + ' … ' + (dd.refMax != null ? dd.refMax : '+∞') + ']' : ''; ref.cache.value = vtxt; }
+    if (vtd && ref.cache.value !== vtxt) { vtd.innerHTML = esc(fmtVal(v0)) + (extra ? '<span class="vm">' + esc(extra) + '</span>' : ''); vtd.classList.toggle('oor', oor); vtd.title = (oor ? 'Referans aralığı dışında: [' + (dd.refMin != null ? dd.refMin : '−∞') + ' … ' + (dd.refMax != null ? dd.refMax : '+∞') + ']' : '') + (dd && dd.desc ? (oor ? '\n\n' : '') + dd.desc : ''); ref.cache.value = vtxt; }
     cell(ref, 'hex', s.hex);
     cell(ref, 'age', fmtAge(s.last, now));
   });
@@ -7865,7 +7945,7 @@ $('#lvWrap').addEventListener('input', function (e) {
   var el = e.target; if (!el.classList.contains('ci')) return;
   var tr = el.closest('tr[data-id]'), w = work[liveTab], k = w.ids.indexOf(+tr.dataset.id);
   if (k < 0) return;
-  w.rows[k + 1][+el.dataset.c] = el.value;
+  w.rows[k + 1][+el.dataset.c] = el.value; if (el.classList.contains('cmulti')) el.title = el.value;
   markDirty(); updateWorkBar(); scheduleCompile();
 });
 $('#lvWrap').addEventListener('change', function (e) {
@@ -7876,6 +7956,7 @@ $('#lvWrap').addEventListener('change', function (e) {
 });
 $('#lvWrap').addEventListener('keydown', function (e) {
   var el = e.target; if (el.classList.contains('prn') && e.key === 'Enter') { el.blur(); return; }
+  if (el.classList.contains('cmulti') && (e.shiftKey || e.altKey || (e.key !== 'Enter' && el.value.indexOf('\n') >= 0))) return;   // açıklama: Shift+Enter yeni satır, çok satırlıda oklar metin içinde
   if (!el.classList.contains('ci') || !vt || (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
   var id = +el.closest('tr[data-id]').dataset.id, dir = e.key === 'ArrowUp' ? -1 : 1, j = vt.rowIndex.get(id) + dir;
   while (j >= 0 && j < vt.items.length && vt.items[j].sub) j += dir;
