@@ -52,6 +52,12 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.89', d: 'Telemetri şablon sütunları başlık adından okunur (ek sütunlar veriyi kaydırmaz)', items: [
+    'Düzeltme: 2.87–2.88\'de şablona eklenen sütunların başlığı beklenen yazımda değilse (ör. "Referans Minimum (Ref Min)") ya da araya başka bir sütun eklendiyse sütunlar kayıyor, parametreler yanlış çözülüyor ve hatalı satırlar atlandığı için bir kısmı MATView\'e gelmiyordu',
+    'Başlık satırı tanınınca her sütun ADINDAN okunur: Birim, Etiket, Index, Değişken, Tip, Eleman Sayısı, Formül, Byte/Bit Endian, Örnek Sayısı, Undersample Header, isUndersample; sıraları ve araya/sona eklenen sütunlar çözümü etkilemez',
+    'Ref Min / Ref Max ve açıklama başlıkları daha esnek tanınır ("Referans Minimum (Ref Min)", "Ref. Alt", "Bit Anlamları" …); tanınmayan sütunlar yok sayılır ve işlem kaydında listelenir',
+    'Şablon içe aktarılınca işlem kaydına sütunların nasıl eşlendiği yazılır',
+    'Başlık satırı yoksa eski konum düzeni (A Birim, B Etiket, C Index …) kullanılır']},
   {v: '2.88', d: 'Telemetri çözümü hızlandı; şablonda açıklama / bit anlamları sütunu', items: [
     'Çözüm sırasında arka plandaki çerçeve sayımı durdurulur (aynı dosya ikinci kez okunmaz, ağ paylaşımında trafik yarıya iner); sayım gerekirse dosya satırındaki "çerçeveleri say" ile başlatılır',
     'Dosya 16 MB parçalarla ve iki parça önden okunur (okuma ile çözüm üst üste biner); parça sınırında büyük kopya yapılmaz. 1,4 GB sentetik kayıtta çözüm ~9 sn → ~5 sn',

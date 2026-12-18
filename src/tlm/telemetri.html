@@ -1356,7 +1356,7 @@ if errorlevel 1 pause
 
         <section class="spage hidden" data-page="help">
           <h3>Template Formatı</h3>
-          <p class="lead">Template bir Excel (.xlsx) dosyasıdır. İlk satır başlıktır, sütun sırası sabittir. CSV (.csv) de kabul edilir. B sütunu (Etiket) sonradan eklendi; başlığında <code>Etiket</code> yazmayan eski template'ler etiketsiz okunur.</p>
+          <p class="lead">Template bir Excel (.xlsx) dosyasıdır. İlk satır başlıktır; başlık tanınırsa sütunlar adlarından okunur (sıraları serbesttir, araya eklenen başka sütunlar yok sayılır), başlık yoksa aşağıdaki sıra kullanılır. CSV (.csv) de kabul edilir. B sütunu (Etiket) sonradan eklendi; başlığında <code>Etiket</code> yazmayan eski template'ler etiketsiz okunur.</p>
           <p>Uzun template'ler birden fazla sayfaya bölünebilir (örneğin her birim için bir sayfa). Sayfalar soldan sağa sekme sırasıyla okunur ve tek template gibi birleştirilir. Her sayfada başlık satırı olabilir ya da olmayabilir. Boş veya yalnızca başlık içeren sayfalar atlanır. Bir sayfanın ilk satırının Index'i <code>auto</code> ise önceki sayfanın bittiği yerden devam edilir, açık bir index yazılmışsa oradan başlanır. Hata raporunda konum <i>Sayfa 'ad' satır n</i> olarak verilir. Canlı Telemetri'de sayfalar ayırıcı satırlarla gösterilir. Bir satırın # hücresine sağ tıklayarak o satırdan itibaren yeni sayfa başlatılabilir. <b>Excel'e Aktar</b> sayfaları ayrı çalışma sayfaları olarak yazar.</p>
           <table class="ref">
             <thead><tr><th>Sütun</th><th>Ad</th><th>Açıklama</th></tr></thead>
@@ -1830,10 +1830,43 @@ function fromExternal(r) { var o = new Array(12); for (var j = 0; j < 12; j++) o
    Açıklama sütunu (bit anlamları vb.) da aynı şekilde başlıktan bulunur: yalnız telemetri ekranında gösterilir, çözüme / .mat'e girmez. */
 var TR_FOLD = { 'ç': 'c', 'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ı': 'i', 'i̇': 'i', 'â': 'a', 'î': 'i', 'û': 'u' };
 function refKey(h) { return String(h || '').toLocaleLowerCase('tr').replace(/i̇|[çşğüöıâîû]/g, function (m) { return TR_FOLD[m]; }).replace(/[^a-z0-9]/g, ''); }
-var DESC_K = /^(aciklama|aciklamalar|aciklamasi|bitaciklama|bitaciklamasi|bitaciklamalari|bitanlam|bitanlami|bitanlamlari|anlam|anlami|anlamlar|anlamlari|description|desc|descriptions|bitdescription|bitdescriptions|bitmeaning|bitmeanings|meaning|not|notlar|note|notes|yorum|comment|comments)$/;
-var REFMIN_K = /^(ref|referans)(min|minimum|alt|altsinir)$|^min(ref|referans)$/, REFMAX_K = /^(ref|referans)(max|maks|maksimum|maximum|ust|ustsinir)$|^(max|maks)(ref|referans)$/;
-function refColIdx(head) { var a = -1, b = -1, d = -1; (head || []).forEach(function (h, i) { var k = refKey(h); if (a < 0 && REFMIN_K.test(k)) a = i; else if (b < 0 && REFMAX_K.test(k)) b = i; else if (d < 0 && DESC_K.test(k)) d = i; }); return a < 0 && b < 0 && d < 0 ? null : { min: a, max: b, desc: d, descHead: d >= 0 ? cellStr(head[d]) : '' }; }
-function stripRef(r, rc) { if (!rc) return { core: r, mn: '', mx: '', ds: '' }; var core = r.filter(function (_, i) { return i !== rc.min && i !== rc.max && i !== rc.desc; }); while (core.length < 12) core.push(''); return { core: core, mn: rc.min >= 0 ? cellStr(r[rc.min]) : '', mx: rc.max >= 0 ? cellStr(r[rc.max]) : '', ds: rc.desc >= 0 ? (r[rc.desc] == null ? '' : String(r[rc.desc]).replace(/\r\n?/g, '\n').trim()) : '' }; }
+/* Başlık adına göre sütun eşleme: başlık satırı tanınırsa (Birim, Index, Değişken, Tip bulunursa) her sütun ADINDAN okunur;
+   sütunların sırası ve araya / sona eklenen başka sütunlar (Ref Min, Ref Max, açıklama, kullanıcının kendi notları …) çözümü
+   etkilemez. Tanınmayan sütunlar yok sayılır ve bildirilir. Başlık tanınmazsa eski konum düzeni kullanılır. */
+var HEAD_KEYS = [
+  [0, /^(birim|birimadi|unit|unitname)$/],
+  [11, /^(etiket|label|tag|grup|group)$/],
+  [1, /^(index|indeks|idx)$/],
+  [2, /^(degisken|degiskenadi|degiskenismi|parametre|parametreadi|variable|name)$/],
+  [3, /^(tip|tur|type|veritipi|datatype)$/],
+  [4, /^(elemansayisi|elemansay|eleman|elemanadedi|elementcount|elements)$/],
+  [5, /^(formul|formula)$/],
+  [6, /^(byteendian|byteendianness|bytesirasi|byteorder)$/],
+  [7, /^(bitendian|bitendianness|bitsirasi|bitorder)$/],
+  [8, /^(orneksayisi|orneksay|ornek|ornekadedi|samples|samplecount)$/],
+  [9, /^(undersampleheader|usheader)$/],
+  [10, /^(isundersample|undersample)$/]
+];
+function isRefMin(k) { var m = /^(ref|referans|reference)(.*)$/.exec(k); return m ? /min|alt|lower|low/.test(m[2]) && !/max|maks|ust|upper|high/.test(m[2]) : /^(min|minimum)(ref|referans)/.test(k); }
+function isRefMax(k) { var m = /^(ref|referans|reference)(.*)$/.exec(k); return m ? /max|maks|ust|upper|high/.test(m[2]) && !/min|alt|lower|low/.test(m[2]) : /^(max|maks|maksimum|maximum)(ref|referans)/.test(k); }
+function isDesc(k) { return /aciklama|anlam|description|meaning|yorum|comment/.test(k) || /^(desc|not|notlar|note|notes)$/.test(k); }
+var REFMIN_K = { test: isRefMin }, REFMAX_K = { test: isRefMax }, DESC_K = { test: isDesc };
+function refColIdx(head) {
+  var a = -1, b = -1, d = -1, pos = []; for (var q = 0; q < 12; q++) pos.push(-1);
+  var unknown = [];
+  (head || []).forEach(function (h, i) {
+    var k = refKey(h); if (!k) return;
+    for (var j = 0; j < HEAD_KEYS.length; j++) if (HEAD_KEYS[j][1].test(k)) { if (pos[HEAD_KEYS[j][0]] < 0) { pos[HEAD_KEYS[j][0]] = i; return; } }
+    if (a < 0 && isRefMin(k)) a = i; else if (b < 0 && isRefMax(k)) b = i; else if (d < 0 && isDesc(k)) d = i; else unknown.push({ i: i, name: cellStr(h) });
+  });
+  var byName = pos[0] >= 0 && pos[1] >= 0 && pos[2] >= 0 && pos[3] >= 0;
+  if (!byName && a < 0 && b < 0 && d < 0) return null;
+  return { min: a, max: b, desc: d, descHead: d >= 0 ? cellStr(head[d]) : '', pos: byName ? pos : null, unknown: byName ? unknown : [], headRow: head };
+}
+// başlık satırı: eski düzende A=Birim / B=Index; ad eşlemesinde sütun sırası serbest (ilk 20 satıra bakılır)
+function findHead(rows) { var h = rows.find(isHeaderRow); if (h) return h; for (var i = 0; i < Math.min(rows.length, 20); i++) { var rc = refColIdx(rows[i]); if (rc && rc.pos) return rows[i]; } return undefined; }
+function descCell(v) { return v == null ? '' : String(v).replace(/\r\n?/g, '\n').trim(); }
+function stripRef(r, rc) { if (!rc) return { core: r, mn: '', mx: '', ds: '' }; var core = r.filter(function (_, i) { return i !== rc.min && i !== rc.max && i !== rc.desc; }); while (core.length < 12) core.push(''); return { core: core, mn: rc.min >= 0 ? cellStr(r[rc.min]) : '', mx: rc.max >= 0 ? cellStr(r[rc.max]) : '', ds: rc.desc >= 0 ? descCell(r[rc.desc]) : '' }; }
 TP.refColIdx = refColIdx;
 function toExternal(r) { var o = XLSX_ORDER.map(function (i) { return r[i] == null ? '' : r[i]; }); if (!o[14] && !(r.length > 14)) { o.length = 14; if (!o[12] && !o[13] && !(r.length > 12)) o.length = 12; } return o; }
 function idxLike(s) { var x = parseIndex(cellStr(s)); return !x.error && !x.blank; }
@@ -1844,7 +1877,14 @@ function hasLabelCol(rows) {
   return false;
 }
 function toInternal(rows, lab, rc) {
-  if (rc === undefined) { var hr = rows.find(isHeaderRow); rc = hr ? refColIdx(hr) : null; }
+  if (rc === undefined) { var hr = findHead(rows); rc = hr ? refColIdx(hr) : null; }
+  if (rc && rc.pos) return rows.map(function (r) {   // başlık adıyla eşleme
+    var hd = isHeaderRow(r) || r === rc.headRow, o = [];
+    for (var k = 0; k < 12; k++) o.push(rc.pos[k] >= 0 ? cellStr(r[rc.pos[k]]) : '');
+    if (hd) { o = TP.TEMPLATE_COLUMNS.slice(0, 12); o.push('Ref Min', 'Ref Max', rc.descHead || 'Açıklama'); return o; }
+    o.push(rc.min >= 0 ? cellStr(r[rc.min]) : '', rc.max >= 0 ? cellStr(r[rc.max]) : '', rc.desc >= 0 ? descCell(r[rc.desc]) : '');
+    return o;
+  });
   return rows.map(function (r) {
     var sr = stripRef(r, rc), c = sr.core;
     var o = lab ? fromExternal(c) : c.slice(0, 11).concat(['']);
@@ -1855,10 +1895,12 @@ function toInternal(rows, lab, rc) {
   });
 }
 TP.readTemplateFile = function (name, u8) {
-  if (/\.(csv|txt)$/i.test(name)) { var cr = trimRows(parseCsv(utf8(u8)).map(padRow)); return toInternal(cr, hasLabelCol(cr.map(function (r) { return stripRef(r, refColIdx(cr.find(isHeaderRow))).core; }))); }
+  TP.lastTemplateInfo = { byName: false, unknown: [], cols: [] };
+  function note(rc) { if (!rc) return; if (rc.pos) TP.lastTemplateInfo.byName = true; rc.unknown.forEach(function (x) { if (TP.lastTemplateInfo.unknown.indexOf(x.name) < 0) TP.lastTemplateInfo.unknown.push(x.name); }); [['Ref Min', rc.min], ['Ref Max', rc.max], [rc.descHead || 'Açıklama', rc.desc]].forEach(function (x) { if (x[1] >= 0 && TP.lastTemplateInfo.cols.indexOf(x[0]) < 0) TP.lastTemplateInfo.cols.push(x[0]); }); }
+  if (/\.(csv|txt)$/i.test(name)) { var cr = trimRows(parseCsv(utf8(u8)).map(padRow)), crh = findHead(cr), crc = crh ? refColIdx(crh) : null; note(crc); return toInternal(cr, crc && crc.pos ? true : hasLabelCol(cr.map(function (r) { return stripRef(r, crc).core; })), crc); }
   var all = readXlsxBook(u8).map(function (sh) { return { name: sh.name, rows: trimRows(sh.rows.map(padRow)) }; });
   // ref sütunları her sayfanın kendi başlığından (başlıksız sayfa: ilk başlıklı sayfanınki)
-  var rc0 = null; all.forEach(function (sh) { var hr = sh.rows.find(isHeaderRow); sh.rc = hr ? refColIdx(hr) : undefined; if (rc0 == null && sh.rc) rc0 = sh.rc; });
+  var rc0 = null; all.forEach(function (sh) { var hr = findHead(sh.rows); sh.rc = hr ? refColIdx(hr) : undefined; note(sh.rc); if (rc0 == null && sh.rc) rc0 = sh.rc; });
   var lab = hasLabelCol([].concat.apply([], all.map(function (sh) { return sh.rows.map(function (r) { return stripRef(r, sh.rc || rc0).core; }); })));
   all.forEach(function (sh) { sh.rows = toInternal(sh.rows, lab, sh.rc !== undefined ? sh.rc : rc0); });
   var book = all.filter(function (sh) { return sh.rows.some(function (r) { return r.some(Boolean) && !isHeaderRow(r); }); });
@@ -5667,6 +5709,12 @@ function indexFrames(files, where, onProgress) {
   return { promise: p, cancel: function () { if (cancel) cancel(); } };
 }
 var ixJob = null;
+// şablon okunurken sütunların nasıl eşlendiği işlem kaydına yazılır (yanlış sütun okunmasın diye görünür olsun)
+function tplInfoLog(name) {
+  var inf = TP.lastTemplateInfo; if (!inf) return;
+  uiLog('BİLGİ', name + ': sütunlar ' + (inf.byName ? 'başlık adlarından eşlendi (sıra ve ek sütunlar çözümü etkilemez)' : 'konumdan okundu (A Birim, B Etiket, C Index …)') + (inf.cols.length ? '; ek sütunlar: ' + inf.cols.join(', ') : ''));
+  if (inf.unknown.length) uiLog('UYARI', name + ': tanınmayan ' + inf.unknown.length + ' sütun yok sayıldı: ' + inf.unknown.slice(0, 12).join(', ') + (inf.unknown.length > 12 ? ' …' : ''));
+}
 function ensureIndexes() {
   // çözüm sürerken çerçeve sayımı yapılmaz: aynı dosyayı ikinci kez okuyup (ağ paylaşımında iki kat trafik) çözümle CPU paylaşırdı
   // yarıda kalan sayım çözüm bitince kendiliğinden yeniden başlamaz (ardından yapılan .mat kaydıyla da yarışmasın): aralık seçmek
@@ -5936,7 +5984,7 @@ $('#tplInput').onchange = async function () {
   if (!f || tplTarget < 0) return;
   var i = tplTarget;
   try {
-    var rows = TP.readTemplateFile(f.name, new Uint8Array(await f.arrayBuffer()));
+    var rows = TP.readTemplateFile(f.name, new Uint8Array(await f.arrayBuffer())); tplInfoLog(f.name);
     var ft = S.frameTypes[i];
     ft.templateRows = rows; ft.templateName = f.name; ft.loadedAt = new Date().toISOString();
     onChanged(true);
@@ -5954,7 +6002,7 @@ async function addTemplates(list) {
   for (var q = 0; q < list.length; q++) {
     var f = list[q];
     try {
-      var rows = TP.readTemplateFile(f.name, new Uint8Array(await f.arrayBuffer()));
+      var rows = TP.readTemplateFile(f.name, new Uint8Array(await f.arrayBuffer())); tplInfoLog(f.name);
       var i = S.frameTypes.findIndex(function (ft) { return ft.templateName && ft.templateName.toLowerCase() === f.name.toLowerCase(); });
       if (i < 0) i = S.frameTypes.findIndex(function (ft) { return !ft.templateRows; });
       if (i < 0) {

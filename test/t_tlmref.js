@@ -53,6 +53,25 @@ async function readMat(u8) { const m = await MAT.open(memFile(Buffer.from(u8)));
   ok(Array.from(M).join() === '1,6,10,20', 'kesim birleşimi (çakışan / bitişik): ' + Array.from(M).join());
   ok(B.obc.temp_ref && B.obc.temp_aralikDisi && B.obc.temp_aralikDisi.d.length === 2 * K, 'birim .mat da aynı alanlar');
   ok(B.obc.uptime_ref && isNaN(B.obc.uptime_ref.d[1]) && !B.obc.uptime_aralikDisi, 'tek taraflı ref: üst NaN, aralık dışı yok');
+  // 2b) kullanıcı şablonu: sütunlar başlık ADINDAN eşlenir — araya eklenen ek / tanınmayan sütunlar, farklı yazımlı başlıklar ve
+  //     karışık sütun sırası çözümü değiştirmez (2.87–2.88'de konumdan kayma oluyordu)
+  const csvOf = rows => rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(',')).join('\n') + '\n';
+  for (const VAR of ['mid', 'shuffle']) {
+    const S2 = JSON.parse(JSON.stringify(S0));
+    S2.frameTypes.forEach(ft => {
+      const ext = ft.templateRows.map(r => [0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => r[i] == null ? '' : r[i]));
+      ext.forEach((r, i) => {
+        const add = i === 0 ? ['Referans Minimum (Ref Min)', 'Referans Maksimum (Ref Max)', 'Bit Anlamları', 'Kendi notum'] : (i % 3 === 0 ? ['-1e12', '1e12', '0: a\n1: b', 'xx'] : ['', '', '', '']);
+        if (VAR === 'mid') { r.splice(2, 0, add[3]); r.splice(5, 0, add[0]); r.splice(9, 0, add[1]); r.push(add[2]); }
+        else { const o = [r[3], r[0], add[0], r[4], r[2], r[5], add[2], r[1], r[6], r[7], r[8], add[1], r[9], r[10], r[11], add[3]]; r.length = 0; r.push(...o); }
+      });
+      ft.templateRows = TP.readTemplateFile('t.csv', Buffer.from(csvOf(ext)));
+    });
+    ok(TP.lastTemplateInfo.byName && TP.lastTemplateInfo.unknown.includes('Kendi notum'), VAR + ': başlık adıyla eşlendi, tanınmayan sütun bildirildi');
+    const C = await run(S2), ka = Object.keys(A.tum).sort(), kc = Object.keys(C.tum).filter(k => !/_ref$|_aralikDisi$/.test(k)).sort();
+    const same = ka.length === kc.length && ka.every(k => C.tum[k] && C.tum[k].d.length === A.tum[k].d.length && C.tum[k].d.every((v, i) => v === A.tum[k].d[i] || (v !== v && A.tum[k].d[i] !== A.tum[k].d[i])));
+    ok(same, VAR + ': ek sütunlu şablonla çözüm, ek sütunsuz çözümle birebir aynı (' + kc.length + ' / ' + ka.length + ' değişken)');
+  }
   // 3) MATView oturumu: sütunlarda ref ve sayı
   let done = null; const host = TP.createHost(m => { if (m.t === 'done' || m.t === 'error') done = m; });
   await host({ cmd: 'start', settings: S1, files: [bin], folderName: 'x', mode: 'concat', collect: true });
