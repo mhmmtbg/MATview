@@ -38,12 +38,19 @@ const MLAB = (() => {
   };
   const clone = v => {
     if (v instanceof M) { const o = new M(v.r, v.c, v.re.slice(), v.im ? v.im.slice() : null, v.t); if (v.nd) o.nd = v.nd.slice(); if (v.s) o.s = true; return o; }
+    if (v && v.uo) return ML_cloneObj(v);
     if (v && v.obj) return v;   // tablo / datetime / duration / cfit: değişmez nesneler
     if (isCell(v)) { const o = {cell: true, r: v.r, c: v.c, v: v.v.slice()}; for (const e of o.v) if (e) e._o = null; return o; }
     if (isSA(v)) { const o = {sa: true, r: v.r, c: v.c, v: v.v.map(s => { const q = Object.assign(Object.create(null), s); for (const k in q) if (q[k]) q[k]._o = null; return q; })}; return o; }
     return v;
   };
-  const sizeOf = v => v instanceof M ? (v.nd ? v.nd.slice() : [v.r, v.c]) : isCell(v) || isSA(v) || (v && v.obj) ? [v.r, v.c] : [1, 1];
+  // sınıf nesnesi: değer sınıfı → özellikler kopyalanır (paylaşımlı işaretlenir), handle → aynı nesne
+  const ML_cloneObj = v => {
+    if (v.arr) return Object.assign({}, v, {v: v.v.map(e => { if (e) e._o = null; return e; }), _o: undefined});
+    if (v.cls.handle) return v;
+    const o = Object.assign({}, v, {p: Object.assign(Object.create(null), v.p), _o: undefined}); for (const k in o.p) if (o.p[k] && typeof o.p[k] === 'object') o.p[k]._o = null; return o;
+  };
+  const sizeOf = v => v instanceof M ? (v.s && v.t === 'c' ? [1, 1] : v.nd ? v.nd.slice() : [v.r, v.c]) : isCell(v) || isSA(v) || (v && v.obj) ? [v.r, v.c] : [1, 1];
   const numelOf = v => sizeOf(v).reduce((a, b) => a * b, 1);
   // N-boyutlu: nd = [d1, d2, d3, ...] (sondaki 1'ler atılmış, en az 3 öğe); r = d1, c = d2*d3*...
   const setDims = (m, d) => { d = d.slice(); while (d.length > 2 && d[d.length - 1] === 1) d.pop(); while (d.length < 2) d.push(1); m.r = d[0]; m.c = d.slice(1).reduce((a, b) => a * b, 1); m.nd = d.length > 2 ? d : undefined; return m; };
@@ -61,13 +68,17 @@ const MLAB = (() => {
   }
 
   /* ---------- sözcük çözümleyici ---------- */
+  const CMDS = new Set(['cd', 'ls', 'dir', 'load', 'save', 'who', 'whos', 'hold', 'close', 'clear', 'clc', 'format', 'warning', 'grid', 'axis', 'box', 'figure', 'clf', 'more', 'clearvars', 'disp_off', 'pkg', 'drawnow', 'shg', 'colormap', 'cla', 'colorbar', 'zoom', 'pause']);
   const KW = new Set(['if', 'elseif', 'else', 'end', 'for', 'parfor', 'while', 'switch', 'case', 'otherwise', 'try', 'catch', 'break', 'continue', 'return', 'function', 'global', 'persistent', 'endif', 'endfor', 'endwhile', 'endfunction', 'endswitch', 'end_try_catch', 'do', 'until']);
+  // 0xFF / 0b101 değişmezlerinin sınıfı: ek (u8, s16 …) ya da sığan en küçük işaretsiz tamsayı (MATLAB R2019b+)
+  function litClass(src, j, bits) { const m = /^([us])(8|16|32|64)\b/.exec(src.slice(j, j + 4)); if (m) return [(m[1] === 'u' ? 'u' : 'i') + m[2], j + m[0].length]; return [bits <= 8 ? 'u8' : bits <= 16 ? 'u16' : bits <= 32 ? 'u32' : 'u64', j]; }
   function lex(src) {
     const toks = [], stack = []; let i = 0, line = 1, sp = false;
     const n = src.length; const push = (k, v, extra) => { const t = Object.assign({k, v, line, sp}, extra); toks.push(t); sp = false; return t; };
     const prevEnds = () => { const p = toks[toks.length - 1]; if (!p) return false; return p.k === 'num' || p.k === 'imag' || p.k === 'str' || p.k === 'id' || (p.k === 'op' && (p.v === ')' || p.v === ']' || p.v === '}' || p.v === "'" || p.v === ".'")) || (p.k === 'kw' && p.v === 'end' && stack.length > 0); };
     const inMat = () => stack.length && (stack[stack.length - 1] === '[' || stack[stack.length - 1] === '{');
-    let lineStart = true;
+    let lineStart = true, decl = false;   // decl: properties / arguments / events / enumeration bloğu içinde (komut sözdizimi yok)
+    const isCls = /^[ \t]*classdef\b/m.test(src), hasFn = isCls || /\bfunction\b/.test(src);
     while (i < n) {
       const c = src[i];
       // blok yorum: satır başında %{ ... %}
@@ -93,7 +104,8 @@ const MLAB = (() => {
       if (startsValue()) { const s0 = sp; push('op', ','); sp = s0; }
       if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] || ''))) {
         let j = i;
-        if (c === '0' && (src[i + 1] === 'x' || src[i + 1] === 'X') && /[0-9a-fA-F]/.test(src[i + 2] || '')) { j = i + 2; while (/[0-9a-fA-F]/.test(src[j] || '')) j++; push('num', parseInt(src.slice(i + 2, j), 16)); i = j; continue; }
+        if (c === '0' && (src[i + 1] === 'x' || src[i + 1] === 'X') && /[0-9a-fA-F]/.test(src[i + 2] || '')) { j = i + 2; while (/[0-9a-fA-F]/.test(src[j] || '')) j++; const [cl, j2] = litClass(src, j, (j - i - 2) * 4); push('num', parseInt(src.slice(i + 2, j), 16), {cls: cl}); i = j2; continue; }
+        if (c === '0' && (src[i + 1] === 'b' || src[i + 1] === 'B') && /[01]/.test(src[i + 2] || '')) { j = i + 2; while (/[01]/.test(src[j] || '')) j++; const [cl, j2] = litClass(src, j, j - i - 2); push('num', parseInt(src.slice(i + 2, j), 2), {cls: cl}); i = j2; continue; }
         while (/[0-9]/.test(src[j] || '')) j++;
         if (src[j] === '.' && !'*/\\^\''.includes(src[j + 1] || ' ') && !(src[j + 1] === '.' && src[j + 2] === '.')) { j++; while (/[0-9]/.test(src[j] || '')) j++; }
         if ((src[j] === 'e' || src[j] === 'E' || src[j] === 'd' || src[j] === 'D') && (/[0-9]/.test(src[j + 1] || '') || ((src[j + 1] === '+' || src[j + 1] === '-') && /[0-9]/.test(src[j + 2] || '')))) { j += 2; while (/[0-9]/.test(src[j] || '')) j++; }
@@ -105,12 +117,27 @@ const MLAB = (() => {
         let j = i + 1; while (/[A-Za-z0-9_]/.test(src[j] || '')) j++;
         const w = src.slice(i, j);
         const prev = toks[toks.length - 1];
+        const stStart = !stack.length && (!prev || prev.k === 'nl' || (prev.k === 'op' && (prev.v === ';' || prev.v === ',')) || (prev.k === 'kw' && /^(else|try|otherwise)$/.test(prev.v)));
+        if (stStart && (!prev || prev.k === 'nl')) {
+          if (w === 'end') decl = false;
+          else if ((w === 'arguments' && hasFn || isCls && /^(properties|events|enumeration)$/.test(w)) && /^[ \t]*(\([^\n]*\))?[ \t\r]*(%[^\n]*)?(\n|$)/.test(src.slice(j, j + 400))) decl = true;
+        }
         if (KW.has(w) && !(prev && prev.k === 'op' && prev.v === '.' )) push('kw', w === 'endif' || w === 'endfor' || w === 'endwhile' || w === 'endfunction' || w === 'endswitch' || w === 'end_try_catch' ? 'end' : (w === 'parfor' ? 'for' : w), {raw: w});
         else push('id', w);
         // komut sözdizimi (yol argümanlı): cd ..\veri, ls *.mat, dir C:\Test
         if ((w === 'cd' || w === 'ls' || w === 'dir' || w === 'load' || w === 'save' || w === 'who' || w === 'whos') && !stack.length && (!prev || prev.k === 'nl' || (prev.k === 'op' && (prev.v === ';' || prev.v === ',')))) {
           let k = j; while (src[k] === ' ' || src[k] === '\t') k++;
           if (k > j && k < n && !/[\n\r;,%=(]/.test(src[k])) { let e = k; while (e < n && !/[\n\r;,%]/.test(src[e])) e++; let raw = src.slice(k, e).trim(); if (/^(cd|ls|dir)$/.test(w) && /^'.*'$|^".*"$/.test(raw)) raw = raw.slice(1, -1); push('str', raw, {sp: true, raw: true}); i = e; continue; }
+        }
+        // genel komut sözdizimi: "ad sözcük …" = ad('sözcük', …) (MATLAB'daki gibi; ifade olarak geçerli bir karşılığı yoktur)
+        if (stStart && !decl && !KW.has(w) && (src[j] === ' ' || src[j] === '\t') && !(isCls && w === 'classdef') && !(isCls && /^(methods|properties|events|enumeration)$/.test(w))) {
+          let k = j; while (src[k] === ' ' || src[k] === '\t') k++;
+          const c2 = src[k] || '';
+          if (/[A-Za-z_0-9]/.test(c2) || (c2 === '-' && CMDS.has(w) && /[A-Za-z]/.test(src[k + 1] || '')) || (c2 === "'" && /^'[^'\n]*'[ \t]*([;,%\r\n]|$)/.test(src.slice(k, k + 300)))) {
+            let e = k, q = ''; while (e < n && src[e] !== '\n' && src[e] !== '\r' && (q || !/[;,%]/.test(src[e]))) { if (q) { if (src[e] === q) q = ''; } else if (src[e] === "'") q = "'"; e++; }
+            const raw = src.slice(k, e).trim();
+            if (!/^=(?!=)/.test(raw)) { push('str', raw, {sp: true, cmd: true}); i = e; continue; }
+          }
         }
         i = j; continue;
       }
@@ -130,7 +157,7 @@ const MLAB = (() => {
         else if ((two === '+=' || two === '-=' || two === '*=' || two === '/=') && inMat()) { }
         else { push('op', two === '!=' ? '~=' : two); i += 2; continue; }
       }
-      if ('+-*/\\^<>=&|~!:,;.@'.includes(c)) { push('op', c === '!' ? '~' : c); i++; continue; }
+      if ('+-*/\\^<>=&|~!:,;.@?'.includes(c)) { push('op', c === '!' ? '~' : c); i++; continue; }
       if (c === "'") { push('op', "'"); i++; continue; }
       if (c === '(' || c === '[' || c === '{') { stack.push(c); push('op', c); i++; continue; }
       if (c === ')' || c === ']' || c === '}') { stack.pop(); push('op', c); i++; continue; }
@@ -141,9 +168,15 @@ const MLAB = (() => {
   }
 
   /* ---------- ayrıştırıcı ---------- */
-  const CMDS = new Set(['cd', 'ls', 'dir', 'load', 'save', 'who', 'whos', 'hold', 'close', 'clear', 'clc', 'format', 'warning', 'grid', 'axis', 'box', 'figure', 'clf', 'more', 'clearvars', 'disp_off', 'pkg', 'drawnow', 'shg', 'colormap', 'cla', 'colorbar', 'zoom', 'pause']);
+  /* İşlevler end ile bitiyorsa iç içe işlev (nested) olabilir; bitmiyorsa (eski biçim) her "function" öncekini kapatır. Önce end'li biçim denenir. */
   function parse(src) {
-    const toks = lex(src); let p = 0; const funcs = [];
+    const toks = lex(src);
+    if (!toks.some(t => t.k === 'kw' && t.v === 'function')) return parse1(toks, true);
+    let e1; try { return parse1(toks, true); } catch (e) { if (!(e instanceof MLError)) throw e; e1 = e; }
+    try { return parse1(toks, false); } catch (e) { throw e instanceof MLError && e1.eof ? e : e1; }
+  }
+  function parse1(toks, nestOK) {
+    let p = 0; const funcs = [], classes = [], fnStack = [];
     const T = () => toks[p], at = (k, v) => toks[p].k === k && (v === undefined || toks[p].v === v), isOp = v => toks[p].k === 'op' && toks[p].v === v;
     const next = () => toks[p++];
     const expectOp = v => { if (!isOp(v)) err(`'${v}' bekleniyordu (bulunan: '${toks[p].v === '\n' ? 'satır sonu' : toks[p].v}')`, toks[p].line); return next(); };
@@ -152,7 +185,7 @@ const MLAB = (() => {
       const body = [];
       for (;;) {
         skipNl();
-        const t = T(); if (t.k === 'eof') { if (stops.includes('eof')) return body; err('Beklenmeyen dosya sonu: eksik end?', t.line); }
+        const t = T(); if (t.k === 'eof') { if (stops.includes('eof')) return body; { const e = new MLError('Beklenmeyen dosya sonu: eksik end?', t.line); e.eof = true; throw e; } }
         if (t.k === 'kw' && stops.includes(t.v)) return body;
         const s = parseStmt(); if (s) body.push(s);
       }
@@ -172,7 +205,7 @@ const MLAB = (() => {
           case 'if': { p++; const conds = []; let els = null; let c = parseExpr(); let b = parseBlock(['elseif', 'else', 'end']); conds.push([c, b]);
             for (;;) { const k = T(); if (k.v === 'elseif') { p++; c = parseExpr(); b = parseBlock(['elseif', 'else', 'end']); conds.push([c, b]); } else if (k.v === 'else') { p++; els = parseBlock(['end']); } else { p++; break; } }
             return {t: 'if', conds, els, line}; }
-          case 'for': { p++; const paren = isOp('('); if (paren) p++; const v = parsePostfixLV(); expectOp('='); const e = parseExpr(); if (paren && isOp(')')) p++; const body = parseBlock(['end']); p++; return {t: 'for', v, e, body, line}; }
+          case 'for': { p++; const paren = isOp('('); if (paren) p++; const v = parsePostfixLV(); expectOp('='); const e = parseExpr(); if (paren && isOp(',')) { p++; parseExpr(); } if (paren && isOp(')')) p++; const body = parseBlock(['end']); p++; return {t: 'for', v, e, body, line}; }
           case 'while': { p++; const c = parseExpr(); const body = parseBlock(['end']); p++; return {t: 'while', c, body, line}; }
           case 'do': { p++; const body = parseBlock(['until']); p++; const c = parseExpr(); return {t: 'dountil', c, body, line}; }
           case 'switch': { p++; const e = parseExpr(); skipNl(); const cases = []; let other = null;
@@ -188,6 +221,13 @@ const MLAB = (() => {
           case 'function': parseFunction(); return null;
           default: err(`Beklenmeyen anahtar sözcük: ${t.raw || t.v}`, line);
         }
+      }
+      if (t.k === 'id' && t.v === 'classdef' && (toks[p + 1].k === 'id' || (toks[p + 1].k === 'op' && toks[p + 1].v === '('))) { classes.push(parseClass()); return null; }
+      if (t.k === 'id' && t.v === 'spmd' && toks[p + 1].k === 'nl') { p++; const body = parseBlock(['end']); p++; return {t: 'if', conds: [[{t: 'num', v: 1}, body]], els: null, line}; }
+      if (t.k === 'id' && toks[p + 1].k === 'str' && toks[p + 1].cmd) {
+        const words = (toks[p + 1].v.match(/(?:'[^']*'|[^\s'])+/g) || []).map(x => x.replace(/'([^']*)'/g, '$1')); p += 2;
+        const known = CMDS.has(t.v); let pr = false; if (known) endStmtLoose(); else pr = endStmt();
+        return {t: 'expr', e: {t: 'call', f: {t: 'id', n: t.v, line}, args: words.map(v => ({t: 'str', v})), line}, print: pr, line, cmd: true};
       }
       // komut sözdizimi: hold on, close all, format long
       if (t.k === 'id' && CMDS.has(t.v)) {
@@ -216,7 +256,7 @@ const MLAB = (() => {
     function endStmtLoose() { if (isOp(';') || isOp(',')) p++; else if (at('nl')) p++; }
     function isLV(e) { return e.t === 'id' || ((e.t === 'call' || e.t === 'cidx' || e.t === 'field') && isLV(e.f || e.a)); }
     function parsePostfixLV() { const e = parsePrimaryPost(); if (!isLV(e)) err('Geçersiz döngü değişkeni', T().line); return e; }
-    function parseFunction() {
+    function parseFunction(into) {
       const line = T().line; p++;   // function
       let outs = [], name, ins = [], defs = null;
       // [o1,o2] = ad(...)  |  o = ad(...)  |  ad(...)
@@ -224,9 +264,54 @@ const MLAB = (() => {
       else { const a = next().v; if (isOp('=')) { p++; outs = [a]; name = next().v; } else name = a; }
       while (isOp('.')) { p++; name += '.' + next().v; }
       if (isOp('(')) { p++; while (!isOp(')')) { if (isOp(',')) { p++; continue; } if (isOp('~')) { p++; ins.push('~'); continue; } const t = next(); ins.push(t.v); if (isOp('=')) { p++; const save = inMatrix, sv2 = inIndexCtx; inMatrix = 0; inIndexCtx = 0; (defs || (defs = []))[ins.length - 1] = parseExpr(); inMatrix = save; inIndexCtx = sv2; } } p++; }
-      const body = parseBlock(['end', 'function', 'eof']);
+      const fn = {name, ins, outs, body: null, line, defs, argBlocks: null, nested: []};
+      while (skipNl(), at('id', 'arguments') && (toks[p + 1].k === 'nl' || (toks[p + 1].k === 'op' && toks[p + 1].v === '('))) (fn.argBlocks || (fn.argBlocks = [])).push(parseArgBlock());
+      const parent = fnStack[fnStack.length - 1]; fnStack.push(fn);
+      fn.body = nestOK ? parseBlock(['end']) : parseBlock(['end', 'function', 'eof']);
+      fnStack.pop(); fn.endLine = T().line;
       if (T().k === 'kw' && T().v === 'end') p++;
-      funcs.push({name, ins, outs, body, line, defs});
+      if (into) into.push(fn); else if (parent) parent.nested.push(fn); else funcs.push(fn);
+    }
+    // ad[.ad2] [(boyutlar)] [sınıf] [{doğrulayıcılar}] [= varsayılan] — arguments ve properties blokları
+    function parseDecl() {
+      const d = {name: next().v, line: toks[p - 1].line}; if (toks[p - 1].k !== 'id') err('Ad bekleniyordu', d.line);
+      if (isOp('.')) { p++; if (isOp('?')) { p++; d.fromClass = next().v; } else d.sub = next().v; }
+      if (isOp('(')) { p++; d.dims = parseArgs(')'); }
+      if (at('id')) { d.cls = next().v; while (isOp('.')) { p++; d.cls += '.' + next().v; } }
+      if (isOp('{')) { p++; d.valid = parseArgs('}'); }
+      if (isOp('=')) { p++; d.def = parseExpr(); }
+      if (isOp(';') || isOp(',')) p++; else if (!at('nl') && !at('eof') && !at('kw')) err(`Beklenmeyen simge: '${T().v}'`, T().line);
+      return d;
+    }
+    function parseAttrs() {   // (Access = private, Static, ~Hidden)
+      const o = Object.create(null); if (!isOp('(')) return o; p++;
+      while (!isOp(')')) {
+        if (isOp(',')) { p++; continue; } let neg = false; if (isOp('~')) { p++; neg = true; }
+        const k = String(next().v).toLowerCase(); let v = !neg;
+        if (isOp('=')) { p++; if (at('id')) { v = next().v; if (v === 'true') v = true; else if (v === 'false') v = false; } else if (at('str')) v = next().v; else { parseExpr(); v = 'protected'; } }
+        o[k] = v;
+      }
+      p++; return o;
+    }
+    function parseArgBlock() { p++; const a = parseAttrs(), items = []; for (;;) { skipNl(); if (at('kw', 'end')) { p++; break; } if (at('eof')) err('arguments bloğu kapanmamış', T().line); items.push(parseDecl()); } return {attrs: a, items}; }
+    function parseClass() {
+      const line = T().line; p++; const c = {attrs: parseAttrs(), name: next().v, supers: [], props: [], methods: [], events: [], enums: [], line};
+      const dotted = () => { let n = next().v; while (isOp('.')) { p++; n += '.' + next().v; } return n; };
+      if (isOp('<')) { p++; c.supers.push(dotted()); while (isOp('&')) { p++; c.supers.push(dotted()); } }
+      for (;;) {
+        skipNl(); const t = T(); if (t.k === 'kw' && t.v === 'end') { p++; break; }
+        if (t.k !== 'id' || !/^(properties|methods|events|enumeration)$/.test(t.v)) err(t.k === 'eof' ? 'classdef kapanmamış: eksik end?' : `classdef içinde beklenmeyen: '${t.v}'`, t.line);
+        p++; const at0 = parseAttrs();
+        for (;;) {
+          skipNl(); if (at('kw', 'end')) { p++; break; } if (at('eof')) err(t.v + ' bloğu kapanmamış', t.line);
+          if (t.v === 'properties') { const d = parseDecl(); d.attrs = at0; c.props.push(d); }
+          else if (t.v === 'events') c.events.push(next().v);
+          else if (t.v === 'enumeration') { const e = {name: next().v, args: [], line: T().line}; if (isOp('(')) { p++; e.args = parseArgs(')'); } c.enums.push(e); }
+          else if (at('kw', 'function')) { const L = []; parseFunction(L); L[0].attrs = at0; c.methods.push(L[0]); }
+          else { let nm = null; while (!at('nl') && !at('eof') && !isOp(';')) { if (at('id') && toks[p + 1].k === 'op' && toks[p + 1].v === '(') nm = T().v; else if (at('id') && !nm) nm = T().v; if (isOp('(')) { let q = 0; do { if (isOp('(')) q++; if (isOp(')')) q--; p++; } while (q > 0 && !at('eof')); continue; } p++; } if (nm) c.methods.push({name: nm, ins: [], outs: [], body: [], line: t.line, nested: [], attrs: at0, sig: true}); }
+        }
+      }
+      return c;
     }
     /* ifade — öncelik: || && | & karşılaştırma : + - * / unary ^ */
     function parseExpr() { return parseOrOr(); }
@@ -249,7 +334,7 @@ const MLAB = (() => {
     function parseAdd() { let a = parseMul(); while (at('op') && (T().v === '+' || T().v === '-') && !(toks[p + 1].k === 'op' && toks[p + 1].v === '=' ) ) { const o = next(); a = bin(o.v, a, parseMul(), o.line); } return a; }
     function parseMul() { let a = parseUnary(); while (at('op') && ['*', '/', '.*', './', '\\', '.\\'].includes(T().v)) { const o = next(); a = bin(o.v, a, parseUnary(), o.line); } return a; }
     function parseUnary() {
-      if (at('op') && (T().v === '-' || T().v === '+' || T().v === '~')) { const o = next(); const a = parseUnary(); if (o.v === '+') return a; if (o.v === '-' && a.t === 'num') return {t: 'num', v: -a.v}; return {t: 'un', op: o.v, a, line: o.line}; }
+      if (at('op') && (T().v === '-' || T().v === '+' || T().v === '~')) { const o = next(); const a = parseUnary(); if (o.v === '+') return a; if (o.v === '-' && a.t === 'num' && !a.cls) return {t: 'num', v: -a.v}; return {t: 'un', op: o.v, a, line: o.line}; }
       return parsePower();
     }
     function parsePower() {
@@ -269,6 +354,7 @@ const MLAB = (() => {
       while (!isOp(close)) {
         if (isOp(',')) { p++; continue; }
         if (isOp(':') && (toks[p + 1].k === 'op' && (toks[p + 1].v === close || toks[p + 1].v === ','))) { p++; args.push({t: 'colon'}); continue; }
+        if (close === ')' && at('id') && toks[p + 1].k === 'op' && toks[p + 1].v === '=') { args.push({t: 'str', v: T().v, dq: true}); p += 2; args.push(parseExpr()); continue; }   // f(ad=değer)
         args.push(parseExpr());
         if (!isOp(',') && !isOp(close)) err(`'${close}' veya ',' bekleniyordu`, T().line);
       }
@@ -283,6 +369,7 @@ const MLAB = (() => {
           if (t.v === '{' && !(inMatrix > 0 && t.sp)) { p++; const saveM = inMatrix; inMatrix = 0; const args = parseArgs('}'); inMatrix = saveM; e = {t: 'cidx', f: e, args, line: t.line}; continue; }
           if (t.v === '.' && toks[p + 1].k === 'id' && !(inMatrix > 0 && t.sp)) { p += 2; e = {t: 'field', a: e, name: toks[p - 1].v, line: t.line}; continue; }
           if (t.v === '.' && toks[p + 1].k === 'op' && toks[p + 1].v === '(') { p += 2; const x = parseExpr(); expectOp(')'); e = {t: 'field', a: e, dyn: x, line: t.line}; continue; }
+          if (t.v === '@' && !t.sp && e.t === 'id' && toks[p + 1].k === 'id' && !(inMatrix > 0)) { p++; let c = next().v; while (isOp('.') && toks[p + 1].k === 'id') { p++; c += '.' + next().v; } e = {t: 'super', n: e.n, cls: c, line: t.line}; continue; }   // obj@Üst(…), yöntem@Üst(obj, …)
           if (t.v === "'" || t.v === ".'") { p++; e = {t: 'post', op: t.v, a: e, line: t.line}; continue; }
         }
         break;
@@ -307,7 +394,7 @@ const MLAB = (() => {
     function parsePrimary() {
       const t = T();
       switch (t.k) {
-        case 'num': p++; return {t: 'num', v: t.v};
+        case 'num': p++; return t.cls ? {t: 'num', v: t.v, cls: t.cls} : {t: 'num', v: t.v};
         case 'imag': p++; return {t: 'imag', v: t.v};
         case 'str': p++; return t.dq ? {t: 'str', v: t.v, dq: true} : {t: 'str', v: t.v};
         case 'id': p++; return {t: 'id', n: t.v, line: t.line};
@@ -323,12 +410,13 @@ const MLAB = (() => {
             return {t: 'fh', name, line: t.line};
           }
           if (t.v === ':') { p++; return {t: 'colon'}; }
+          if (t.v === '?') { p++; let c = next().v; while (isOp('.')) { p++; c += '.' + next().v; } return {t: 'meta', cls: c}; }
           break;
       }
       err(`Beklenmeyen simge: '${t.v === '\n' ? 'satır sonu' : t.v}'`, t.line);
     }
     const body = parseBlock(['eof']);
-    return {body, funcs};
+    return {body, funcs, classes};
   }
 
   return {M, MLError, err, lex, parse, setDims, num, cplx, bool, zeros, rowv, colv, str, empty, isM, isStr, toStr, rowStr, cell, isCell, isSA, isFH, scalarOf, isTrue, clone, sizeOf, numelOf, classOf, castM, castVal, round0, isInt, INT, INTNAME, CLSNAME};

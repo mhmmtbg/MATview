@@ -159,7 +159,7 @@
       const desc = descendants(it, fo); if (!fo.guide && !desc.some(o => o.type !== 'axes')) continue;
       const objs = [fo, ...desc].map(o => { const p = o.props, q = {}; for (const k in p) { const v = p[k]; if (k === 'UserData' || /Fcn$|Callback$/.test(k)) continue; if (k === 'Data') q[k] = plainData(v); else if (/^(String|Title|Name|Tag|Style|Enable|Visible|Units|FontWeight|HorizontalAlignment|TooltipString)$/.test(k)) q[k] = plainStr(v); else if (/^(ColumnName|RowName)$/.test(k)) q[k] = isChar(v) && S(v) === 'numbered' ? 'numbered' : plainStr(v); else if (v instanceof M) q[k] = plainNum(v); } return {id: o.id, type: o.type, parent: o.parent, props: q, children: o.children.filter(c => !g.objs.get(c).deleted)}; });
       const fm = it.figs && it.figs.get(fo.id), axes = [];
-      if (fm) for (const a of fm.axes) if (a.oid != null) { const sendTr = full || a.sentVer !== a.ver; a.sentVer = a.ver; axes.push({oid: a.oid, ver: a.ver, title: a.title, xlabel: a.xlabel, ylabel: a.ylabel, xlim: a.xlim, ylim: a.ylim, grid: a.grid, legend: a.legend, xscale: a.xscale, yscale: a.yscale, traces: sendTr ? a.traces.map(t => ({x: t.x, y: t.y, name: t.name, color: t.color, dash: t.dash, marker: t.marker, noLine: t.noLine, lw: t.lw, kind: t.kind})) : null}); }
+      if (fm) for (const a of fm.axes) if (a.oid != null) { const sendTr = full || a.sentVer !== a.ver; a.sentVer = a.ver; axes.push(ML.axSnap(a, !sendTr)); }
       figs.push({id: fo.id, name: S(fo.props.Name || str('')) || fo.guiName || ('Figür ' + fo.id), guiName: fo.guiName || '', objs, axes});
     }
     return figs;
@@ -177,7 +177,7 @@
     setPairs(this, o, props); if (this.figs.get(o.id)) this.figs.get(o.id).gobj = o.id;
     return no ? gh(this, o.id) : undefined;
   };
-  B.gcf = function () { const g = G(this); let id = this.curFig; if (!id || !g.objs.get(id) || g.objs.get(id).deleted) { const o = mkObj(this, 'figure', 0, {}, nextFigId(this)); origFigure.call(this, [num(o.id)], 0); id = o.id; } return gh(this, id); };
+  B.gcf = function () { const g = G(this); let id = this.curFig; if (!id || !g.objs.get(id) || g.objs.get(id).deleted) { const has = id && this.figs && this.figs.has(id) && !g.objs.has(id), o = mkObj(this, 'figure', 0, {}, has ? id : nextFigId(this)); if (has) this.figs.get(id).gobj = id; else origFigure.call(this, [num(o.id)], 0); id = o.id; } return gh(this, id); };
   B.gcbo = function () { const g = G(this); return g.cbo != null ? gh(this, g.cbo) : empty(); };
   B.gcbf = function () { const g = G(this); return g.cbf != null ? gh(this, g.cbf) : empty(); };
   B.groot = () => num(0);
@@ -359,7 +359,7 @@
     return no > 1 ? [num(id), str('')] : num(id);
   };
   B.fclose = function (a) {
-    const close = (id, f) => { if (f.write && this.ctx.notify) { let n = 0; for (const c of f.chunks) n += c.length; const all = new Uint8Array(n); let o = 0; for (const c of f.chunks) { all.set(c, o); o += c.length; } this.ctx.notify('download', {name: f.name, bytes: all}); } files(this).delete(id); };
+    const close = (id, f) => { if (f.write && this.ctx.notify) { let n = 0; for (const c of f.chunks) n += c.length; const all = new Uint8Array(n); let o = 0; for (const c of f.chunks) { all.set(c, o); o += c.length; } ML.vfsAdd(this, f.name, all.slice()); this.ctx.notify('download', {name: f.name, bytes: all}); } files(this).delete(id); };
     if (isChar(a[0]) && S(a[0]) === 'all') { for (const [id, f] of [...files(this)]) close(id, f); return num(0); }
     const id = a[0].re[0], f = files(this).get(id); if (!f) return num(-1); close(id, f); return num(0);
   };
@@ -479,7 +479,7 @@
   const keyOf = (m, k) => { if (m.kt === 'char') { if (!isChar(k)) E('MATLAB:Containers:TypeMismatch', 'containers.Map: anahtar metin olmalı.'); return S(k); } if (!(k instanceof M) || k.re.length !== 1) E('MATLAB:Containers:TypeMismatch', 'containers.Map: anahtar sayısal skaler olmalı.'); return k.re[0]; };
   ML.mapNew = function (it, a) {
     const m = {map: true, kt: 'char', vt: 'any', m: new Map()}; let i = 0;
-    if (a.length >= 2 && !(isChar(a[0]) && /^(KeyType|ValueType|UniformValues)$/i.test(S(a[0])))) { const ks = isCell(a[0]) ? a[0].v : [a[0]], vs = isCell(a[1]) && isCell(a[0]) ? a[1].v : [a[1]]; if (ks.length && !isChar(ks[0])) m.kt = 'double'; ks.forEach((k, j) => m.m.set(keyOf(m, k), vs[j])); i = 2; }
+    if (a.length >= 2 && !(isChar(a[0]) && /^(KeyType|ValueType|UniformValues)$/i.test(S(a[0])))) { const L = v => isCell(v) ? v.v : ML.isStrArr && ML.isStrArr(v) ? ML.elems(v) : v instanceof M && v.t !== 'c' && v.re.length > 1 ? Array.from(v.re, x => num(x, v.t)) : [v], ks = L(a[0]), vl = isCell(a[1]) && !isCell(a[0]) && ks.length === 1 ? [a[1]] : L(a[1]), vs = vl.length === ks.length ? vl : ks.length === 1 ? [a[1]] : E('MATLAB:Containers:Map:sizeMismatch', 'containers.Map: anahtar ve değer sayıları eşit olmalı.'); if (ks.length && !isChar(ks[0])) m.kt = 'double'; ks.forEach((k, j) => m.m.set(keyOf(m, k), vs[j])); i = 2; }
     for (; i + 1 < a.length; i += 2) { const k = S(a[i]).toLowerCase(); if (k === 'keytype') m.kt = /char|string/.test(S(a[i + 1])) ? 'char' : 'double'; else if (k === 'valuetype') m.vt = S(a[i + 1]); }
     return m;
   };

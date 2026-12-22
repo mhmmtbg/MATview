@@ -276,9 +276,9 @@ class Plot {
   }
   // ---------- dönüşümler ----------
   xPx(ax, x) { const r = ax.rect; if (ax.xlog) { const l0 = Math.log10(ax.xlim[0]), l1 = Math.log10(ax.xlim[1]); return r.x + (Math.log10(Math.max(x, 1e-300)) - l0) / (l1 - l0) * r.w; } return r.x + (x - ax.xlim[0]) / (ax.xlim[1] - ax.xlim[0]) * r.w; }
-  yPx(ax, y) { const r = ax.rect; if (ax.ylog) { const l0 = Math.log10(ax.ylim[0]), l1 = Math.log10(ax.ylim[1]); return r.y + r.h - (Math.log10(Math.max(y, 1e-300)) - l0) / (l1 - l0) * r.h; } return r.y + r.h - (y - ax.ylim[0]) / (ax.ylim[1] - ax.ylim[0]) * r.h; }
+  yPx(ax, y) { const r = ax.rect; if (ax.yrev && !ax.ylog) return r.y + (y - ax.ylim[0]) / (ax.ylim[1] - ax.ylim[0]) * r.h; if (ax.ylog) { const l0 = Math.log10(ax.ylim[0]), l1 = Math.log10(ax.ylim[1]); return r.y + r.h - (Math.log10(Math.max(y, 1e-300)) - l0) / (l1 - l0) * r.h; } return r.y + r.h - (y - ax.ylim[0]) / (ax.ylim[1] - ax.ylim[0]) * r.h; }
   pxX(ax, px) { const r = ax.rect, f = (px - r.x) / r.w; if (ax.xlog) { const l0 = Math.log10(ax.xlim[0]), l1 = Math.log10(ax.xlim[1]); return Math.pow(10, l0 + f * (l1 - l0)); } return ax.xlim[0] + f * (ax.xlim[1] - ax.xlim[0]); }
-  pxY(ax, py) { const r = ax.rect, f = 1 - (py - r.y) / r.h; if (ax.ylog) { const l0 = Math.log10(ax.ylim[0]), l1 = Math.log10(ax.ylim[1]); return Math.pow(10, l0 + f * (l1 - l0)); } return ax.ylim[0] + f * (ax.ylim[1] - ax.ylim[0]); }
+  pxY(ax, py) { const r = ax.rect, f = ax.yrev && !ax.ylog ? (py - r.y) / r.h : 1 - (py - r.y) / r.h; if (ax.ylog) { const l0 = Math.log10(ax.ylim[0]), l1 = Math.log10(ax.ylim[1]); return Math.pow(10, l0 + f * (l1 - l0)); } return ax.ylim[0] + f * (ax.ylim[1] - ax.ylim[0]); }
 
   // ---------- çizim ----------
   draw() { if (this.fitContent && this.Hv && this.fitContent()) { /* boyut değişti, aynı karede çiz */ } this.dirty = false; const ctx = this.cv.getContext('2d'); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.render(ctx, this.W, this.H, curTheme(), false); this.onDraw(); }
@@ -319,8 +319,10 @@ class Plot {
     ctx.fillStyle = T.bg; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.font = '11px system-ui,sans-serif'; ctx.textBaseline = 'middle';
     // ızgara + eksen etiketleri
-    const xt = ax.xlog ? logTicks(ax.xlim[0], ax.xlim[1]) : niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / 90)));
-    const yt = ax.ylog ? logTicks(ax.ylim[0], ax.ylim[1]) : niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / 40)));
+    if (ax.eq && !ax.xlog && !ax.ylog) figEqual(ax, r);
+    const ct = (v, l) => ({ticks: v, minor: [], step: v.length > 1 ? Math.abs(v[1] - v[0]) || 1 : 1, lab: l});
+    const xt = ax.xtv || ax.xtl ? ct(ax.xtv || niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / 90))).ticks, ax.xtl) : ax.xlog ? logTicks(ax.xlim[0], ax.xlim[1]) : niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / 90)));
+    const yt = ax.ytv || ax.ytl ? ct(ax.ytv || niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / 40))).ticks, ax.ytl) : ax.ylog ? logTicks(ax.ylim[0], ax.ylim[1]) : niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / 40)));
     ctx.lineWidth = 1;
     if (this.grid) {
       if (ax.xlog) { ctx.strokeStyle = T.minor; ctx.beginPath(); for (const v of xt.minor) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; const x = Math.round(this.xPx(ax, v)) + .5; ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + r.h); } ctx.stroke(); }
@@ -337,6 +339,7 @@ class Plot {
     for (let k = 0; k < ax.traces.length; k++) { const tr = ax.traces[k]; if (!tr.visible) continue; ctx.setLineDash(tr.dash || []); if (tr.yr) this._r(ax, () => drawTrace(ctx, tr, ax, this, T)); else drawTrace(ctx, tr, ax, this, T); ctx.setLineDash([]); }
     if (this.showDel) for (const tr of ax.traces) { if (!tr.visible || tr.kind !== 'ts' || !tr.ch || !tr.ch.del || !tr.ch.delCount || !tr.ch.data) continue; if (tr.yr) this._r(ax, () => drawDeleted(ctx, tr, ax, this, T)); else drawDeleted(ctx, tr, ax, this, T); }
     ctx.restore(); ctx.save();
+    if (ax.noBox) { if (ax.title) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); } ctx.restore(); return; }
     // çerçeve ve tikler
     ctx.strokeStyle = T.axis; ctx.strokeRect(r.x + .5, r.y + .5, r.w, r.h);
     if (this.active === ax && this.axes.length > 1 && !forExport) { ctx.strokeStyle = T.acc; ctx.lineWidth = 2; ctx.strokeRect(r.x + 1, r.y + 1.5, r.w - 1, r.h - 1); ctx.lineWidth = 1; }
@@ -350,10 +353,10 @@ class Plot {
     for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; const y = Math.round(this.yPx(ax, v)) + .5; ctx.moveTo(r.x, y); ctx.lineTo(r.x + tl, y); if (!rt) { ctx.moveTo(r.x + r.w, y); ctx.lineTo(r.x + r.w - tl, y); } }
     ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    if (ax._xt !== false) for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; ctx.fillText(ax.xlog ? fmtLog(v) : fmtTick(v, xt.step), this.xPx(ax, v), r.y + r.h + 6); }
+    if (ax._xt !== false) for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; ctx.fillText(xt.lab ? xt.lab[xt.ticks.indexOf(v) % xt.lab.length] : ax.xlog ? fmtLog(v) : fmtTick(v, xt.step), this.xPx(ax, v), r.y + r.h + 6); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     // uçtaki etiket kutunun içine kaydırılır: alt alta grafiklerde üsttekinin alt etiketiyle çakışmaz
-    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; ctx.fillText(ax.ylog ? fmtLog(v) : fmtTick(v, yt.step), r.x - 7, Math.max(r.y + 6, Math.min(r.y + r.h - 6, this.yPx(ax, v)))); }
+    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; ctx.fillText(yt.lab ? yt.lab[yt.ticks.indexOf(v) % yt.lab.length] : ax.ylog ? fmtLog(v) : fmtTick(v, yt.step), r.x - 7, Math.max(r.y + 6, Math.min(r.y + r.h - 6, this.yPx(ax, v)))); }
     // başlık / eksen adı
     ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     if (ax.title) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); ctx.font = '11px system-ui,sans-serif'; }
@@ -744,6 +747,7 @@ class Plot {
 // ---- iz yardımcıları ----
 function trBounds(tr, xlog) {
   if (tr.kind === 'ts') { const ch = tr.ch; return [ch.t(0), ch.t(ch.n - 1)]; }
+  if (tr.kind === 'fig') return tr.bx || null;
   if (tr.marker || tr.bars || tr.segs) { if (!tr._xb) { let lo = Infinity, hi = -Infinity, pl = Infinity; for (let i = 0; i < tr.x.length; i++) { const v = tr.x[i]; if (!isFinite(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; if (v > 0 && v < pl) pl = v; } const w = tr.bars ? tr.bars / 2 : 0; tr._xb = [lo - w, hi + w, pl]; } return isFinite(tr._xb[0]) ? [xlog ? tr._xb[2] : tr._xb[0], tr._xb[1]] : null; }
   const x = tr.x; if (!x || !x.length) return null;
   let lo = xlog ? Math.max(x[0], 1e-300) : x[0];
@@ -751,12 +755,15 @@ function trBounds(tr, xlog) {
   return [lo, x[x.length - 1]];
 }
 function lowerBound(a, v) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }
+// axis equal: x ve y'de birim başına aynı piksel (dar kalan eksen genişletilir)
+function figEqual(ax, r) { const ux = (ax.xlim[1] - ax.xlim[0]) / r.w, uy = (ax.ylim[1] - ax.ylim[0]) / r.h; if (Math.abs(ux - uy) < 1e-6 * Math.max(ux, uy)) return; if (ux < uy) { const c = (ax.xlim[0] + ax.xlim[1]) / 2, w = uy * r.w / 2; ax.xlim = [c - w, c + w]; } else { const c = (ax.ylim[0] + ax.ylim[1]) / 2, w = ux * r.h / 2; ax.ylim = [c - w, c + w]; } }
 function trYRange(tr, ax) {
   if (tr.kind === 'ts') {
     const ch = tr.ch; if (!ch.data) return null;
     const i0 = Math.max(0, Math.floor(ch.timeIdx(ax.xlim[0]))), i1 = Math.min(ch.n, Math.ceil(ch.timeIdx(ax.xlim[1])) + 1);
     if (i1 <= i0) return null; return ch.minmax(i0, i1) ? [ch._mn, ch._mx] : null;
   }
+  if (tr.kind === 'fig') return tr.by || null;
   if (tr.marker || tr.bars || tr.segs) { let lo = tr.bars ? 0 : Infinity, hi = -Infinity; for (let i = 0; i < tr.x.length; i++) { const xv = tr.x[i], v = tr.y[i]; if (!isFinite(v) || xv < ax.xlim[0] || xv > ax.xlim[1]) continue; if (ax.ylog && v <= 0) continue; if (v < lo) lo = v; if (v > hi) hi = v; } return isFinite(hi) && isFinite(lo) ? [lo, hi] : null; }
   const x = tr.x, y = tr.y; let i0 = Math.max(0, lowerBound(x, ax.xlim[0]) - 1), i1 = Math.min(x.length, lowerBound(x, ax.xlim[1]) + 1);
   let lo = Infinity, hi = -Infinity;
@@ -793,6 +800,7 @@ function drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y) {
 }
 function drawTrace(ctx, tr, ax, P, T) {
   const r = ax.rect; ctx.lineWidth = tr.width || 1; ctx.strokeStyle = tr.color; ctx.fillStyle = tr.color; ctx.lineJoin = 'round';
+  if (tr.paint) { ctx.save(); tr.paint(ctx, ax, P, T); ctx.restore(); return; }
   if (tr.kind === 'ts') {
     const ch = tr.ch;
     if (!ch.data) { ctx.fillStyle = T.muted; ctx.textAlign = 'center'; ctx.font = '12px system-ui'; ctx.fillText('Yükleniyor… ' + ch.label, r.x + r.w / 2, r.y + r.h / 2); return; }
@@ -841,7 +849,7 @@ function drawTrace(ctx, tr, ax, P, T) {
     if (ch.ref && P.refShow !== false) drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y);
   } else if (tr.bars) { // histogram çubukları
     const x = tr.x, y = tr.y, w = tr.bars; ctx.globalAlpha = tr.alpha || 0.7;
-    for (let i = 0; i < x.length; i++) { if (!(y[i] > 0)) continue; const a = P.xPx(ax, x[i] - w / 2), b = P.xPx(ax, x[i] + w / 2); if (b < r.x || a > r.x + r.w) continue; const y0 = P.yPx(ax, ax.ylog ? ax.ylim[0] : 0), y1 = P.yPx(ax, y[i]); ctx.fillRect(a + .5, y1, Math.max(1, b - a - 1), y0 - y1); }
+    for (let i = 0; i < x.length; i++) { if (!(y[i] > 0) && (ax.ylog || !y[i])) continue; const a = P.xPx(ax, x[i] - w / 2), b = P.xPx(ax, x[i] + w / 2); if (b < r.x || a > r.x + r.w) continue; const y0 = P.yPx(ax, ax.ylog ? ax.ylim[0] : 0), y1 = P.yPx(ax, y[i]); ctx.fillRect(a + .5, Math.min(y0, y1), Math.max(1, b - a - 1), Math.abs(y0 - y1)); }
     ctx.globalAlpha = 1;
   } else if (tr.segs) { // sırasız çizgi parçaları (NaN ile ayrılmış; ör. hata çubukları)
     const x = tr.x, y = tr.y; ctx.beginPath(); let pen = false;

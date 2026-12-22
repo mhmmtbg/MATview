@@ -48,7 +48,20 @@
     '.^': [(x, y) => Math.pow(x, y), cpow],
   };
   const CMP = {'==': (x, y) => x === y ? 1 : 0, '~=': (x, y) => x !== y ? 1 : 0, '<': (x, y) => x < y ? 1 : 0, '<=': (x, y) => x <= y ? 1 : 0, '>': (x, y) => x > y ? 1 : 0, '>=': (x, y) => x >= y ? 1 : 0, '&': (x, y) => (x !== 0 && y !== 0) ? 1 : 0, '|': (x, y) => (x !== 0 || y !== 0) ? 1 : 0};
-  function elementwise(op, A, B) { const r = elementwise0(op, A, B); if ((A.nd || B.nd) && !r.nd) { const src = A.nd && A.re.length === r.re.length ? A : B.nd && B.re.length === r.re.length ? B : null; if (src) r.nd = src.nd.slice(); } return r; }
+  // N boyutlu yayınlama: boyutları farklı N-B dizilerde (1 olan boyut genişler)
+  function ndExpand(A, D) {
+    const d = sizeOf(A); while (d.length < D.length) d.push(1); if (d.every((v, k) => v === D[k])) return A;
+    const n = D.reduce((a, b) => a * b, 1), re = new Float64Array(n), im = A.im ? new Float64Array(n) : null, st = []; let q = 1; for (const v of d) { st.push(v === 1 ? 0 : q); q *= v; }
+    const c = new Array(D.length).fill(0); for (let o = 0; o < n; o++) { let i = 0; for (let k = 0; k < c.length; k++) i += c[k] * st[k]; re[o] = A.re[i]; if (im) im[o] = A.im[i]; for (let k = 0; k < c.length; k++) { if (++c[k] < D[k]) break; c[k] = 0; } }
+    return ML.setDims(new M(1, 1, re, im, A.t), D);
+  }
+  ML.ndExpand = ndExpand;
+  function elementwise(op, A, B) {
+    if ((A.nd || B.nd) && A.re.length !== 1 && B.re.length !== 1) {
+      const a = sizeOf(A), b = sizeOf(B), k = Math.max(a.length, b.length); while (a.length < k) a.push(1); while (b.length < k) b.push(1);
+      if (a.some((v, i) => v !== b[i])) { const D = a.map((v, i) => v === b[i] || b[i] === 1 ? v : v === 1 ? b[i] : E('MATLAB:sizeDimensionsMustMatch', `Dizi boyutları uyuşmuyor (${a.join('×')} ile ${b.join('×')}).`)); return ML.setDims(elementwise0(op, ndExpand(A, D), ndExpand(B, D)), D); }
+    }
+    const r = elementwise0(op, A, B); if ((A.nd || B.nd) && !r.nd) { const src = A.nd && A.re.length === r.re.length ? A : B.nd && B.re.length === r.re.length ? B : null; if (src) r.nd = src.nd.slice(); } return r; }
   function elementwise0(op, A, B) {
     if (op in CMP) {
       if ((A.im || B.im) && (op === '==' || op === '~=')) { const r = ewCplx(A, B, (a, b, c, d) => [(a === c && b === d) === (op === '==') ? 1 : 0, 0], 'l'); r.t = 'l'; return r; }
@@ -85,7 +98,7 @@
   // A\B: kare ise LU (kısmi pivot), değilse en küçük kareler (Householder QR)
   function solve(A, B) {
     if (A.r !== B.r) E('MATLAB:dimagree', 'A\\B için satır sayıları eşit olmalı.');
-    if (A.im || B.im) E('MATLAB:unsupported', 'Karmaşık doğrusal sistem çözümü desteklenmiyor.');
+    if (A.im || B.im) return ML.csolve(A, B);
     const m = A.r, n = A.c, k = B.c;
     if (m === n) {
       const a = A.re.slice(), b = B.re.slice(); const piv = new Int32Array(n); let sing = false;
@@ -134,7 +147,7 @@
     switch (op) {
       case '+': case '-': case '.*': case './': case '.\\': case '.^': case '==': case '~=': case '<': case '<=': case '>': case '>=': case '&': case '|': return elementwise(op, a, b);
       case '*': if (a.re.length === 1 || b.re.length === 1) return elementwise('.*', a, b); return matmul(a, b);
-      case '/': if (b.re.length === 1) return elementwise('./', a, b); return tr(solve(tr(b), tr(a)));
+      case '/': if (b.re.length === 1) return elementwise('./', a, b); if (a.im || b.im) return ML.crdiv(a, b); return tr(solve(tr(b), tr(a)));
       case '\\': if (a.re.length === 1) return elementwise('.\\', a, b); return solve(a, b);
       case '^': if (a.re.length === 1 && b.re.length === 1) return elementwise('.^', a, b); if (b.re.length === 1) return matpow(a, b); E('MATLAB:unsupported', 'Skaler^matris desteklenmiyor.'); break;
     }
@@ -297,42 +310,64 @@
 
   /* ---------- yorumlayıcı ---------- */
   let SEQ = 1;
-  class Scope { constructor(fn) { this.vars = new Map(); this.id = SEQ++; this.tok = new Map(); this.fn = fn || null; this.nargin = 0; this.nargout = 0; this.globals = null; } }
+  class Scope { constructor(fn) { this.parent = null; this.shared = null; this.home = null; this.vars = new Map(); this.id = SEQ++; this.tok = new Map(); this.fn = fn || null; this.nargin = 0; this.nargout = 0; this.globals = null; } }
   const BREAK = 1, CONTINUE = 2, RETURN = 3;
+  // işlev hazırlığı: dosya bağı, iç içe işlevlerin ata işlevle paylaştığı değişken adları
+  function idsOf(n, out) { if (!n || typeof n !== 'object') return out; if (Array.isArray(n)) { for (const x of n) idsOf(x, out); return out; } if (n.t === 'id') { out.add(n.n); return out; } if (n.t === 'global' || n.t === 'persistent') for (const x of n.names) out.add(x); if (n.t === 'try' && n.cv) out.add(n.cv); for (const k in n) if (k !== 'line' && k !== 't') idsOf(n[k], out); return out; }
+  function prepFn(f, file, fileFns, parent) {
+    if (file) f.file = file; f.fileFns = fileFns; if (parent) { f.up = parent; f.cls = parent.cls; }
+    if (!f.nested || !f.nested.length) { f.nestedMap = null; if (!parent) return; }
+    const all = idsOf(f.body, new Set([...f.ins, ...f.outs]));
+    if (parent) { const own = new Set([...f.ins, ...f.outs]); f.shared = new Set([...parent.visible].filter(n => !own.has(n) || false)); }
+    f.visible = new Set([...all, ...(f.shared || [])]);
+    if (f.nested && f.nested.length) { f.nestedMap = new Map(f.nested.map(n => [n.name, n])); for (const n of f.nested) { f.visible.delete(n.name); } for (const n of f.nested) prepFn(n, file, fileFns, f); }
+  }
+  ML.prepFn = prepFn;
+  ML.prepFn = prepFn;
   class Interp {
     constructor(opts) {
-      opts = opts || {}; this.out = opts.out || (() => {}); this.funcs = new Map(); this.globalVars = new Map(); this.persist = new Map();
+      opts = opts || {}; this.out = opts.out || (() => {}); this.funcs = new Map(); this.globalVars = new Map(); this.persist = new Map(); this.classes = new Map(); this.hook = null; this.tryD = 0; this.onErr = null; this.onTick = null;
       this.base = new Scope(); this.depth = 0; this.endStack = []; this.deadline = opts.deadline || 0; this.steps = 0; this.maxDepth = 256; this.ctx = opts.ctx || {};
       this.ticT = Date.now(); this.stop = false; this.fig = null; this.lastErrorLine = 0; this.builtins = ML.builtins || {};
     }
-    tokenOf(sc, name) { let t = sc.tok.get(name); if (!t) { t = sc.id * 100000 + sc.tok.size + 1; sc.tok.set(name, t); } return t; }
-    getVar(sc, name) { if (sc.globals && sc.globals.has(name)) return this.globalVars.get(name); return sc.vars.get(name); }
-    hasVar(sc, name) { return sc.globals && sc.globals.has(name) ? this.globalVars.has(name) : sc.vars.has(name); }
+    tokenOf(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; let t = sc.tok.get(name); if (!t) { t = sc.id * 100000 + sc.tok.size + 1; sc.tok.set(name, t); } return t; }
+    getVar(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; if (sc.globals && sc.globals.has(name)) return this.globalVars.get(name); return sc.vars.get(name); }
+    hasVar(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; return sc.globals && sc.globals.has(name) ? this.globalVars.has(name) : sc.vars.has(name); }
     setVar(sc, name, v) {
+      while (sc.shared && sc.shared.has(name)) sc = sc.parent;
       if (v && v._o === undefined) v._o = this.tokenOf(sc, name); else if (v && v._o !== this.tokenOf(sc, name)) v._o = null;
       if (sc.globals && sc.globals.has(name)) this.globalVars.set(name, v); else sc.vars.set(name, v);
     }
     // yerinde değiştirme için sahiplik: başkasıyla paylaşılıyorsa kopyala
-    own(sc, name, v) { const tk = this.tokenOf(sc, name); if (v && v._o !== tk) { v = clone(v); v._o = tk; if (sc.globals && sc.globals.has(name)) this.globalVars.set(name, v); else sc.vars.set(name, v); } return v; }
+    own(sc, name, v) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; const tk = this.tokenOf(sc, name); if (v && v._o !== tk) { v = clone(v); v._o = tk; if (sc.globals && sc.globals.has(name)) this.globalVars.set(name, v); else sc.vars.set(name, v); } return v; }
     load(src, file) {
       let ast; try { ast = ML.parse(src); } catch (e) { if (e instanceof MLError && file && !e.mfile) e.mfile = file; throw e; }
-      for (const f of ast.funcs) { if (file) f.file = file; this.funcs.set(f.name, f); }
+      // dosya içi (yerel) işlevler yalnız o dosyada görünür; aynı adlı yerel işlevler başka dosyadakini ezmez (yer tutucu olarak zayıf kayıt)
+      const fileFns = new Map(ast.funcs.map(f => [f.name, f]));
+      const base = file ? String(file).replace(/^.*[\\/]/, '').replace(/\.m$/i, '') : null;
+      const pk = file && /\+\w+[\\/]/.test(file) ? String(file).match(/\+\w+(?=[\\/])/g).map(x => x.slice(1)).join('.') : '';
+      ast.funcs.forEach((f, i) => {
+        prepFn(f, file, file ? fileFns : null, null); if (pk) { if (i === 0) this.funcs.set(pk + '.' + base, f); return; }
+        const main = !file || i === 0 || f.name === base; const ex = this.funcs.get(f.name); f.weak = !main || (ast.classes || []).length > 0;
+        if (!ex || !f.weak || ex.weak || ex.file === file) this.funcs.set(f.name, f);
+      });
+      for (const c of ast.classes || []) { if (!ML.defineClass) E('MATLAB:unsupported', 'Sınıflar desteklenmiyor.'); ML.defineClass(this, c, file, fileFns); }
       return ast;
     }
     // işlev dosyası: ilk işlev dosya adıyla da çağrılabilir
-    loadFile(src, file) { const ast = this.load(src, file); const base = String(file || '').replace(/\.m$/i, ''); if (ast.funcs.length && base && !this.funcs.has(base)) this.funcs.set(base, ast.funcs[0]); return ast; }
+    loadFile(src, file) { const ast = this.load(src, file); const base = String(file || '').replace(/\.m$/i, ''); if (ast.funcs.length && base && !this.funcs.has(base) && !/[\\/]/.test(base)) this.funcs.set(base, ast.funcs[0]); return ast; }
     run(src) {
       const ast = this.load(src);
       const st = this.execBlock(ast.body, this.base);
       return st;
     }
-    tick(line) { if ((++this.steps & 0x3fff) === 0) { if (this.stop) E('MATLAB:interrupted', 'Çalışma durduruldu.'); if (this.deadline && Date.now() > this.deadline) E('MATLAB:timeout', 'Zaman aşımı: betik çok uzun sürdü (sonsuz döngü olabilir).'); } }
+    tick(line) { if ((++this.steps & 0x3fff) === 0) { if (this.onTick) this.onTick(); if (this.stop) E('MATLAB:interrupted', 'Çalışma durduruldu.'); if (this.deadline && Date.now() > this.deadline) E('MATLAB:timeout', 'Zaman aşımı: betik çok uzun sürdü (sonsuz döngü olabilir).'); } }
     execBlock(body, sc) {
       for (let i = 0; i < body.length; i++) { const s = this.exec(body[i], sc); if (s) return s; }
       return 0;
     }
     exec(s, sc) {
-      this.cur = s.line; this.tick(s.line);
+      this.cur = s.line; this.tick(s.line); if (this.hook) this.hook(s, sc);
       switch (s.t) {
         case 'expr': {
           const e = s.e;
@@ -363,6 +398,7 @@
             }
           } else if (isCell(rng)) { for (let j = 0; j < rng.c; j++) { const col = rng.v.slice(j * rng.r, (j + 1) * rng.r); setLoop({cell: true, r: rng.r, c: 1, v: col}); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } }
           else if (isSA(rng)) { for (let j = 0; j < rng.v.length; j++) { setLoop({sa: true, r: 1, c: 1, v: [rng.v[j]]}); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } }
+          else if (rng && rng.arr) { const R = rng.r || 1; for (let j = 0; j < rng.c; j++) { setLoop(ML.arrSub(rng, Array.from({length: R}, (_, i) => i + j * R), R, 1)); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } }
           else { setLoop(rng); const st = this.execBlock(s.body, sc); if (st === RETURN) return st; }
           return 0;
         }
@@ -371,7 +407,7 @@
         case 'switch': {
           const v = this.eval(s.e, sc);
           const match = c => {
-            if (isCell(c)) return c.v.some(x => match(x));
+            if (isCell(c)) return c.v.some(x => match(x)); if (c && c.arr) return c.v.some(x => match(ML.arrEl(c, x))); if (v && v.uo && !v.arr) return ML.uoMatch(v, c);
             if (v instanceof M && c instanceof M) { if (v.t === 'c' || c.t === 'c') return v.t === 'c' && c.t === 'c' && toStr(v) === toStr(c); if (!c.re.length || !v.re.length) return false; return v.re[0] === c.re[0]; }
             return false;
           };
@@ -379,22 +415,22 @@
           if (s.other) return this.execBlock(s.other, sc); return 0;
         }
         case 'try': {
-          try { return this.execBlock(s.body, sc); }
-          catch (e) {
+          this.tryD++; let tz = false; try { return this.execBlock(s.body, sc); }
+          catch (e) { this.tryD--; tz = true;
             if (!(e instanceof MLError) && !(e instanceof RangeError)) throw e;
             if (e instanceof MLError && (e.mid === 'MATLAB:interrupted' || e.mid === 'MATLAB:timeout')) throw e;
             const msg = e instanceof RangeError ? 'Özyineleme çok derin' : e.message;
-            if (s.cv) { const o = Object.create(null); o.message = str(msg); o.identifier = str(e.mid || 'MATLAB:error'); o.stack = {sa: true, r: 1, c: 1, v: [Object.assign(Object.create(null), {line: num(e.mline || s.line)})]}; this.setVar(sc, s.cv, {sa: true, r: 1, c: 1, v: [o]}); }
+            if (s.cv) this.setVar(sc, s.cv, ML.errObject(this, e, msg, s.line));
             this.lastErr = {message: msg, identifier: e.mid || 'MATLAB:error'};
             return this.execBlock(s.cb, sc);
-          }
+          } finally { if (!tz) this.tryD--; }
         }
         case 'break': return BREAK;
         case 'continue': return CONTINUE;
         case 'return': return RETURN;
         case 'global': { if (!sc.globals) sc.globals = new Set(); for (const n of s.names) { sc.globals.add(n); if (!this.globalVars.has(n)) this.globalVars.set(n, sc.vars.has(n) ? sc.vars.get(n) : empty()); } return 0; }
         case 'persistent': {
-          const key = (sc.fn ? sc.fn.name : '') + ''; if (!this.persist.has(key)) this.persist.set(key, new Map()); const pm = this.persist.get(key);
+          const key = sc.fn ? (sc.fn.file || '') + '/' + (sc.fn.cls ? sc.fn.cls.name + '.' : '') + sc.fn.name : ''; if (!this.persist.has(key)) this.persist.set(key, new Map()); const pm = this.persist.get(key);
           if (!sc.persistNames) sc.persistNames = new Set();
           for (const n of s.names) { if (!pm.has(n)) pm.set(n, s.init ? this.eval(s.init, sc) : empty()); sc.persistNames.add(n); sc.vars.set(n, pm.get(n)); }
           return 0;
@@ -444,7 +480,7 @@
     }
     printLV(l, sc) { let b = l; while (b.t !== 'id') b = b.f || b.a; this.display(b.n, this.getVar(sc, b.n)); }
     assignTo(l, v, sc) {
-      if (l.t === 'id') { if (v && v._o !== undefined && v._o !== null && !(sc.persistNames && sc.persistNames.has(l.n))) { /* paylaşılan değer */ } this.setVar(sc, l.n, v); if (sc.persistNames && sc.persistNames.has(l.n)) { const key = (sc.fn ? sc.fn.name : '') + ''; this.persist.get(key).set(l.n, v); } return; }
+      if (l.t === 'id') { if (v && v._o !== undefined && v._o !== null && !(sc.persistNames && sc.persistNames.has(l.n))) { /* paylaşılan değer */ } this.setVar(sc, l.n, v); if (sc.persistNames && sc.persistNames.has(l.n)) { const key = sc.fn ? (sc.fn.file || '') + '/' + (sc.fn.cls ? sc.fn.cls.name + '.' : '') + sc.fn.name : ''; this.persist.get(key).set(l.n, v); } return; }
       // erişimci zinciri: kök değişken + [paren|brace|field...]
       const accs = []; let b = l;
       while (b.t !== 'id') {
@@ -455,7 +491,7 @@
       if (cur !== undefined) cur = this.own(sc, name, cur);
       const nv = this.setPath(cur, accs, 0, v, sc, this.tokenOf(sc, name));
       if (nv !== cur || cur === undefined) { this.setVar(sc, name, nv); nv._o = this.tokenOf(sc, name); }
-      if (sc.persistNames && sc.persistNames.has(name)) { const key = (sc.fn ? sc.fn.name : '') + ''; this.persist.get(key).set(name, this.getVar(sc, name)); }
+      if (sc.persistNames && sc.persistNames.has(name)) { const key = sc.fn ? (sc.fn.file || '') + '/' + (sc.fn.cls ? sc.fn.cls.name + '.' : '') + sc.fn.name : ''; this.persist.get(key).set(name, this.getVar(sc, name)); }
     }
     evalIdx(args, base, sc) {   // end bağlamıyla indis ifadeleri
       const out = []; const n = args.length;
@@ -469,33 +505,36 @@
       const a = accs[i], last = i === accs.length - 1;
       if (a.k === 'field') {
         const name = a.dyn ? toStr(this.eval(a.dyn, sc)) : a.name;
+        if (cur && cur.uo) return ML.uoSetPath(this, cur, name, accs, i, rhs, sc, tok);
         if (cur && cur.map) E('MATLAB:map', 'containers.Map özellikleri atanamaz.');
         if (cur && cur.obj && ML.objSetField) { if (last) return ML.objSetField(this, cur, name, rhs); return ML.objSetField(this, cur, name, this.setPath(clone(ML.objField(this, cur, name)), accs, i + 1, rhs, sc, tok)); }
         if (cur && cur.gh) { if (last) ML.ghSet(this, cur, name, rhs); else { const sub = clone(ML.ghGet(this, cur, name)); ML.ghSet(this, cur, name, this.setPath(sub, accs, i + 1, rhs, sc, tok)); } return cur; }
         let sa = cur; if (sa === undefined || (sa instanceof M && sa.re.length === 0)) sa = {sa: true, r: 1, c: 1, v: [Object.create(null)], _o: tok};
         if (!isSA(sa)) E('MATLAB:scalarStruct', 'Yapı olmayan değişkene alan atanamaz (önce struct oluşturun).');
         if (sa.v.length !== 1) E('MATLAB:scalarStruct', 'Alan atamak için yapı dizisinde bir eleman seçin: s(i).alan = ...');
-        const o = sa.v[0]; if (last) { const val = rhs; if (val && val._o !== undefined && val._o !== null) val._o = null; else if (val) val._o = tok; o[name] = val; }
+        const o = sa.v[0]; if (last) { const val = rhs; if (val) val._o = val._o === undefined ? tok : null; o[name] = val; }
         else { let sub = o[name]; if (sub !== undefined && sub._o !== tok) { sub = clone(sub); } const nv = this.setPath(sub, accs, i + 1, rhs, sc, tok); nv._o = tok; o[name] = nv; }
         return sa;
       }
       if (a.k === 'brace') {
         let c = cur; if (c === undefined || (c instanceof M && c.re.length === 0)) c = {cell: true, r: 0, c: 0, v: [], _o: tok};
+        if (c && c.obj && ML.objSetBrace) return ML.objSetBrace(this, c, this.evalIdx(a.args, c, sc), rhs, last);
         if (!isCell(c)) E('MATLAB:cellAssToNonCell', 'Hücre olmayan değişkene {} ile atama yapılamaz.');
         const idx = this.evalIdx(a.args, c, sc);
         const pos = this.cellPos(c, idx);
-        if (last) { const val = rhs; if (val && val._o !== undefined && val._o !== null) val._o = null; else if (val) val._o = tok; c.v[pos] = val; }
+        if (last) { const val = rhs; if (val) val._o = val._o === undefined ? tok : null; c.v[pos] = val; }
         else { let sub = c.v[pos]; if (sub !== undefined && sub._o !== tok && sub !== null) sub = clone(sub); const nv = this.setPath(sub && !(sub instanceof M && sub.re.length === 0 && sub.t === 'd' && accs[i + 1].k === 'field') ? sub : undefined, accs, i + 1, rhs, sc, tok); nv._o = tok; c.v[pos] = nv; }
         return c;
       }
       // paren
+      if (ML.arrSetPath && ((cur && (cur.arr || cur.uo || cur.s)) || (rhs && last && (rhs.uo || rhs.arr || rhs.s) && !isCell(cur) && (cur === undefined || (cur instanceof M && cur.re.length === 0))))) return ML.arrSetPath(this, cur, a, accs, i, rhs, sc, tok);
       const idx = this.evalIdx(a.args, cur === undefined ? empty() : cur, sc);
       if (cur === undefined) cur = (isCell(rhs) && last) ? {cell: true, r: 0, c: 0, v: [], _o: tok} : (isSA(rhs) && last) ? {sa: true, r: 0, c: 0, v: [], _o: tok} : (accs[i + 1] && accs[i + 1].k === 'field') ? {sa: true, r: 0, c: 0, v: [], _o: tok} : new M(0, 0, new Float64Array(0), null, 'd');
       if (cur instanceof M && cur.re.length === 0 && accs[i + 1] && accs[i + 1].k === 'field') cur = {sa: true, r: 0, c: 0, v: [], _o: tok};
       if (isCell(cur)) {
-        if (!last) E('MATLAB:unsupported', 'Hücre için () sonrası iç içe atama desteklenmiyor; {} kullanın.');
+        if (!last) { const pos = this.cellPos(cur, idx), sub = {cell: true, r: 1, c: 1, v: [cur.v[pos]], _o: tok}; cur.v[pos] = this.setPath(sub, accs, i + 1, rhs, sc, tok).v[0]; return cur; }
         if (isCell(rhs)) { this.assignCellParen(cur, idx, rhs); return cur; }
-        E('MATLAB:conversionToCell', 'Hücre dizisine () ile hücre olmayan atanamaz; c{i} = x kullanın.');
+        if (rhs instanceof M && rhs.re.length === 0 && !rhs.s) { this.delCell(cur, idx); return cur; } this.assignCellParen(cur, idx, {cell: true, r: 1, c: 1, v: [rhs]}); return cur;   // c(i) = x → hücreye çevrilir
       }
       if (isSA(cur)) {
         const pos = this.cellPos(cur, idx, true);
@@ -503,7 +542,7 @@
         this.growSA(cur, pos); const el = {sa: true, r: 1, c: 1, v: [cur.v[pos]], _o: tok}; const nv = this.setPath(el, accs, i + 1, rhs, sc, tok); cur.v[pos] = nv.v[0]; return cur;
       }
       if (cur && cur.obj && ML.objSetIdx) { if (!last) E('MATLAB:unsupported', 'Bu nesnede indisten sonra erişimle atama desteklenmiyor.'); return ML.objSetIdx(this, cur, idx, rhs); }
-      if (cur && cur.map) { if (!last) E('MATLAB:map', 'containers.Map değerine iç içe atama desteklenmiyor.'); ML.mapSet(cur, idx[0], rhs); return cur; }
+      if (cur && cur.map) { if (!last) E('MATLAB:map', 'containers.Map değerine iç içe atama yapılamaz (MATLAB gibi): değeri önce değişkene alın.'); ML.mapSet(cur, idx[0], rhs); return cur; }
       if (!(cur instanceof M)) E('MATLAB:badsubscript', 'Bu değişken indislenerek atanamaz.');
       if (!last) E('MATLAB:unsupported', 'Sayısal dizide indisten sonra erişim yapılamaz.');
       if (rhs instanceof M && rhs.re.length === 0 && rhs.r === 0 && rhs.c === 0) { deleteM(cur, idx); return cur; }
@@ -513,9 +552,10 @@
       let b = l.f; if (b.t !== 'id') { const cur = this.eval(b, sc); const idx = this.evalIdx(l.args, cur, sc); if (isCell(cur)) { this.delCell(cur, idx); return; } deleteM(cur, idx); return; }
       let cur = this.getVar(sc, b.n); if (cur === undefined) E('MATLAB:undefinedVarOrClass', `'${b.n}' tanımsız.`); cur = this.own(sc, b.n, cur);
       const idx = this.evalIdx(l.args, cur, sc);
+      if (ML.objDelete && cur && (cur.obj || cur.s)) { const nv = ML.objDelete(this, cur, idx); this.setVar(sc, b.n, nv); return; }
       if (cur instanceof M) deleteM(cur, idx); else if (isCell(cur)) this.delCell(cur, idx); else if (isSA(cur)) this.delCell(cur, idx); else E('MATLAB:badsubscript', 'Silme desteklenmiyor.');
     }
-    delCell(c, idx) { const N = c.v.length, ix = idxList(idx[idx.length - 1], N), del = new Set(ix); const nv = c.v.filter((_, i) => !del.has(i)); c.v = nv; if (c.r === 1 || c.c !== 1) { c.r = 1; c.c = nv.length; } else { c.r = nv.length; c.c = 1; } }
+    delCell(c, idx) { if (idx.length === 2) { const P = zeros(c.r, c.c); P.re.forEach((_, i) => { P.re[i] = i; }); deleteM(P, idx); c.v = Array.from(P.re, i => c.v[i]); c.r = P.r; c.c = P.c; return; } const N = c.v.length, ix = idxList(idx[idx.length - 1], N), del = new Set(ix); const nv = c.v.filter((_, i) => !del.has(i)); c.v = nv; if (c.r === 1 || c.c !== 1) { c.r = 1; c.c = nv.length; } else { c.r = nv.length; c.c = 1; } }
     cellPos(c, idx, grow) {
       if (idx.length === 1) { const ix = idxList(idx[0], c.r * c.c); if (ix.length !== 1) E('MATLAB:badsubscript', 'Tek eleman indisi bekleniyordu.'); const p = ix[0]; if (p >= c.v.length) { if (c.r <= 1) { for (let q = c.v.length; q <= p; q++) c.v.push(isSA(c) ? Object.create(null) : empty()); c.r = 1; c.c = p + 1; } else if (c.c === 1) { for (let q = c.v.length; q <= p; q++) c.v.push(empty()); c.r = p + 1; } else E('MATLAB:badsubscript', 'Dizin sınırı aşıyor.'); } return p; }
       const ri = idxList(idx[0], c.r), ci = idxList(idx[1], c.c); if (ri.length !== 1 || ci.length !== 1) E('MATLAB:badsubscript', 'Tek eleman indisi bekleniyordu.');
@@ -531,7 +571,7 @@
     eval(node, sc) { const v = this.evalMulti(node, sc, 1); if (!v.length) E('MATLAB:needMoreRhsOutputs', 'İfade bir değer üretmedi (çıktısı olmayan işlev ya da boş {} / yapı dizisi).'); return v[0]; }
     evalMulti(node, sc, nargout, stmt) {
       switch (node.t) {
-        case 'num': return [num(node.v)];
+        case 'num': return [num(node.v, node.cls)];
         case 'imag': return [ML.cplx(0, node.v)];
         case 'str': { const v = str(node.v); if (node.dq) v.s = true; return [v]; }
         case 'paren': { if (nargout > 1 && (node.a.t === 'call' || node.a.t === 'id')) return this.evalMulti(node.a, sc, nargout); return [this.eval(node.a, sc)]; }   // [~,i] = (find(...)): MATLAB gibi çok çıktı geçer
@@ -542,36 +582,42 @@
         }
         case 'colon': return [str(':')];
         case 'end': { const t = this.endStack[this.endStack.length - 1]; if (!t) E('MATLAB:end', "'end' yalnızca indis içinde kullanılabilir."); const s = sizeOf(t.v); if (t.n === 1) return [num(s.reduce((a, b) => a * b, 1))]; while (s.length < t.n) s.push(1); if (t.k === t.n - 1) return [num(s.slice(t.k).reduce((a, b) => a * b, 1))]; return [num(s[t.k])]; }
-        case 'bin': { const a = this.eval(node.a, sc), b = this.eval(node.b, sc); this.cur = node.line; return [(a && (a.obj || a.s)) || (b && (b.obj || b.s)) ? ML.binop(node.op, a, b, node.line) : binop(node.op, a, b, node.line)]; }
+        case 'bin': { const a = this.eval(node.a, sc), b = this.eval(node.b, sc); this.cur = node.line; if ((a && a.uo) || (b && b.uo)) return [ML.uoBin(this, node.op, a, b)]; return [(a && (a.obj || a.s)) || (b && (b.obj || b.s)) ? ML.binop(node.op, a, b, node.line) : binop(node.op, a, b, node.line)]; }
         case 'andand': { const a = this.eval(node.a, sc); if (!(a instanceof M)) E('MATLAB:nonLogicalConditional', '&& işleneni mantıksal olmalı.'); if (!isTrue(a)) return [bool(false)]; const b = this.eval(node.b, sc); return [bool(isTrue(b))]; }
         case 'oror': { const a = this.eval(node.a, sc); if (!(a instanceof M)) E('MATLAB:nonLogicalConditional', '|| işleneni mantıksal olmalı.'); if (isTrue(a)) return [bool(true)]; const b = this.eval(node.b, sc); return [bool(isTrue(b))]; }
-        case 'un': { const a = this.eval(node.a, sc); if (a && a.obj && ML.objUnary) return [ML.objUnary(node.op, a)]; if (!(a instanceof M)) E('MATLAB:undefinedFunction', 'Tekli işleç bu tür için tanımlı değil.'); return [node.op === '-' ? uminus(a) : unot(a)]; }
-        case 'post': { const a = this.eval(node.a, sc); if (a && a.obj && ML.objPost) return [ML.objPost(a)]; if (a instanceof M) return [ctranspose(a, node.op === "'")]; if (isCell(a)) { const o = {cell: true, r: a.c, c: a.r, v: new Array(a.v.length)}; for (let i = 0; i < a.r; i++) for (let j = 0; j < a.c; j++) o.v[j + i * a.c] = a.v[i + j * a.r]; return [o]; } E('MATLAB:undefinedFunction', 'Devrik bu tür için tanımlı değil.'); break; }
+        case 'un': { const a = this.eval(node.a, sc); if (a && a.uo) return [ML.uoUn(this, node.op, a)]; if (a && a.obj && ML.objUnary) return [ML.objUnary(node.op, a)]; if (!(a instanceof M)) E('MATLAB:undefinedFunction', 'Tekli işleç bu tür için tanımlı değil.'); return [node.op === '-' ? uminus(a) : unot(a)]; }
+        case 'post': { const a = this.eval(node.a, sc); if (a && (a.uo || a.arr)) return [ML.uoUn(this, node.op, a)]; if (a && a.obj && ML.objPost) return [ML.objPost(a)]; if (a instanceof M) return [ctranspose(a, node.op === "'")]; if (isCell(a)) { const o = {cell: true, r: a.c, c: a.r, v: new Array(a.v.length)}; for (let i = 0; i < a.r; i++) for (let j = 0; j < a.c; j++) o.v[j + i * a.c] = a.v[i + j * a.r]; return [o]; } E('MATLAB:undefinedFunction', 'Devrik bu tür için tanımlı değil.'); break; }
         case 'range': { const a = this.eval(node.a, sc), b = this.eval(node.b, sc), s = node.s ? this.eval(node.s, sc) : null; if (!(a instanceof M && b instanceof M) || !a.re.length || !b.re.length) return [new M(1, 0)]; const r = range(a.re[0], s ? s.re[0] : 1, b.re[0]); if (isInt(a.t) || isInt(b.t)) r.t = isInt(a.t) ? a.t : b.t; else if (a.t === 'c' && b.t === 'c') r.t = 'c'; return [r]; }
         case 'mat': return [this.buildMatrix(node, sc)];
         case 'cellLit': return [this.buildCell(node, sc)];
         case 'anon': return [this.makeAnon(node, sc)];
-        case 'fh': return [{fh: true, name: node.name}];
+        case 'fh': { const L = this.resolveLocal(node.name, sc); if (L) return [{fh: true, name: node.name, fobj: L.f, fscope: L.parent}]; return [{fh: true, name: node.name}]; }
+        case 'super': case 'meta': return ML.uoSpecial(this, node, [], sc, nargout);
         case 'call': return this.evalCall(node, sc, nargout, stmt);
         case 'cidx': {
-          const base = this.eval(node.f, sc); if (base && base.obj && ML.objCidx) return [ML.objCidx(this, base, this.evalIdx(node.args, base, sc))]; if (!isCell(base)) E('MATLAB:cellRefFromNonCell', "'{}' ile indisleme yalnızca hücre dizilerinde kullanılabilir (bu bir " + classOf(base) + ').');
+          const base = this.eval(node.f, sc); if (base && (base.arr || base.s) && ML.strBrace) return ML.strBrace(this, base, this.evalIdx(node.args, base, sc)); if (base && base.obj && ML.objCidx) return [ML.objCidx(this, base, this.evalIdx(node.args, base, sc))]; if (!isCell(base)) E('MATLAB:cellRefFromNonCell', "'{}' ile indisleme yalnızca hücre dizilerinde kullanılabilir (bu bir " + classOf(base) + ').');
           const idx = this.evalIdx(node.args, base, sc);
           return this.cellRead(base, idx);
         }
         case 'field': {
           if (node.a.t === 'id' && node.a.n === 'containers' && node.name === 'Map' && !this.hasVar(sc, 'containers')) return [ML.mapNew(this, [])];
-          const base = this.evalMulti(node.a, sc, 1); const name = node.dyn ? toStr(this.eval(node.dyn, sc)) : node.name;
-          if (!base.length) E('MATLAB:needMoreRhsOutputs', 'Alan erişimi için değer yok.');
-          const b = base[0];
-          if (b && b.gh) return [ML.ghGet(this, b, name)];
-          if (b && b.map) return [ML.mapProp(this, b, name)];
-          if (b && b.obj && ML.objField) return [ML.objField(this, b, name)];
-          if (isSA(b)) { const out = []; for (const o of b.v) { if (!(name in o)) E('MATLAB:nonExistentField', `Yapıda '${name}' alanı yok.`); out.push(o[name]); } return out; }
-          if (b instanceof M && b.re.length === 0 && false) return [];
-          E('MATLAB:nonStructAsStruct', `'${name}' alanına erişim: değer bir yapı değil (${classOf(b)}).`);
+          const cr = ML.classRef && ML.classRef(this, node, null, sc, nargout); if (cr) return cr;
+          return this.fieldOf(this.evalMulti(node.a, sc, 1), node, sc, nargout);
         }
       }
       err('Bilinmeyen ifade: ' + node.t, node.line);
+    }
+    fieldOf(base, node, sc, nargout) {
+      const name = node.dyn ? toStr(this.eval(node.dyn, sc)) : node.name;
+      if (!base.length) E('MATLAB:needMoreRhsOutputs', 'Alan erişimi için değer yok.');
+      const b = base[0];
+      if (b && b.uo) return ML.uoGet(this, b, name, sc, nargout);
+      if (b && b.gh) return [ML.ghGet(this, b, name)];
+      if (b && b.map) return [ML.mapProp(this, b, name)];
+      if (b && b.obj && ML.objField) return [ML.objField(this, b, name)];
+      if (isSA(b)) { const out = []; for (const o of b.v) { if (!(name in o)) E('MATLAB:nonExistentField', `Yapıda '${name}' alanı yok.`); out.push(o[name]); } return out; }
+      if (b instanceof M && b.re.length === 0 && false) return [];
+      E('MATLAB:nonStructAsStruct', `'${name}' alanına erişim: değer bir yapı değil (${classOf(b)}).`);
     }
     cellRead(c, idx) {
       if (idx.length === 1) { const ix = idxList(idx[0], c.v.length), out = []; for (const p of ix) { if (p >= c.v.length) E('MATLAB:badsubscript', `Dizin, hücre eleman sayısını aşıyor (${c.v.length}).`); out.push(c.v[p]); } return out; }
@@ -585,7 +631,7 @@
     }
     buildCell(node, sc) {
       const rows = [];
-      for (const rowN of node.rows) { const items = []; for (const e of rowN) { const vs = this.evalMulti(e, sc, 1); for (const v of vs) { if (isCell(v)) items.push(v); else { const w = v; if (w && w._o !== undefined) w._o = null; items.push({cell: true, r: 1, c: 1, v: [w]}); } } } rows.push(items); }
+      for (const rowN of node.rows) { const items = []; for (const e of rowN) { const vs = this.evalMulti(e, sc, 1); for (const v of vs) { { const w = v; if (w && w._o !== undefined) w._o = null; items.push({cell: true, r: 1, c: 1, v: [w]}); } } } rows.push(items); }
       if (!rows.length) return cell(0, 0, []);
       const rr = rows.map(items => { const R = items.length ? Math.max(...items.map(x => x.r)) : 0; const nonEmpty = items.filter(x => x.v.length); if (!nonEmpty.length) return {cell: true, r: 0, c: 0, v: []}; const Rr = nonEmpty[0].r; let C = 0; for (const x of nonEmpty) { if (x.r !== Rr) E('MATLAB:catenate', 'Hücre birleştirmede satır sayıları uyuşmuyor.'); C += x.c; } const out = new Array(Rr * C); let off = 0; for (const x of nonEmpty) { for (let j = 0; j < x.c; j++) for (let i = 0; i < Rr; i++) out[i + (off + j) * Rr] = x.v[i + j * x.r]; off += x.c; } return {cell: true, r: Rr, c: C, v: out}; });
       const ne = rr.filter(x => x.v.length); if (!ne.length) return cell(0, 0, []); const C = ne[0].c; let R = 0; for (const x of ne) { if (x.c !== C) E('MATLAB:catenate', 'Hücre birleştirmede sütun sayıları uyuşmuyor.'); R += x.r; }
@@ -593,7 +639,7 @@
       return {cell: true, r: R, c: C, v: out};
     }
     makeAnon(node, sc) {
-      const free = new Set(); const walk = (n, bound) => {
+      const home = sc.home || sc; const free = new Set(); const walk = (n, bound) => {
         if (!n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(x => walk(x, bound)); return; }
         if (n.t === 'id') { if (!bound.has(n.n)) free.add(n.n); return; }
         if (n.t === 'anon') { const b2 = new Set(bound); n.params.forEach(p => b2.add(p)); walk(n.body, b2); return; }
@@ -601,10 +647,21 @@
       };
       walk(node.body, new Set(node.params));
       const env = new Map(); for (const nme of free) if (this.hasVar(sc, nme)) { const v = this.getVar(sc, nme); if (v && v._o !== undefined) v._o = null; env.set(nme, v); }
-      return {fh: true, params: node.params, body: node.body, env, src: node};
+      return {fh: true, params: node.params, body: node.body, env, src: node, home: home.fn ? home : null};
     }
     evalCall(node, sc, nargout, stmt) {
       const f = node.f;
+      if (f.t === 'super') return ML.uoSpecial(this, f, node.args, sc, nargout);
+      if (f.t === 'field') {
+        const cr = ML.classRef && ML.classRef(this, f, node.args, sc, nargout); if (cr) return cr;
+        if (!(f.a.t === 'id' && f.a.n === 'containers')) {
+          const bv = this.evalMulti(f.a, sc, 1), b = bv[0];
+          if (b && b.uo) { const nm = f.dyn ? toStr(this.eval(f.dyn, sc)) : f.name; return ML.uoCall(this, b, nm, node.args, sc, nargout, node.line); }
+          if (b && b.map && /^(keys|values|isKey|remove|length|numel)$/.test(f.name || '')) return this.callNamed(f.name, [b, ...this.evalArgs(node.args, sc)], nargout, node.line, sc);
+          if (bv.length === 1 && isSA(b) && b.v.length === 1) { const nm = f.dyn ? toStr(this.eval(f.dyn, sc)) : f.name; if (!(nm in b.v[0])) E('MATLAB:nonExistentField', `Yapıda '${nm}' alanı yok.`); return this.indexValue(b.v[0][nm], node.args, sc, nargout, node.line); }
+          const v = b === undefined ? [] : this.fieldOf(bv, f, sc, nargout); if (!v.length) E('MATLAB:needMoreRhsOutputs', 'İndislenecek değer yok.'); return this.indexValue(v[0], node.args, sc, nargout, node.line);
+        }
+      }
       if (f.t === 'field' && f.a.t === 'id' && f.a.n === 'containers' && f.name === 'Map' && !this.hasVar(sc, 'containers')) return [ML.mapNew(this, this.evalArgs(node.args, sc))];
       if (f.t === 'id') {
         const n = f.n;
@@ -624,8 +681,9 @@
       return out;
     }
     indexValue(base, argNodes, sc, nargout, line) {
+      if (base && (base.uo || base.arr || base.s)) return ML.uoIndex(this, base, argNodes, sc, nargout);
       if (base && base.map) { const args = this.evalArgs(argNodes, sc); if (args.length !== 1) E('MATLAB:map', 'containers.Map: tek anahtar bekleniyordu.'); return [ML.mapGet(base, args[0])]; }
-      if (base && base.gh) { const idx = this.evalIdx(argNodes, num(1), sc); if (idx.every(x => x === COLON || (x.re && x.re.length === 1 && x.re[0] === 1))) return [base]; E('MATLAB:badsubscript', 'Grafik nesnesi tutamacı indislenemez.'); }
+      if (base && base.gh) { const idx = this.evalIdx(argNodes, base.ghs ? rowv(base.ghs.map((_, i) => i + 1)) : num(1), sc); if (base.ghs) return [ML.ghIndex(base, idx)]; if (idx.every(x => x === COLON || (x.re && x.re.length === 1 && x.re[0] === 1))) return [base]; E('MATLAB:badsubscript', 'Grafik nesnesi tutamacı indislenemez.'); }
       if (isFH(base)) { const args = this.evalArgs(argNodes, sc); return this.callFH(base, args, nargout); }
       if (base && base.obj && ML.objIndex) return [ML.objIndex(this, base, base.obj === 'cfit' ? this.evalArgs(argNodes, sc) : this.evalIdx(argNodes, base, sc))];
       const idx = this.evalIdx(argNodes, base, sc);
@@ -646,16 +704,27 @@
       E('MATLAB:badsubscript', 'Bu değer indislenemez.');
     }
     callFH(fh, args, nargout) {
+      if (fh.fobj) return this.callUser(fh.fobj, args, nargout, fh.fscope);
       if (fh.src === undefined && fh.name) return this.callNamed(fh.name, args, nargout, this.cur, this.base);
       if (this.depth > this.maxDepth) E('MATLAB:recursionLimit', 'Özyineleme sınırı aşıldı.');
-      const sc = new Scope(); for (const [k, v] of fh.env) sc.vars.set(k, v);
+      const sc = new Scope(); sc.home = fh.home; for (const [k, v] of fh.env) sc.vars.set(k, v);
       fh.params.forEach((p, i) => { if (p === 'varargin') sc.vars.set('varargin', {cell: true, r: 1, c: Math.max(0, args.length - i), v: args.slice(i)}); else if (i < args.length) sc.vars.set(p, args[i]); });
       sc.nargin = args.length; sc.nargout = nargout;
       this.depth++; try { const vs = this.evalMulti(fh.body, sc, nargout); return vs; } finally { this.depth--; }
     }
+    // iç içe işlevler (ata zinciri) ve aynı dosyadaki yerel işlevler
+    resolveLocal(name, sc) {
+      const h = sc && (sc.home || sc); if (!h || !h.fn) return null;
+      for (let s = h; s && s.fn; s = s.parent) { const nm = s.fn.nestedMap; if (nm && nm.has(name)) return {f: nm.get(name), parent: s}; if (s.parent && s.fn.name === name) return {f: s.fn, parent: s.parent}; }
+      const ff = h.fn.fileFns; if (ff && ff.has(name)) return {f: ff.get(name), parent: null};
+      return null;
+    }
     callNamed(name, args, nargout, line, sc, stmt) {
+      if (sc && (sc.fn || sc.home)) { const L = this.resolveLocal(name, sc); if (L) return this.callUser(L.f, args, nargout, L.parent); }
+      for (let i = 0; i < args.length; i++) if (args[i] && args[i].uo) { const r = ML.uoDispatch(this, name, args, nargout, sc); if (r) return r; break; }
       const uf = this.funcs.get(name);
-      if (uf) return this.callUser(uf, args, nargout);
+      if (uf && !(uf.weak && this.builtins[name])) return this.callUser(uf, args, nargout);
+      if (this.classes.size || ML.nativeClasses) { const c = this.classes.get(name) || (ML.nativeClasses && ML.nativeClasses.get(name)); if (c) return [ML.construct(this, c, args)]; }
       const bf = this.builtins[name];
       if (bf) {
         this.cur = line;
@@ -668,30 +737,34 @@
         if (args.length) E('MATLAB:scriptArgs', `'${name}' bir betik; argüman alamaz.`);
         if (this.depth > this.maxDepth) E('MATLAB:recursionLimit', 'Betik çağrısı çok derin (betik kendini çağırıyor olabilir).');
         let ast; try { ast = this.load(scr, name + '.m'); } catch (e) { throw e; }
-        this.depth++; const save = this.cur;
-        try { this.execBlock(ast.body, sc); } catch (e) { if (e instanceof MLError && !e.mfile) { e.mfile = name + '.m'; if (!e.mline) e.mline = this.cur; } throw e; } finally { this.depth--; this.cur = save; }
+        this.depth++; const save = this.cur, sf = this.curFile; this.curFile = name + '.m';
+        try { this.execBlock(ast.body, sc); } catch (e) { if (e instanceof MLError && !e.mfile) { e.mfile = name + '.m'; if (!e.mline) e.mline = this.cur; } throw e; } finally { this.depth--; this.cur = save; this.curFile = sf; }
         return [];
       }
+      if (this.imports) for (const q of this.imports) { const full = q.endsWith('.*') ? q.slice(0, -1) + name : q.endsWith('.' + name) ? q : null; if (!full) continue; const f = this.funcs.get(full); if (f) return this.callUser(f, args, nargout); const c = this.classes.get(full); if (c) return [ML.construct(this, c, args)]; }
       if (!this._ciTry) {   // ad farklı büyük/küçük harfle yazılmışsa (dosya yyy.m, çağrı Yyy): Windows'taki MATLAB gibi bul
         const ln = name.toLowerCase(), fk = [...this.funcs.keys()].find(k => k.toLowerCase() === ln), sk = this.ctx && this.ctx.scripts ? Object.keys(this.ctx.scripts).find(k => k.toLowerCase() === ln) : null;
         if (fk || sk) { this._ciTry = true; try { return this.callNamed(fk || sk, args, nargout, line, sc, stmt); } finally { this._ciTry = false; } }
       }
       E('MATLAB:UndefinedFunction', `'${name}' tanımsız: değişken ya da işlev bulunamadı` + (line ? ` (satır ${line})` : '') + '.' + (/^[a-z_]\w*$/i.test(name) && !ML.builtins[name] ? ` Kendi işlevinizse ${name}.m dosyasını da Kod sekmesinde açın ya da dosyanın bulunduğu klasörü Klasör panelinde açın (alt klasörler de taranır).` : ''));
     }
-    callUser(f, args, nargout) {
+    callUser(f, args, nargout, parent, preset) {
       if (this.depth > this.maxDepth) E('MATLAB:recursionLimit', 'Özyineleme sınırı aşıldı (sonsuz özyineleme olabilir).');
-      const sc = new Scope(f); const hasVA = f.ins.length && f.ins[f.ins.length - 1] === 'varargin';
+      const sc = new Scope(f); if (parent) { sc.parent = parent; sc.shared = f.shared; } const hasVA = f.ins.length && f.ins[f.ins.length - 1] === 'varargin';
       const np = hasVA ? f.ins.length - 1 : f.ins.length;
-      if (args.length > np && !hasVA) E('MATLAB:TooManyInputs', `'${f.name}' işlevine çok fazla giriş argümanı verildi (en çok ${np}).`);
+      const nvN = f.argBlocks ? ML.argBlockNV(f) : 0; if (args.length > np && !hasVA && !nvN) E('MATLAB:TooManyInputs', `'${f.name}' işlevine çok fazla giriş argümanı verildi (en çok ${np}).`);
       for (let i = 0; i < np && i < args.length; i++) if (f.ins[i] !== '~') sc.vars.set(f.ins[i], args[i]);
       // varsayılan parametre değerleri: function y = f(x, a=1) — verilmeyen argümanlar işlev kapsamında (önceki parametreleri görerek) hesaplanır
       if (f.defs) for (let i = args.length; i < np; i++) if (f.defs[i]) { const sv = this.cur; try { sc.vars.set(f.ins[i], this.eval(f.defs[i], sc)); } finally { this.cur = sv; } }
       if (hasVA) sc.vars.set('varargin', {cell: true, r: 1, c: Math.max(0, args.length - np), v: args.slice(np)});
-      sc.nargin = args.length; sc.nargout = nargout;
+      sc.nargin = args.length; sc.nargout = nargout; if (preset) for (const k in preset) sc.vars.set(k, preset[k]);
       const hasVO = f.outs.length && f.outs[f.outs.length - 1] === 'varargout';
       if (nargout > f.outs.length && !hasVO) E('MATLAB:TooManyOutputs', `'${f.name}' işlevi en çok ${f.outs.length} çıktı döndürür.`);
       this.depth++; const save = this.cur, saveF = this.curFile; if (f.file) this.curFile = f.file;
-      try { this.execBlock(f.body, sc); } catch (e) { if (e instanceof MLError && !e.mfile) { e.mfile = f.file || ''; e.mfn = f.name; if (!e.mline) e.mline = this.cur; } throw e; } finally { this.depth--; this.cur = save; this.curFile = saveF; }
+      sc.callLine = save; const upSc = this.topScope; sc.caller = upSc; this.topScope = sc;
+      try { if (f.argBlocks) ML.runArgBlocks(this, f, sc, args); this.execBlock(f.body, sc); }
+      catch (e) { if (f.lib) { if (e instanceof MLError && (!e.mfile || e.mfile === 'mlib') && !e.libfn) { e.libfn = f.name; } if (e instanceof MLError && (!e.mfile || e.mfile === 'mlib') && !e.fromUser) { e.mline = save; e.mfile = saveF && saveF !== 'mlib' && upSc && upSc.fn && !upSc.fn.lib ? saveF : ''; } throw e; } if (e instanceof MLError && this.onErr && !e.dbgSeen && !this.tryD && e.mid !== 'MATLAB:interrupted') { e.dbgSeen = true; this.onErr(e, sc); } if (e instanceof MLError) { if (!e.mstack) e.mstack = []; if (e.mstack.length < 50) e.mstack.push({file: f.file || '', name: f.name, line: e.mstack.length ? this.cur : (e.mline || this.cur)}); if (!e.mfile) { e.mfile = f.file || ''; e.mfn = f.name; if (!e.mline) e.mline = this.cur; } } throw e; }
+      finally { this.topScope = upSc; if (sc.cleanup) ML.runCleanup(this, sc); this.depth--; this.cur = save; this.curFile = saveF; }
       const outs = [];
       const want = Math.max(1, nargout);
       for (let i = 0; i < f.outs.length && outs.length < want; i++) {
@@ -716,6 +789,7 @@
         const sub = []; for (let k = 0; k < np; k++) { let q = k; const idx = []; for (let j = 2; j < d.length; j++) { idx.push(q % d[j] + 1); q = Math.floor(q / d[j]); } const page = new M(d[0], d[1], v.re.slice(k * pg, (k + 1) * pg), v.im ? v.im.slice(k * pg, (k + 1) * pg) : null, v.t); out(`${name}(:,:,${idx.join(',')}) =\n\n${fmtMatrix(page)}\n`); }
         return;
       }
+      if (v && v.uo) { ML.uoDisplay(this, name, v); return; }
       if (v && v.obj && ML.objText) { out(`${name} =\n${ML.objText(v)}\n`); return; }
       if (v instanceof M) {
         if (v.s && v.t === 'c' && v.r <= 1) { out(`${name} = "${toStr(v)}"\n`); return; }
@@ -724,7 +798,7 @@
         if (v.re.length === 1 && v.t !== 'c') { out(`${name} = ${fmtScalar(v, 0)}\n`); return; }
         out(`${name} =\n\n${fmtMatrix(v)}\n`); return;
       }
-      if (isCell(v)) { out(`${name} =\n  ${v.r}×${v.c} cell array\n`); if (v.v.length <= 200) for (let i = 0; i < v.r; i++) { let line = '   '; for (let j = 0; j < v.c; j++) line += ' ' + cellSummary(v.v[i + j * v.r]) + ' '; out(line + '\n'); } out('\n'); return; }
+      if (isCell(v)) { out(`${name} =\n  ${v.r}×${v.c} cell array\n`); if (v.v.length <= 200) { const cells = v.v.map(cellEl), cw = Array.from({length: v.c}, (_, j) => Math.max(0, ...cells.slice(j * v.r, (j + 1) * v.r).map(s => s.length))); out('\n'); for (let i = 0; i < v.r; i++) { let line = '   '; for (let j = 0; j < v.c; j++) line += ' ' + cells[i + j * v.r].padEnd(cw[j]) + '   '; out(line.replace(/\s+$/, '') + '\n'); } } out('\n'); return; }
       if (isSA(v)) { if (v.v.length === 1) { out(`${name} =\n  struct with fields:\n\n`); for (const k in v.v[0]) out(`    ${k}: ${cellSummary(v.v[0][k], true)}\n`); out('\n'); } else out(`${name} =\n  ${v.r}×${v.c} struct array with fields:\n\n` + (v.v[0] ? Object.keys(v.v[0]).map(k => '    ' + k + '\n').join('') : '') + '\n'); return; }
       if (isFH(v)) { out(`${name} = ${fhText(v)}\n`); return; }
       out(`${name} = <${classOf(v)}>\n`);
@@ -732,31 +806,44 @@
   }
 
   /* ---------- sayı biçimleri ---------- */
+  // format short / long / shortG / longG …
+  const FMT = ML.FMT = {mode: 'short'};
+  const expo = (x, d) => x.toExponential(d).replace(/e([+-])(\d)$/, 'e$10$2');
   function fmtNumShort(x) {
+    if (FMT.mode !== 'short' && Number.isFinite(x)) {
+      if (x === Math.floor(x) && Math.abs(x) < 1e15 && !/e$/i.test(FMT.mode)) return String(x); const a = Math.abs(x);
+      if (FMT.mode === 'long') return a >= 1e5 || a < 1e-3 ? expo(x, 15) : x.toFixed(Math.max(0, 15 - Math.max(0, Math.floor(Math.log10(a)))));
+      if (/long/i.test(FMT.mode)) return /g$/i.test(FMT.mode) ? fmtG(x, 15) : expo(x, 15); if (/g$/i.test(FMT.mode)) return fmtG(x, 5); if (/e$/i.test(FMT.mode)) return expo(x, 4); if (FMT.mode === 'bank') return x.toFixed(2);
+    }
     if (Number.isNaN(x)) return 'NaN'; if (x === Infinity) return 'Inf'; if (x === -Infinity) return '-Inf';
     if (x === Math.floor(x) && Math.abs(x) < 1e9) return String(x);
     const a = Math.abs(x);
     if (a >= 1e5 || a < 1e-3) { let s = x.toExponential(4); return s.replace(/e([+-])(\d)$/, 'e$10$2'); }
     const dec = Math.max(0, 4 - Math.floor(Math.log10(a)) - (a >= 1 ? 0 : 0)); return x.toFixed(a >= 1 ? Math.min(4, Math.max(1, 4 - Math.floor(Math.log10(a)))) : 4);
   }
+  // 2^53 üstü tamsayılar: çift duyarlıklı gösterimin tam değeri (sınıf sınırına kırpılmış)
+  const intStr = (x, t) => Math.abs(x) < 9007199254740992 || !Number.isFinite(x) ? String(x) : t === 'i64' && x >= 9223372036854775807 ? '9223372036854775807' : t === 'u64' && x >= 18446744073709551615 ? '18446744073709551615' : BigInt(x).toString();
+  ML.intStr = intStr;
   function fmtScalar(v, k) {
     const x = v.re[k], im = v.im ? v.im[k] : 0;
-    if (v.t === 'l' || isInt(v.t) || v.t === 'c') return String(v.t === 'c' ? String.fromCharCode(x) : x);
+    if (v.t === 'l' || isInt(v.t) || v.t === 'c') return v.t === 'c' ? String.fromCharCode(x) : intStr(x, v.t);
     if (!v.im) return fmtNumShort(x);
-    return fmtNumShort(x) + (im < 0 || Object.is(im, -0) ? ' - ' : ' + ') + fmtNumShort(Math.abs(im)) + 'i';
+    const cf = y => y === Math.floor(y) && x === Math.floor(x) && im === Math.floor(im) && Math.abs(y) < 1e9 ? y.toFixed(4) : fmtNumShort(y); return cf(x) + (im < 0 || Object.is(im, -0) ? ' - ' : ' + ') + cf(Math.abs(im)) + 'i';
   }
   function fmtMatrix(v) {
     const R = v.r, C = v.c; const cells = [];
     if (v.t === 'c') { const rows = []; for (let i = 0; i < R; i++) rows.push('    ' + ML.rowStr(v, i)); return rows.join('\n') + '\n'; }
     const allInt = !v.im && Array.from(v.re).every(x => !Number.isFinite(x) || (x === Math.floor(x) && Math.abs(x) < 1e9));
-    let strs = []; let mxA = 0; for (let i = 0; i < v.re.length; i++) if (Number.isFinite(v.re[i])) mxA = Math.max(mxA, Math.abs(v.re[i]));
+    let strs = [], scale = 1, head = ''; let mxA = 0; for (let i = 0; i < v.re.length; i++) if (Number.isFinite(v.re[i])) mxA = Math.max(mxA, Math.abs(v.re[i]));
+    if (!v.im && !allInt && v.t !== 'l' && !isInt(v.t) && mxA > 0 && /^(short|long)$/.test(FMT.mode)) { const e = Math.floor(Math.log10(mxA)); if (e >= 3 || e < -2) { scale = Math.pow(10, e); head = `   1.0e${e < 0 ? '-' : '+'}${String(Math.abs(e)).padStart(2, '0')} *\n\n`; } }
+    const dg = FMT.mode === 'long' ? 15 - Math.max(0, Math.min(3, Math.floor(Math.log10(mxA / scale || 1)))) : 4;
     for (let k = 0; k < v.re.length; k++) {
       if (v.im) strs.push(fmtScalar(v, k));
-      else if (v.t === 'l' || isInt(v.t) || allInt) strs.push(Number.isFinite(v.re[k]) ? String(v.re[k]) : fmtNumShort(v.re[k]));
-      else { const x = v.re[k]; strs.push(!Number.isFinite(x) ? fmtNumShort(x) : (mxA >= 1e5 || (mxA < 1e-3 && mxA > 0)) ? x.toExponential(4).replace(/e([+-])(\d)$/, 'e$10$2') : x.toFixed(4)); }
+      else if (v.t === 'l' || isInt(v.t) || allInt) strs.push(Number.isFinite(v.re[k]) ? intStr(v.re[k], v.t) : fmtNumShort(v.re[k]));
+      else { const x = v.re[k]; strs.push(!Number.isFinite(x) || !/^(short|long)$/.test(FMT.mode) ? fmtNumShort(x) : x === 0 ? '0' : (x / scale).toFixed(dg)); }
     }
     const w = Math.max(...strs.map(s => s.length)) + (v.t === 'l' || isInt(v.t) ? 2 : allInt ? 3 : 3);
-    const colsPerChunk = Math.max(1, Math.floor(80 / w)); let out = '';
+    const colsPerChunk = Math.max(1, Math.floor(80 / w)); let out = head;
     for (let c0 = 0; c0 < C; c0 += colsPerChunk) {
       const c1 = Math.min(C, c0 + colsPerChunk); if (C > colsPerChunk) out += c1 - c0 === 1 ? `  Sütun ${c0 + 1}\n\n` : `  Sütunlar ${c0 + 1} - ${c1}\n\n`;
       for (let i = 0; i < R; i++) { let line = ''; for (let j = c0; j < c1; j++) line += strs[i + j * R].padStart(w + (v.t === 'l' || isInt(v.t) ? 0 : 0)); out += line + '\n'; }
@@ -764,28 +851,33 @@
     }
     return out;
   }
+  function cellEl(x) {
+    if (x instanceof M) { if (x.s) return '{["' + toStr(x) + '"]}'; if (x.t === 'c' && x.r <= 1) return x.r === 0 && x.c === 0 ? "{0×0 char}" : `{'${toStr(x)}'}`; if (!x.re.length) return `{${x.r}×${x.c} ${ML.CLSNAME[x.t]}}`; if (x.re.length === 1) return `{[${fmtScalar(x, 0)}]}`; if (x.r === 1 && x.re.length <= 6 && !x.nd && x.t !== 'c') return '{[' + Array.from(x.re, (_, i) => fmtScalar(x, i)).join(' ') + ']}'; return `{${sizeOf(x).join('×')} ${ML.CLSNAME[x.t]}}`; }
+    if (isCell(x)) return `{${x.r}×${x.c} cell}`; if (isSA(x)) return `{${x.r}×${x.c} struct}`; if (isFH(x)) return '{' + fhText(x) + '}'; if (x && x.map) return `{${x.m.size}×1 containers.Map}`; if (x && x.obj) return `{${x.r}×${x.c} ${x.obj}}`; return '{?}';
+  }
   function cellSummary(x, top) {
-    if (x instanceof M) { if (x.t === 'c' && x.r <= 1) return top ? `'${toStr(x)}'` : `'${toStr(x)}'`; if (x.re.length === 1) return top ? fmtScalar(x, 0) : `[${fmtScalar(x, 0)}]`; if (x.re.length === 0) return '[]'; return `[${x.r}×${x.c} ${ML.CLSNAME[x.t]}]`; }
+    if (x instanceof M) { if (x.t === 'c' && x.r <= 1) return x.s ? `"${toStr(x)}"` : `'${toStr(x)}'`; if (x.re.length === 1) return top ? fmtScalar(x, 0) : `[${fmtScalar(x, 0)}]`; if (x.re.length === 0) return x.r || x.c ? `[${x.r}×${x.c} ${ML.CLSNAME[x.t]}]` : '[]'; if (x.r === 1 && x.re.length <= 10 && !x.nd && x.t !== 'c') return '[' + Array.from(x.re, (_, i) => fmtScalar(x, i)).join(' ') + ']'; return `[${sizeOf(x).join('×')} ${ML.CLSNAME[x.t]}]`; }
     if (isCell(x)) return `{${x.r}×${x.c} cell}`; if (isSA(x)) return `[${x.r}×${x.c} struct]`; if (isFH(x)) return fhText(x); if (x && x.obj) return ML.objSummary ? ML.objSummary(x) : `[${x.r}×${x.c} ${x.obj}]`; return '?';
   }
   function unparse(n) {
     switch (n.t) {
-      case 'num': return String(n.v); case 'imag': return n.v + 'i'; case 'str': return "'" + n.v.replace(/'/g, "''") + "'"; case 'id': return n.n; case 'colon': return ':'; case 'end': return 'end'; case 'tilde': return '~';
+      case 'num': return String(n.v); case 'imag': return n.v + 'i'; case 'str': if (n.dq) return '"' + n.v.replace(/"/g, '""') + '"'; return "'" + n.v.replace(/'/g, "''") + "'"; case 'id': return n.n; case 'colon': return ':'; case 'end': return 'end'; case 'tilde': return '~';
       case 'paren': return '(' + unparse(n.a) + ')';
-      case 'bin': case 'andand': case 'oror': return unparse(n.a) + ' ' + n.op + ' ' + unparse(n.b);
+      case 'bin': case 'andand': case 'oror': return unparse(n.a) + n.op + unparse(n.b);
       case 'un': return n.op + unparse(n.a); case 'post': return unparse(n.a) + n.op;
       case 'range': return unparse(n.a) + ':' + (n.s ? unparse(n.s) + ':' : '') + unparse(n.b);
-      case 'call': return unparse(n.f) + '(' + n.args.map(unparse).join(', ') + ')'; case 'cidx': return unparse(n.f) + '{' + n.args.map(unparse).join(', ') + '}';
+      case 'call': return unparse(n.f) + '(' + n.args.map(unparse).join(',') + ')'; case 'cidx': return unparse(n.f) + '{' + n.args.map(unparse).join(',') + '}';
       case 'field': return unparse(n.a) + '.' + (n.name || '(' + unparse(n.dyn) + ')');
-      case 'mat': return '[' + n.rows.map(r => r.map(unparse).join(', ')).join('; ') + ']'; case 'cellLit': return '{' + n.rows.map(r => r.map(unparse).join(', ')).join('; ') + '}';
-      case 'anon': return '@(' + n.params.join(', ') + ') ' + unparse(n.body); case 'fh': return '@' + n.name;
+      case 'mat': return '[' + n.rows.map(r => r.map(unparse).join(',')).join(';') + ']'; case 'cellLit': return '{' + n.rows.map(r => r.map(unparse).join(',')).join(';') + '}';
+      case 'anon': return '@(' + n.params.join(',') + ')' + unparse(n.body); case 'fh': return '@' + n.name;
     }
     return '?';
   }
-  const fhText = f => f.src ? '@(' + f.params.join(', ') + ') ' + unparse(f.body) : '@' + f.name;
+  const fhText = f => f.src ? '@(' + f.params.join(',') + ')' + unparse(f.body) : '@' + f.name;
 
   /* ---------- birleştirme ---------- */
   function hcat(items) {
+    if (ML.objCat && items.some(x => x && (x.s || x.obj))) { const r = ML.objCat(items, 1); if (r) return r; }
     items = items.filter(x => !(x instanceof M && x.r === 0 && x.c === 0 && x.t === 'd' && items.length > 1));
     if (!items.length) return empty(); if (items.length === 1) return items[0];
     if (items.some(isCell)) { const cs = items.map(x => isCell(x) ? x : {cell: true, r: 1, c: 1, v: [x]}).filter(c => c.v.length); if (!cs.length) return cell(0, 0, []); const R = cs[0].r; let C = 0; for (const c of cs) { if (c.r !== R) E('MATLAB:horzcat', 'Yatay birleştirme: satır sayıları uyuşmuyor.'); C += c.c; } const o = []; for (const c of cs) o.push(...c.v); return {cell: true, r: R, c: C, v: o}; }
@@ -800,6 +892,7 @@
   }
   function catClass(a, b) { if (a === b) return a; if (isInt(a)) return a; if (isInt(b)) return b; if (a === 'c' || b === 'c') return 'c'; if (a === 's' || b === 's') return 's'; return 'd'; }
   function vcat(items) {
+    if (ML.objCat && items.some(x => x && (x.s || x.obj))) { const r = ML.objCat(items, 0); if (r) return r; }
     items = items.filter(x => !(x instanceof M && x.r === 0 && x.c === 0 && x.t === 'd' && items.length > 1));
     if (!items.length) return empty(); if (items.length === 1) return items[0];
     if (items.some(isCell)) { const cs = items.filter(c => c.v.length); if (!cs.length) return cell(0, 0, []); const C = cs[0].c; let R = 0; for (const c of cs) { if (c.c !== C) E('MATLAB:vertcat', 'Dikey birleştirme: sütun sayıları uyuşmuyor.'); R += c.r; } const o = new Array(R * C); let off = 0; for (const c of cs) { for (let j = 0; j < C; j++) for (let i = 0; i < c.r; i++) o[off + i + j * R] = c.v[i + j * c.r]; off += c.r; } return {cell: true, r: R, c: C, v: o}; }
@@ -817,7 +910,7 @@
   function fmtG(x, prec, alt) { if (prec === 0) prec = 1; if (x === 0) return '0'; const e = Math.floor(Math.log10(Math.abs(x))); let s; if (e < -4 || e >= prec) { s = x.toExponential(prec - 1); if (!alt) s = s.replace(/\.?0+e/, 'e'); s = s.replace(/e([+-])(\d)$/, 'e$10$2'); } else { s = x.toFixed(Math.max(0, prec - 1 - e)); if (!alt && s.includes('.')) s = s.replace(/\.?0+$/, ''); } return s; }
   function sprintfImpl(fmt, args) {
     fmt = escapes(fmt); const items = [];
-    for (const a of args) { if (a instanceof M) { if (a.t === 'c') items.push(toStr(a.r <= 1 ? a : ML.str(toStr(a)))); else for (let i = 0; i < a.re.length; i++) items.push(a.re[i]); } else if (isCell(a)) { for (const x of a.v) { if (x instanceof M && x.t === 'c') items.push(toStr(x)); else if (x instanceof M) for (let i = 0; i < x.re.length; i++) items.push(x.re[i]); } } else if (isFH(a)) items.push(fhText(a)); else E('MATLAB:sprintf', 'printf için desteklenmeyen argüman türü: ' + classOf(a)); }
+    for (const a of args) { if (a instanceof M) { if (a.t === 'c') items.push(toStr(a.r <= 1 ? a : ML.str(toStr(a)))); else for (let i = 0; i < a.re.length; i++) items.push(a.re[i]); } else if (isCell(a)) { for (const x of a.v) { if (x instanceof M && x.t === 'c') items.push(toStr(x)); else if (x instanceof M) for (let i = 0; i < x.re.length; i++) items.push(x.re[i]); } } else if (isFH(a)) items.push(fhText(a)); else if (a && a.obj === 'string') items.push(...a.v.map(x => x == null ? '<missing>' : x)); else E('MATLAB:sprintf', 'printf için desteklenmeyen argüman türü: ' + classOf(a)); }
     const re = /%(%|([-+ 0#]*)(\*|\d+)?(?:\.(\*|\d+))?([diuoxXfFeEgGcs]))/g;
     const specs = []; let m; const pieces = []; let last = 0; while ((m = re.exec(fmt))) { pieces.push(fmt.slice(last, m.index)); last = re.lastIndex; if (m[1] === '%') pieces.push({lit: '%'}); else { pieces.push({flags: m[2] || '', w: m[3], p: m[4], c: m[5]}); } } pieces.push(fmt.slice(last));
     const nspec = pieces.filter(p => typeof p === 'object' && !p.lit).length;

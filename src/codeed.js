@@ -13,7 +13,7 @@ function cedHlLine(ln) {
       let j = i + 1; while (j < n) { if (ln[j] === c) { if (ln[j + 1] === c) { j += 2; continue; } j++; break; } j++; }
       o += '<span class="hq">' + htmlEsc(ln.slice(i, j)) + '</span>'; i = j; prev = 'q'; continue;
     }
-    if (/[A-Za-z_]/.test(c)) { let j = i + 1; while (j < n && /\w/.test(ln[j])) j++; const w = ln.slice(i, j); o += ML_KW.has(w) && prev !== '.' ? '<span class="hk">' + w + '</span>' : w; i = j; prev = 'a'; continue; }
+    if (/[A-Za-z_]/.test(c)) { let j = i + 1; while (j < n && /\w/.test(ln[j])) j++; const w = ln.slice(i, j); o += (ML_KW.has(w) && prev !== '.') || (ML_KW2.has(w) && !ln.slice(0, i).trim() && /^\s*(\([^)]*\))?\s*(%.*)?$/.test(ln.slice(j))) ? '<span class="hk">' + w + '</span>' : w; i = j; prev = 'a'; continue; }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(ln[i + 1] || ''))) { const m = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[ij]?/.exec(ln.slice(i)); o += '<span class="hn">' + m[0] + '</span>'; i += m[0].length; prev = '0'; continue; }
     o += htmlEsc(c); if (c !== ' ' && c !== '\t') prev = c; i++;
   }
@@ -259,10 +259,10 @@ function lintLineRange(text, starts, line) {
 }
 // "eksik end": kapanmamış blok başlangıcı
 function lintUnclosed(text) {
-  const st = [], m = cedMask(text), re = /\b(if|for|parfor|while|switch|try|function|do|end|until)\b/g; let r;
+  const st = [], m = cedMask(text), re = /\b(if|for|parfor|while|switch|try|function|do|end|until|classdef|spmd)\b|(?:^|\n)[ \t]*(properties|methods|events|enumeration|arguments)(?=[ \t]*(?:\([^)\n]*\))?[ \t]*(?:%|\n|$))/g; let r;
   const lineOf = k => text.slice(0, k).split('\n').length;
   while ((r = re.exec(text))) {
-    if (m[r.index] !== 1) continue; const w = r[1], prev = text.slice(Math.max(0, r.index - 1), r.index);
+    if (r[2]) { const q = r.index + r[0].length - r[2].length; if (m[q] === 1) st.push({w: r[2], line: lineOf(q)}); continue; } if (m[r.index] !== 1) continue; const w = r[1], prev = text.slice(Math.max(0, r.index - 1), r.index);
     if (w === 'end') { const bal = text.slice(text.lastIndexOf('\n', r.index) + 1, r.index), depth = (bal.match(/[([{]/g) || []).length - (bal.match(/[)\]}]/g) || []).length; if (depth > 0 || prev === '.') continue; st.pop(); }
     else if (w === 'until') st.pop(); else if (prev !== '.') st.push({w, line: lineOf(r.index)});
   }
@@ -282,9 +282,9 @@ function codeLint(text) {
   // diğer sekmelerdeki işlev dosyaları ve çalışma alanı değişkenleri bilinir
   const ext = new Set(), extL = new Set(); { const mi = typeof wspMNames === 'function' ? wspMNames() : null; if (mi) for (const k of mi.keys()) extL.add(k); }
   for (const d of CODE.docs || []) { const nm = String(d.name || '').replace(/\.m$/i, ''); if (nm) ext.add(nm); const mm = /^\s*function\s+(?:\[[^\]]*\]\s*=\s*|\w+\s*=\s*)?(\w+)/gm; let r; while ((r = mm.exec(d.text || ''))) ext.add(r[1]); }
-  for (const v of CODE.ws || []) if (v && v.name) ext.add(v.name);
+  for (const v of CODE.ws || []) if (v && v.n) ext.add(v.n);
   for (const n of ext) extL.add(n.toLowerCase());
-  const fnames = new Set((ast.funcs || []).map(f => f.name));
+  const fnames = new Set((ast.funcs || []).map(f => f.name)); for (const c of ast.classes || []) { fnames.add(c.name); for (const f of c.methods || []) fnames.add(f.name); } for (const d of CODE.docs || []) { const m = /^\s*classdef\s+(?:\([^)]*\)\s*)?(\w+)/m.exec(d.text || ''); if (m) ext.add(m[1]); }
   function scan(body, sc) {
     const defs = new Map(), uses = [], prints = [];
     const def = (n, line) => { if (!defs.has(n)) defs.set(n, line); };
@@ -323,7 +323,8 @@ function codeLint(text) {
     if (isFn) for (const line of r.prints) add('i', line, "Çıktı ekrana yazdırılıyor: gizlemek için satır sonuna ';' ekleyin");
   }
   check(ast.body, [], false);
-  for (const f of ast.funcs || []) check(f.body, [...(f.ins || []), ...(f.outs || [])], true, f);
+  const chkF = (f, up) => { const ps = [...(f.ins || []), ...(f.outs || []), ...(up || [])].filter(x => typeof x === 'string'); const nest = f.nested || []; if (nest.length || up) { const names = new Set(ps); const all = new Set(); for (const g of [f, ...nest]) for (const n of scan(g.body, new Set()).defs.keys()) all.add(n); for (const g of nest) { fnames.add(g.name); for (const x of [...(g.ins || []), ...(g.outs || [])]) names.add(x); } const b = [...names, ...all]; check(f.body, b, false); for (const g of nest) chkF(g, b); } else check(f.body, ps, true, f); };
+  for (const f of ast.funcs || []) chkF(f); for (const c of ast.classes || []) for (const f of c.methods || []) if (f.body) check(f.body, [...(f.ins || []), ...(f.outs || [])], false, f);
   // çalışma sırasında alınan hata
   if (CODE.errLine && LINT.run && LINT.run.text === text) add('e', CODE.errLine, LINT.run.msg);
   out.sort((a, b) => a.line - b.line || (a.sev === 'e' ? -1 : 1));

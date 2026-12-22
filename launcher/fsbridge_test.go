@@ -115,7 +115,11 @@ func TestFsBridgeSymlinkEscape(t *testing.T) {
 	if c := put(filepath.Join(root, "yeni", "c.mat"), b.token); c != 204 {
 		t.Fatal("izinli yeni alt klasöre yazılamadı:", c)
 	}
-	if c := put(filepath.Join(root, "d.mat"), b.token[:len(b.token)-1]+"0"); c != 403 {
+	last := "0" // gerçek anahtar 0 ile bitiyorsa farklı bir karakter: aksi hâlde anahtar aynı kalır
+	if b.token[len(b.token)-1] == '0' {
+		last = "1"
+	}
+	if c := put(filepath.Join(root, "d.mat"), b.token[:len(b.token)-1]+last); c != 403 {
 		t.Fatal("yanlış anahtar kabul edildi")
 	}
 }

@@ -205,7 +205,33 @@ const MAT = (() => {
     return rd(m.file, v.off, v.endOff - v.off);
   }
 
-  async function open(file) {
+  /* 2 GB sınırı yüzünden satırlarından bölünmüş değişkenler (<ad>_p1, <ad>_p2 …; çözücü ve MATView'in .mat yazıcısı) açılırken tek değişken
+     olur: <ad>, satırlar alt alta. Kullanıcının kendi "x_p1 / x_p2" adları yanlışlıkla birleşmesin diye yalnız gerçekten bölünmüş olanlar
+     alınır: numaralar 1'den kesintisiz, hepsi tek sütun ve aynı sınıf, sonuncu dışındaki her parça sınıra dayanmış (≥ splitMin bayt). */
+  const ESZ = {6: 8, 7: 4, 8: 1, 9: 1, 10: 2, 11: 2, 12: 4, 13: 4, 14: 8, 15: 8};
+  function joinParts(m) {
+    const by = new Map(), names = new Set(); m.vars.forEach(v => { if (v.top == null) names.add(v.name); });
+    for (const v of m.vars) { if (v.top != null || !v.numeric || v.complex || v.parts) continue; const k = /^(.+)_p([1-9]\d*)$/.exec(v.name); if (k && v.dims.length === 2 && v.dims[1] === 1) { if (!by.has(k[1])) by.set(k[1], []); by.get(k[1])[+k[2] - 1] = v; } }
+    const rep = new Map(), drop = new Set();
+    for (const [name, ps] of by) {
+      if (ps.length < 2 || names.has(name) || Array.from(ps).some(p => !p || p.cls !== ps[0].cls)) continue;
+      if (ps.slice(0, -1).some(p => p.count * ESZ[p.cls] < api.splitMin || p.count !== ps[0].count) || ps[ps.length - 1].count > ps[0].count) continue;
+      const n = ps.reduce((a, p) => a + p.count, 0);
+      rep.set(ps[0], {name, cls: ps[0].cls, clsName: ps[0].clsName, dims: [n, 1], complex: false, numeric: true, count: n, compressed: ps[0].compressed, parts: ps}); ps.slice(1).forEach(p => drop.add(p));
+    }
+    if (rep.size) { m.vars = m.vars.filter(v => !drop.has(v)).map(v => rep.get(v) || v); m.joined = rep.size; }
+    return m;
+  }
+  // sayısal veriyi dosyadan PIECE baytlık dilimlerle doğrudan out[at…] içine okur (2 GB'lık tek okuma ve ikinci kopya yok)
+  const PIECE = 1 << 28;
+  async function loadInto(m, v, out, at) {
+    const hd = hdrOf(await rd(m.file, v.off, 4096), m.le), dt = readTag(hd.dv, hd.o, m.le), T = TYPE[dt.type]; if (!T) throw new Error('Desteklenmeyen veri türü: ' + dt.type);
+    const sz = T[1], n = Math.min(v.count, Math.floor(dt.size / sz)), per = Math.floor(PIECE / sz), base = v.off + dt.data;
+    for (let i = 0; i < n; i += per) { const k = Math.min(per, n - i), b = await rd(m.file, base + i * sz, k * sz); if (b.length < k * sz) throw new Error(v.name + ': dosya beklenenden kısa'); out.set(readNumeric(new DataView(b.buffer, b.byteOffset, b.byteLength), 0, dt.type, k, m.le), at + i); }
+  }
+  const alloc = (n, name) => { try { return new Float64Array(n); } catch (_) { throw new Error(name + ' belleğe sığmıyor (' + (n * 8 / 1e9).toFixed(1) + ' GB)'); } };
+  async function open(file) { return joinParts(await open0(file)); }
+  async function open0(file) {
     const pre = new Uint8Array(await file.slice(0, 2048).arrayBuffer()); const hasSig = p => pre.length >= p + 4 && pre[p] === 0x89 && pre[p + 1] === 0x48 && pre[p + 2] === 0x44 && pre[p + 3] === 0x46;
     const head0 = new TextDecoder('latin1').decode(pre.subarray(0, 116));
     if (/7\.3/.test(head0.slice(0, 40)) || hasSig(0) || hasSig(512) || hasSig(1024)) {
@@ -257,8 +283,14 @@ const MAT = (() => {
     return new Blob([Uint8Array.from(await load(m, v))]);
   }
   async function load(m, v) {
+    if (v.parts) {
+      const out = alloc(v.count, v.name); let at = 0;
+      for (const p of v.parts) { if (m.lazy && !p.compressed && !p.inline) await loadInto(m, p, out, at); else out.set(await load(m, p), at); at += p.count; }
+      return out;
+    }
     if (m.h5) return H5.load(m, v);
     if (v.inline) return parseMatrix(v.inline, m.le, true).data;
+    if (m.lazy && !v.compressed && v.numeric && v.endOff - v.off > PIECE) { const out = alloc(v.count, v.name); await loadInto(m, v, out, 0); return out; }
     if (m.lazy) return parseMatrix(await lazyBytes(m, v), m.le, true).data;
     let bytes;
     if (v.compressed) bytes = await inflate(m.u8.subarray(v.compOff, v.compOff + v.compSize));
@@ -307,7 +339,15 @@ const MAT = (() => {
     }
     return {k: 'skip', name, cls};
   }
+  // ağaç çıktısında bölünmüş değişkenler: parçalar yerine birleşik <ad>
   async function readAll(m, only) {
+    const J = m.vars ? m.vars.filter(v => v.parts) : []; if (!J.length) return readAll0(m, only);
+    const pn = new Set(J.flatMap(v => v.parts.map(p => p.name))), plain = Object.assign({}, m, {vars: m.vars.filter(v => !v.parts)});
+    const out = (await readAll0(plain, only)).filter(t => !pn.has(t.name));
+    for (const v of J) if (!only || only.includes(v.name)) out.push({k: 'num', name: v.name, cls: CLSK[v.cls], dims: v.dims.slice(), re: await load(m, v), im: null});
+    return out;
+  }
+  async function readAll0(m, only) {
     if (m.h5) { const t = await H5.readTrees(m); return only ? t.filter(x => only.includes(x.name)) : t; }
     if (m.lazy) {
       const out = [];
@@ -327,7 +367,7 @@ const MAT = (() => {
     return out;
   }
   globalThis.MATinflate = inflate; globalThis.MATreadNumeric = readNumeric;
-  const api = {open, load, rawBlob, inflate, readAll, lazyMin: 1.5e9, idxCache: true, onScan: null, IDX};
+  const api = {open, load, rawBlob, inflate, readAll, lazyMin: 1.5e9, splitMin: 0x7FFFFFF0 - (1 << 20), idxCache: true, onScan: null, IDX};
   return api;
 })();
 if (typeof module !== 'undefined') module.exports = MAT;

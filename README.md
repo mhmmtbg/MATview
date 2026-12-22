@@ -111,6 +111,10 @@ Yerel pencere için saf Go (cgo'suz) `github.com/jchv/go-webview2` kullanılır;
 
 **Kod sekmesi:** artımlı renklendirme, **Bul / Değiştir** (Ctrl+F / Ctrl+H; büyük-küçük harf, tam sözcük, düzenli ifade), **Satıra git** (Ctrl+G), ayraç eşleme, **otomatik tamamlama** (işlevler, değişkenler, sekmelerdeki işlevler; `ch('` içinde kanal adları; Ctrl+Space). Yorumlayıcı: varsayılan parametre değerleri `function y = f(x, a=1)`, `spline`, `pchip`, `interp1(...,'spline'|'pchip')`, sütun bazlı `trapz/cumtrapz`, `[p,S,mu] = polyfit`, `full/sparse/nnz`.
 
+**IDE:** `src/ide.js`. Hata ayıklayıcı (kesme noktası, koşul, F10/F11, hatada dur, çağrı yığını), değişken düzenleyici, profil, anahat, tanıma git, dosyalarda ara, yeniden adlandırma, imza ipucu. Duraklatma paylaşımlı bellek (SharedArrayBuffer) ister: MATView.exe'de vardır, tarayıcıda `file://` ile açılan sayfada yoktur. Kanca `Interp.hook` her deyimden önce çağrılır; hata ayıklama / profil kapalıyken takılı değildir.
+
+**Yorumlayıcı modülleri:** `mlab1` ayrıştırıcı · `mlab2` yorumlayıcı · `mlab3-6` temel işlevler, grafik nesneleri, tablo/tarih · `mlab7` dize dizileri, classdef · `mlab8` küme/metin/JSON/categorical, seçimlik parametreler · `mlab9` grafik tutamaçları ve çizimler (`figr.js` ekrana çizer) · `mlab10` MATLAB diliyle yazılmış kitaplık (ilk kullanımda ayrıştırılır) · `mlab11` karmaşık sayılar. Bilinen sınırlar: int64/uint64 2^53'ün üstünde tam değildir (sayılar double saklanır); `tf`/`ss` tek giriş-tek çıkış; Simulink, Symbolic, App Designer, görüntü işleme ve derin öğrenme araç kutuları yoktur.
+
 **Oturum ve rapor:** `oturum.json` (v2) türetilmiş kanalları (veri + formül / işlem açıklaması), test fazlarını, şartname profillerini, kontrol/cevap rollerini, rapor öğelerini ve çift Y düzenini de saklar. Rapor düzenleyici: sürükle-bırak sıralama, başlık / açıklama düzenleme, **yan yana (2 sütun)** şekiller (HTML ve Word). Okuyucular: MAT **v7.3** hücre / yapı / karakter / mantıksal / seyrek (Kod sekmesi `load`), MAT **v5 seyrek**, **MDF 3.x** (temel). XLSX / DOCX çıktıları **deflate** sıkıştırmalı.
 
 ## Sürüm 2.9 — Telemetri tek panel
@@ -138,13 +142,15 @@ Telemetri görünümü tek panel: **üst çubukta** dosyadan canlı oynatma (▶
 
 ## Testler hakkında
 Testler yalnızca betiklerin ürettiği yapay verilerle çalışır; depoda gerçek ölçüm verisi yoktur.
-- `bash test/run_tests.sh` — tümü, çekirdek sayısı kadar paralel (~5 dk). Tarayıcı testleri başarısız olursa bir kez yeniden denenir; ikinci denemede geçen "KARARSIZ" diye listelenir.
+- `bash test/run_tests.sh` — tümü, çekirdek sayısı kadar paralel (~7 dk). Tarayıcı testleri başarısız olursa bir kez yeniden denenir; ikinci denemede geçen "KARARSIZ" diye listelenir.
 - `bash test/run_tests.sh hizli` — tarayıcı testleri olmadan (~1 dk): sözdizimi, global ad çakışması, başlatıcı (Go), çözüm güvencesi ve birim testleri.
 - **Çözüm güvencesi (binary → .mat):**
   - `test/t_golden.js` birçok ayar varyantının (tam, tek .mat, parametre seçimi, parçalı kayıt, küçük okuma parçaları, ek/tanınmayan şablon sütunları, referans aralığı, MATView oturumu) tüm çıktılarının özetlerini `test/golden_tlm.json` tabanıyla karşılaştırır ve aynı veriyi git geçmişindeki 2.86 çekirdeğiyle de çözüp birebir karşılaştırır. Çözüm çıktısını bilerek değiştiren bir değişiklikten sonra taban `node test/t_golden.js --update` ile yenilenir (yenileme gerekçesi commit mesajında yazılmalı).
   - `test/t_scanfuzz.js` çerçeve tarayıcısını rastgele kayıtlarla 2.86 tarayıcısına karşı sınar.
   - `test/t_perf.js` ~250 MB kayıtta çözüm + .mat yazmayı 2.86 çekirdeğiyle aynı süreçte ölçer; yeni çekirdek %10'dan fazla yavaşsa başarısız olur.
   - `test/t_matsplit.js` 2 GB MAT v5 sınırını aşan sütunların satır parçalarına bölündüğünü sınar.
+- **Kod sekmesi:** `t_mllang` / `t_mlcls` / `t_mlnum` / `t_mlopt` / `t_mlpkg` dil, sınıf ve işlev biçimleri; `t_mlsci.py` ve `t_mlcx.py` sonuçları scipy / numpy ile karşılaştırır; `pw_ide.py` hata ayıklayıcı ve düzenleyici.
+- `test/t_matjoin.js` bölünmüş .mat parçalarının açılışta birleşmesi.
 - `test/lint_globals.py` — `build.py` tüm kaynakları tek betikte birleştirdiği için aynı adlı iki üst düzey işlev birbirini sessizce ezer; bu denetim yakalar.
 - GitHub'da her push'ta `.github/workflows/test.yml` tam seti çalıştırır.
 

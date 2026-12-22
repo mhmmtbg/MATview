@@ -52,6 +52,20 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.91', d: 'Kod sekmesi: hata ayıklayıcılı IDE, sınıflar, yüzlerce yeni işlev, 3B figürler; bölünmüş .mat parçaları birleşir', items: [
+    'Yeni: .mat açılırken 2 GB sınırı yüzünden satırlarından bölünmüş parçalar (<ad>_p1, <ad>_p2 …) kendiliğinden tek değişken olarak birleştirilir; yalnız gerçekten sınır nedeniyle bölünmüş parçalar birleşir, benzer adlı kendi değişkenlerinize dokunulmaz',
+    'Yeni: Hata ayıklayıcı (MATView.exe) — satır numarasına tıklayarak kesme noktası, sağ tıkla koşullu kesme noktası, adım (F10), içine gir (F11), dışına çık (Shift+F11), devam (F5), duraklat, hatada dur, çağrı yığını; duraklarken o işlevin değişkenleriyle komut yazılabilir (K>>)',
+    'Yeni: Değişken düzenleyici (çalışma alanında çift tık): matris, hücre, yapı, tablo gezinme ve hücre düzenleme; Çiz, Kopyala, .mat olarak kaydet',
+    'Yeni: Komut penceresi — Tab ile tamamlama, çok satırlı komut, oturumlar arası geçmiş (↑ yazdığınızla başlayanları arar); input ve keyboard çalışır',
+    'Yeni: Anahat (Ctrl+Shift+O), tanıma git (F12), kullanımları bul (Shift+F12), dosyalarda ara (Ctrl+Shift+F), yeniden adlandır (F2), girintiyi düzelt (Ctrl+I), imza ipucu, işlev yardımı (F1), profil (yavaş satırlar), hatada tıklanabilir çağrı yığını',
+    'Yeni: Dil — classdef sınıfları (kalıtım, handle, enumeration, olaylar, işleç aşırı yükleme), iç içe işlevler, arguments blokları, dize dizileri, paketler (+paket) ve import, f(ad=değer), N boyutlu genişletme',
+    'Yeni: 600 kadar işlev — ode45 / ode23 / ode15s, fmincon, linprog, quadprog, integral2/3, dağılımlar ve testler, cheby1/2, ellip, fir1, firls, freqz, resample, decimate, spectrogram, stft, cwt, rainflow; tf / ss, bode, margin, step, lsim, c2d, lqr (tek giriş-tek çıkış); categorical, tablo birleştirme, JSON, datetime yardımcıları',
+    'Yeni: Figürler — çizgi / eksen tutamaçları (h.LineWidth, ax.XLim …), surf, mesh, plot3 (fareyle döndürme), imagesc, contourf, renk çubuğu, yyaxis, gruplu / yığılmış çubuk, pasta, kutupsal, quiver, boxplot, heatmap, xline / yline, text, işaretçi biçimleri; saveas / exportgraphics PNG kaydeder',
+    'Düzeltme: birçok işlev seçimlik parametreyi sessizce yok sayıyordu (ör. diag(v,k), round(x,n), accumarray boyutu, unique \'stable\'/\'rows\', hann \'periodic\', filter boyutu, prctile sütunları); 224 kullanım biçimi tek tek sınandı',
+    'Düzeltme: karmaşık sayılarda sanal kısmı atan işlevler (prod, cumsum, conv, filter, poly, det, inv, A/B, trapz, diff …) düzeltildi; eig, svd, qr, lu, chol artık karmaşık matris kabul ediyor. Sonuçlar numpy / scipy ile karşılaştırılıyor',
+    'Düzeltme: artan olmayan x ile çizim (ör. çember) ve figürde negatif çubuklar yanlış görünüyordu',
+    'Binary çözüm ve .mat yazma kodu değişmedi; altın çıktı ve hız testleri geçiyor'
+  ]},
   {v: '2.90', d: 'Kod incelemesi: çözüm güvencesi testleri, 2 GB üstü sütunlar, tarayıcı hızı, altyapı', items: [
     'Düzeltme: çözümde 2 GB MAT v5 sınırını tek başına aşan sütun (ör. çok yüksek hızlı parametre) .mat\'e yazılmıyordu; artık satırlarından <ad>_p1, <ad>_p2 … parçalarına bölünür (MATLAB\'da alt alta birleşir), zaman t de aynı şekilde',
     'Düzeltme: MATView\'in "seçili kanalları .mat kaydet" yazıcısında 2 GB\'ı aşan değişkenin boyut alanı taşıp bozuk dosya oluşuyordu; aynı biçimde bölünür',

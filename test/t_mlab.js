@@ -1,4 +1,4 @@
-const ML=require('./ml_load.js')(['mlab1.js','mlab2.js','mlab3.js','mlab4.js','mlab5.js','mlab6.js']);
+const ML=require('./ml_load.js')(['mlab1.js','mlab2.js','mlab3.js','mlab4.js','mlab5.js','mlab6.js','mlab7.js','mlab8.js','mlab9.js','mlab10.js','mlab11.js']);
 let fail=0,n=0;
 function run(src,ctx){let out='';const it=new ML.Interp({out:s=>{out+=s},ctx:ctx||{}});try{it.run(src);}catch(e){if(!(e instanceof ML.MLError))throw e;out+='ERR:'+e.message;}return {out,it};}
 function eq(name,src,exp,ctx){n++;let r;try{r=run(src,ctx);}catch(e){console.log('CRASH',name,e.stack.split('\n').slice(0,4).join('\n'));fail++;return;}
@@ -36,8 +36,8 @@ eq('cumsum','disp(cumsum(1:4))','1 3 6 10');
 eq('sort','[s,i]=sort([3 1 2]); disp(s); disp(i)','1 2 3 2 3 1');
 eq('max','[m,i]=max([3 9 2]); disp(m); disp(i)','9 2');
 eq('mean mat','disp(mean([1 2;3 4]))','2 3');
-eq('str','s=["ab","cd"]; disp(upper(s)); disp(length(s))','ABCD 4');
-eq('num2str','disp(num2str(3.14159)); disp(["a" num2str(5)])','3.1416 a5');
+eq('str','s=["ab","cd"]; disp(upper(s)); disp(length(s))','"AB" "CD" 2');
+eq('num2str','disp(num2str(3.14159)); disp(["a" num2str(5)]); disp([("a"+5)]); disp([char(97) num2str(5)])','3.1416 "a" "5" a5 a5');
 eq('persist','function c=cnt()\n persistent n; if isempty(n), n=0; end; n=n+1; c=n;\nend\ncnt(); cnt(); disp(cnt())','3');
 eq('recursion','function r=f(n)\n if n<=1, r=1; else r=n*f(n-1); end\nend\ndisp(f(5))','120');
 eq('nargin','function r=g(a,b)\n if nargin<2, b=10; end; r=a+b;\nend\ndisp(g(1)); disp(g(1,2))','11 3');

@@ -66,7 +66,7 @@ function codeDocsLoad() {
 }
 function codeDocsSave() { clearTimeout(codeDocsSave._t); codeDocsSave._t = setTimeout(() => { try { localStorage.setItem(CODE_DOCS_KEY, JSON.stringify({cur: CODE.cur, docs: CODE.docs.map(d => ({name: d.name, text: d.text.length < 2e6 ? d.text : '', dirty: d.dirty, src: d.src && d.src.mode === 'path' ? {mode: 'path', dir: d.src.dir, name: d.src.name, where: d.src.where} : undefined}))})); } catch (_) {} }, 300); }
 const codeDoc = () => CODE.docs[CODE.cur];
-const codeIsFuncFile = t => /^\s*function\b/.test(String(t).replace(/^(\s*(%[^\n]*)?\n)*/, '').replace(/^\s*%\{[\s\S]*?%\}\s*/, ''));
+const codeIsFuncFile = t => /^\s*(function|classdef)\b/.test(String(t).replace(/^(\s*(%[^\n]*)?\n)*/, '').replace(/^\s*%\{[\s\S]*?%\}\s*/, ''));
 function codeNewDoc(name, text, opt) {
   codeBuildView(); opt = opt || {};
   const ex = CODE.docs.findIndex(d => d.name.toLowerCase() === name.toLowerCase());
@@ -127,7 +127,8 @@ function codeShowDoc() {
 }
 
 /* ---------- sözdizimi renklendirme ---------- */
-const ML_KW = new Set(['if', 'elseif', 'else', 'end', 'for', 'parfor', 'while', 'switch', 'case', 'otherwise', 'try', 'catch', 'break', 'continue', 'return', 'function', 'global', 'persistent', 'do', 'until']);
+const ML_KW = new Set(['if', 'elseif', 'else', 'end', 'for', 'parfor', 'while', 'switch', 'case', 'otherwise', 'try', 'catch', 'break', 'continue', 'return', 'function', 'global', 'persistent', 'do', 'until', 'classdef', 'spmd']);
+const ML_KW2 = new Set(['properties', 'methods', 'events', 'enumeration', 'arguments']);
 const htmlEsc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function codeHighlight(text) {
   const lines = text.split('\n'), out = []; let block = false;
@@ -218,7 +219,7 @@ function codeKey(e) {
   }
   if (e.key === 'Enter' && !ctrl) {   // otomatik girinti
     e.preventDefault(); const a = ed.selectionStart, v = ed.value, ls = v.lastIndexOf('\n', a - 1) + 1, line = v.slice(ls, a), ind = /^[ \t]*/.exec(line)[0];
-    const more = /^\s*(if|elseif|else|for|parfor|while|switch|case|otherwise|try|catch|function)\b/.test(line) && !/\bend\s*;?\s*(%.*)?$/.test(line) ? '    ' : '';
+    const more = /^\s*(if|elseif|else|for|parfor|while|switch|case|otherwise|try|catch|function|classdef|spmd|properties|methods|events|enumeration|arguments)\b/.test(line) && !/=/.test(line.replace(/[=~<>]=/g, '').replace(/\(.*/, '').replace(/^\s*(for|parfor|function)\b.*/, '')) && !/\bend\s*;?\s*(%.*)?$/.test(line) ? '    ' : '';
     ed.setRangeText('\n' + ind + more, a, ed.selectionEnd, 'end'); ed.dispatchEvent(new Event('input')); return;
   }
 }
@@ -292,7 +293,9 @@ function mlFromTree(t) {
 }
 function mlToTree(v, skipped, path) {
   const ML = MLAB;
-  if (v instanceof ML.M) return {k: 'num', cls: v.t, dims: ML.sizeOf(v), re: v.re, im: v.im};
+  if (v instanceof ML.M) return {k: 'num', cls: v.t, dims: v.t === 'c' && !v.nd ? [v.r, v.c] : ML.sizeOf(v), re: v.re, im: v.im};
+  if (v && v.obj === 'string') return {k: 'cell', dims: [v.r, v.c], v: v.v.map(x => mlToTree(ML.str(x == null ? '' : x), skipped, path))};
+  if (v && v.obj === 'table') { const q = {}; v.names.forEach((n, i) => { q[n] = mlToTree(v.vars[i], skipped, path + '.' + n) || {k: 'num', cls: 'd', dims: [0, 0], re: new Float64Array(0)}; }); return {k: 'struct', dims: [1, 1], f: v.names.slice(), v: [q]}; }
   if (ML.isCell(v)) return {k: 'cell', dims: [v.r, v.c], v: v.v.map((x, i) => mlToTree(x, skipped, path + '{' + (i + 1) + '}') || {k: 'num', cls: 'd', dims: [0, 0], re: new Float64Array(0)})};
   if (ML.isSA(v)) { const f = v.v.length ? Object.keys(v.v[0]) : []; return {k: 'struct', dims: [v.r, v.c], f, v: v.v.map(o => { const q = {}; for (const k of f) q[k] = mlToTree(o[k], skipped, path + '.' + k) || {k: 'num', cls: 'd', dims: [0, 0], re: new Float64Array(0)}; return q; })}; }
   skipped.push(path); return null;
@@ -330,31 +333,74 @@ function codeWorkerSrc() {
     saveMat: (n, vars) => { const sk = [], trees = []; for (const k in vars) { const t = mlToTree(vars[k], sk, k); if (t) { t.name = k; trees.push(t); } } saved.push({name: n, trees, skipped: sk}); },
     figLayout: n => { const f = cur.figs || {}; const k = Object.keys(f).find(x => x.toLowerCase() === (n + '.fig').toLowerCase() || x.toLowerCase() === n.toLowerCase()); return k ? f[k] : (ctl ? rpc('fig', n) : null); },
     notify: (kind, payload) => { flush(); if (kind === 'download') postMessage({t: 'note', kind, payload}, [payload.bytes.buffer]); else postMessage({t: 'note', kind, payload}); },
-    rpc: ctl ? rpc : null, readFile: ctl ? readFile : null, statFile: n => ctl ? rpc('stat', n) : null,
+    keyboard: ctl ? () => { it.hook = dHook; dPause('kb', it.topScope && it.topScope.fn ? it.topScope : it.base); } : null, rpc: ctl ? rpc : null, readFile: ctl ? readFile : null, statFile: n => ctl ? rpc('stat', n) : null,
     flushGui: () => { flush(); guiPost(true); }, sleep: ms => { if (ctl) { const z = new Int32Array(new SharedArrayBuffer(4)); Atomics.wait(z, 0, 0, ms); } },
   });
+  /* ---- hata ayıklama: her deyimden önce çağrılan kanca; duraklama = engelleyen istek ---- */
+  const D = {bps: new Map(), mode: 'run', depth: 0, main: '', off: 0, onErr: false, active: false, seen: 0, prof: null, last: null, busy: false};
+  const fOf = () => String(it.curFile || D.main), lnOf = (f, l) => f === D.main ? l + D.off : l;
+  function setBps(b) { D.bps = new Map(); for (const f in b || {}) { const m = new Map(); for (const x of b[f]) m.set(x.line, {cond: x.cond || '', s: null}); if (m.size) D.bps.set(f.toLowerCase(), m); } }
+  function dFrames(sc) { const o = [], main = {name: D.main.replace(/\\.m$/i, ''), file: D.main}; let q = sc, l = it.cur, f = fOf(); while (q && q.fn) { if (!q.fn.lib) o.push({name: q.fn.name, file: q.fn.file || D.main, line: lnOf(q.fn.file || D.main, l), sc: q}); l = q.callLine; q = q.caller; } o.push({name: main.name, file: o.length ? D.main : f, line: lnOf(o.length ? D.main : f, l), sc: it.base}); return o; }
+  const varsOf = sc => { const ws = []; for (const [k, v] of sc.vars) { const s = summarize(v); s.n = k; ws.push(s); } ws.sort((a, b) => a.n < b.n ? -1 : 1); return ws; };
+  function getVarMsg(expr, sc) { try { const sv = it.hook, cv = it.cur; it.hook = null; let v; try { const ast = MLAB.parse('(' + expr + ');'); v = it.eval(ast.body[0].e, sc); } finally { it.hook = sv; it.cur = cv; } return varData(v, expr); } catch (e) { return {err: e.message, expr}; } }
+  function varData(v, expr) {
+    const M = MLAB.M, sz = MLAB.sizeOf(v), cls = MLAB.classOf(v), R = 2000, C = 200, base = {expr, sz, cls}; if (v instanceof M && v.t === 'c') { const o = []; for (let i = 0; i < Math.min(v.r, R); i++) o.push(MLAB.rowStr(v, i)); return Object.assign(base, {k: 'text', rows: o}); }
+    if (v instanceof M) { const r = v.nd ? v.nd[0] : v.r, c = v.re.length / (r || 1), nr = Math.min(r, R), nc = Math.min(c, C); const d = []; for (let j = 0; j < nc; j++) for (let i = 0; i < nr; i++) { const q = i + j * r; d.push(v.im ? MLAB.fmtG(v.re[q], 8) + (v.im[q] < 0 ? '-' : '+') + MLAB.fmtG(Math.abs(v.im[q]), 8) + 'i' : v.re[q]); } return Object.assign(base, {k: 'num', r, c, nr, nc, d: d.map(x => typeof x === 'number' && !isFinite(x) ? (x !== x ? 'NaN' : x > 0 ? 'Inf' : '-Inf') : x), nd: !!v.nd}); }
+    const cellS = x => { const s = summarize(x); return s.val && x instanceof M && (x.re.length === 1 || x.t === 'c') ? s.val : s.sz + ' ' + s.cls; };
+    if (MLAB.isCell(v)) { const nr = Math.min(v.r, R), nc = Math.min(v.c, C), d = []; for (let j = 0; j < nc; j++) for (let i = 0; i < nr; i++) d.push(cellS(v.v[i + j * v.r])); return Object.assign(base, {k: 'cell', r: v.r, c: v.c, nr, nc, d}); }
+    if (MLAB.isSA(v) && v.v.length === 1) return Object.assign(base, {k: 'struct', f: Object.keys(v.v[0]).map(n => [n, cellS(v.v[0][n])])});
+    if (MLAB.isSA(v)) { const f = v.v.length ? Object.keys(v.v[0]) : [], n = Math.min(v.v.length, R); return Object.assign(base, {k: 'sarr', f, n: v.v.length, d: v.v.slice(0, n).map(o => f.map(k => cellS(o[k])))}); }
+    if (v && v.obj === 'table') { const n = Math.min(v.r, R); return Object.assign(base, {k: 'table', f: v.names, n: v.r, d: Array.from({length: n}, (_, i) => v.vars.map(x => { try { const q = MLAB._h6.rowPick(x, [i]); return MLAB.isCell(q) ? cellS(q.v[0]) : q instanceof M && q.t !== 'c' && q.re.length === 1 ? q.re[0] : cellS(q); } catch (_) { return '?'; } }))}); }
+    if (v && v.uo && !v.arr && v.p && !v.enumName) return Object.assign(base, {k: 'struct', f: Object.keys(v.p).map(n => [n, cellS(v.p[n])])});
+    let t = ''; const o0 = it.out; it.out = s => { t += s; }; try { it.display(expr, v); } catch (e) { t = e.message; } finally { it.out = o0; } return Object.assign(base, {k: 'text', rows: t.split('\\n').slice(0, R)});
+  }
+  function dPause(why, sc, err) {
+    if (!ctl || D.busy) return; D.busy = true; let fr = 0; const F = dFrames(sc), sv = it.hook, cur0 = it.cur, cf0 = it.curFile, dl = it.deadline, t0 = Date.now(), post = () => ({why, err: err ? err.message : '', frames: F.map(f => ({name: f.name, file: f.file, line: f.line})), fr, vars: varsOf(F[fr].sc)});
+    it.hook = null; let msg = {k: 'pause', st: post()};
+    try { for (;;) { const c = rpc('dbg', msg) || {c: 'cont'}; if (c.bps) setBps(c.bps); if (c.onErr != null) D.onErr = c.onErr;
+      if (c.c === 'eval') { const o = F[fr].sc, tsv = it.topScope; if (o.fn) it.topScope = o; try { const ast = it.load(c.code); it.execBlock(ast.body, o); } catch (e) { if (e instanceof MLAB.MLError && e.mid === 'MATLAB:interrupted') throw e; out('Hata: ' + (e.message || e) + '\\n', 'e'); } finally { it.topScope = tsv; it.cur = cur0; it.curFile = cf0; } flush(); msg = {k: 'state', st: post()}; continue; }
+      if (c.c === 'frame') { fr = Math.max(0, Math.min(F.length - 1, c.i)); msg = {k: 'state', st: post()}; continue; } if (c.c === 'var') { msg = {k: 'var', v: getVarMsg(c.expr, F[fr].sc)}; continue; } if (c.c === 'bps') { msg = {k: 'noop'}; continue; }
+      if (c.c === 'quit') throw new MLAB.MLError('Hata ayıklama durduruldu.', 0, 'MATLAB:interrupted'); D.mode = c.c === 'cont' ? 'run' : c.c; D.depth = it.depth; D.last = null; return; } }
+    finally { it.hook = sv; it.cur = cur0; it.curFile = cf0; it.deadline = dl + (Date.now() - t0); D.busy = false; }
+  }
+  function dHook(s, sc) {
+    if (sc.fn && sc.fn.lib) return; const f = fOf(), l = lnOf(f, s.line);
+    if (D.prof) { const P = D.prof, t = performance.now(); if (P.cur) P.cur.t += t - P.t0; const k = f + '|' + l; let e = P.m.get(k); if (!e) P.m.set(k, e = {f, l, n: 0, t: 0, fn: sc.fn ? sc.fn.name : ''}); e.n++; P.cur = e; P.t0 = performance.now(); if (!D.active) return; }
+    let hit = false; const m = D.mode; if (m === 'in') hit = true; else if (m === 'over') hit = it.depth <= D.depth; else if (m === 'out') hit = it.depth < D.depth; else if (m === 'pause') hit = true;
+    if (hit) { dPause(m === 'pause' ? 'pause' : 'step', sc); return; }
+    const bm = D.bps.get(f.replace(/^.*[\\\\/]/, '').toLowerCase()); if (!bm) return; const b = bm.get(l); if (!b) return; if (!b.s) b.s = s; if (b.s !== s) return;
+    if (b.cond) { const sv = it.hook, cv = it.cur; it.hook = null; let ok = true; try { const ast = MLAB.parse('(' + b.cond + ');'); ok = MLAB.isTrue(it.eval(ast.body[0].e, sc)); } catch (e) { out('Kesme noktası koşulu değerlendirilemedi: ' + e.message + '\\n', 'warn'); } finally { it.hook = sv; it.cur = cv; } if (!ok) return; } dPause('bp', sc);
+  }
+  function dSetup(d) {
+    const g = d.dbg || {}; D.main = String(d.label === '>>' ? 'komut' : d.label); D.off = d.lineOff || 0; D.mode = g.step ? 'in' : 'run'; D.depth = 0; D.busy = false; D.onErr = !!g.onErr; setBps(g.bps); D.active = !!ctl; D.prof = d.prof ? {m: new Map(), cur: null, t0: 0, T: performance.now()} : null; if (ctl) { Atomics.store(ctl, 2, 0); D.ver = Atomics.load(ctl, 3); }
+    const on = () => ctl && (D.bps.size > 0 || D.mode !== 'run'); it.hook = on() || D.prof ? dHook : null; it.tryD = 0;
+    it.onErr = ctl ? (e, sc) => { if (D.onErr && !D.busy) dPause('err', sc, e); } : null;
+    it.onTick = ctl ? () => { if (D.busy) return; if (Atomics.load(ctl, 2)) { Atomics.store(ctl, 2, 0); D.mode = 'pause'; it.hook = dHook; } const v = Atomics.load(ctl, 3); if (v !== D.ver) { D.ver = v; const r = rpc('bps'); if (r) { setBps(r.bps); D.onErr = !!r.onErr; if (on()) it.hook = dHook; } } } : null;
+  }
+  const profOut = () => { const P = D.prof; if (!P) return null; if (P.cur) P.cur.t += performance.now() - P.t0; return {total: performance.now() - P.T, rows: [...P.m.values()].sort((a, b) => b.t - a.t).slice(0, 2000)}; };
   function errOf(e, lineOff) {
-    if (e instanceof MLAB.MLError) { const ln = e.mline || it.cur || 0; return {msg: e.message, file: e.mfile || '', fn: e.mfn || '', line: e.mfile ? ln : (ln ? ln + (lineOff || 0) : 0), id: e.mid}; }
+    if (e instanceof MLAB.MLError) { const ln = e.mline || it.cur || 0; return {msg: (e.libfn && !e.message.startsWith(e.libfn) ? e.libfn + ': ' : '') + e.message, file: e.mfile || '', fn: e.mfn || '', line: e.mfile ? ln : (ln ? ln + (lineOff || 0) : 0), id: e.mid, stack: (e.mstack || []).map(q => ({file: q.file || '', name: q.name, line: q.file ? q.line : q.line + (lineOff || 0)}))}; }
     if (e instanceof RangeError) return {msg: 'Özyineleme/bellek sınırı aşıldı: ' + e.message, line: (it.cur || 0) + (lineOff || 0)};
     return {msg: 'İç hata: ' + (e && e.message || e), line: 0};
   }
   function finish(d, err) {
     flush();
     const gids = new Set(MLAB.guiFigIds(it));
-    const figs = []; if (it.figs) for (const [id, f] of it.figs) if (!gids.has(id)) figs.push({id, rows: f.rows, cols: f.cols, title: f.title, axes: f.axes.map(a => ({r: a.r, c: a.c, p: a.p, title: a.title, xlabel: a.xlabel, ylabel: a.ylabel, xlim: a.xlim, ylim: a.ylim, grid: a.grid, legend: a.legend, xscale: a.xscale, yscale: a.yscale, traces: a.traces.map(t => ({x: t.x, y: t.y, name: t.name, color: t.color, dash: t.dash, marker: t.marker, noLine: t.noLine, lw: t.lw, kind: t.kind, errbar: t.errbar || undefined}))}))});
+    const figs = []; if (it.figs) for (const [id, f] of it.figs) if (!gids.has(id)) figs.push(MLAB.figSnap(f));
     guiPost(true);
-    postMessage({t: 'done', id: d.id, err, ws: wsList(), figs, added, saved, curFig: it.curFig || 0, gui: gids.size > 0});
+    postMessage({t: 'done', id: d.id, err, ws: wsList(), figs, added, saved, curFig: it.curFig || 0, gui: gids.size > 0, figSaves: it.figSaves || [], prof: profOut()}); it.figSaves = []; it.hook = null; D.prof = null;
   }
   onmessage = ev => {
     const d = ev.data;
     if (d.t === 'init') { if (d.ctl) { ctl = new Int32Array(d.ctl); box = new Uint8Array(d.box); } return; }
     if (d.t === 'reset') { it = null; lastGuiVer = -1; postMessage({t: 'ws', ws: []}); postMessage({t: 'gui', figs: []}); return; }
     if (d.t === 'setvars') { if (!it) it = new MLAB.Interp({out, ctx: {}}); let n = 0; for (const t of d.trees) { const v = mlFromTree(t); if (v != null) { it.setVar(it.base, t.name, v); n++; } } postMessage({t: 'ws', ws: wsList(), msg: n + ' değişken yüklendi (' + d.file + ')' + (d.trees.length > n ? '; ' + (d.trees.length - n) + ' desteklenmeyen değişken atlandı' : '')}); return; }
+    if (d.t === 'getvar') { if (!it) { postMessage({t: 'var', id: d.id, v: {err: 'Çalışma alanı boş', expr: d.expr}}); return; } postMessage({t: 'var', id: d.id, v: getVarMsg(d.expr, it.base)}); return; }
     if (d.t === 'vfs') { if (!it) it = new MLAB.Interp({out, ctx: {}}); MLAB.vfsAdd(it, d.name, new Uint8Array(d.buf)); return; }
     if (d.t === 'cb') {   // arayüz olayı
       if (!it) { postMessage({t: 'done', id: d.id, err: {msg: 'Arayüz kapandı (çalışma alanı sıfırlanmış).', line: 0}, ws: [], figs: null, added: [], saved: []}); return; }
       cur = Object.assign({}, cur || {chans: {}, names: [], mats: {}}); added = []; saved = []; total = 0; pend = ''; pendKind = 'o';
-      it.ctx = mkCtx(); it.out = out; it.stop = false; it.deadline = Date.now() + 3600000;
+      it.ctx = mkCtx(); it.out = out; it.stop = false; it.deadline = Date.now() + 3600000; it.hook = it.onErr = it.onTick = null;
       let err = null;
       try { if (d.props) MLAB.guiSetFromUI(it, d.oid, d.props); MLAB.guiCallback(it, d.oid, d.kind, d.props && d.props.Indices ? {Indices: d.props.Indices} : null); } catch (e) { err = errOf(e, 0); }
       finish(d, err); return;
@@ -363,12 +409,12 @@ function codeWorkerSrc() {
     const ctx = mkCtx();
     if (!it) it = new MLAB.Interp({out, ctx}); else { it.ctx = ctx; it.out = out; }
     it.folder = d.folder || null;
-    it.stop = false; it.deadline = Date.now() + (d.timeout || 600000); it.figs = it.figs || new Map(); it.curFile = d.label;
+    it.stop = false; it.deadline = Date.now() + (d.timeout || 600000); it.figs = it.figs || new Map(); it.curFile = d.label; dSetup(d);
     let err = null;
     try {
       for (const lib of d.libs || []) it.loadFile(lib.text, lib.name);
       it.run(d.code);
-    } catch (e) { err = errOf(e, d.lineOff); }
+    } catch (e) { if (e instanceof MLAB.MLError && it.onErr && !e.dbgSeen && e.mid !== 'MATLAB:interrupted') { try { it.onErr(e, it.base); } catch (q) { e = q; } } err = errOf(e, d.lineOff); }
     finish(d, err);
   };
 })();`;
@@ -401,6 +447,7 @@ function codeGotoLine(docIdx, line) {
 }
 async function codeFinish(m) {
   const run = CODE.pendingRun; CODE.pendingRun = null; codeRunUI(false);
+  if (m.err && m.err.id === 'MATLAB:interrupted' && /Hata ayıklama durduruldu/.test(m.err.msg)) { codeOut('Hata ayıklama bitirildi.\n', 'warn'); m.err = null; }
   if (m.err) {
     const e = m.err, fileTxt = e.file ? e.file + (e.fn && e.file.replace(/\.m$/i, '') !== e.fn ? ' › ' + e.fn : '') : (run && run.label) || '';
     codeOut(`Hata${fileTxt ? ' — ' + fileTxt : ''}${e.line ? ' (satır ' + e.line + ')' : ''}: ${e.msg}\n`, 'err');
@@ -411,6 +458,7 @@ async function codeFinish(m) {
   for (const sv of m.saved || []) await codeSavedMat(sv);
   if (m.figs) { CODE.figs = m.figs; CODE.figIdx = Math.max(0, m.figs.findIndex(f => f.id === m.curFig)); const fb = document.querySelector('#viewtabs button[data-v=fig]'); if (fb) fb.classList.toggle('hidden', !m.figs.length); if (m.figs.length && CODE.figsTouched) switchView('fig'); }
   CODE.figsTouched = false;
+  if (m.figSaves && m.figSaves.length) await figSaveAll(m.figSaves);
   guiAfterRun();
 }
 function codeStop() {
@@ -485,6 +533,7 @@ async function codeRun(mode) {
   if (mode === 'sel') { const a = ed.selectionStart, b = ed.selectionEnd; if (b > a) { code = ed.value.slice(a, b); lineOff = ed.value.slice(0, a).split('\n').length - 1; } else { const before = ed.value.slice(0, a), ls = before.lastIndexOf('\n') + 1; let le = ed.value.indexOf('\n', a); if (le < 0) le = ed.value.length; code = ed.value.slice(ls, le); lineOff = before.split('\n').length - 1; } what = 'seçim'; }
   else if (mode === 'section') { const s = codeSection(ed.value, ed.selectionStart); code = s.code; lineOff = s.lineOff; what = 'bölüm (satır ' + (lineOff + 1) + ')'; }
   if (!code.trim()) return toast('Çalıştırılacak kod yok');
+  if (mode === 'all' && /^\s*(%[^\n]*\n\s*)*classdef\b/.test(code)) { const c = (/classdef\s+(?:\([^)]*\)\s*)?(\w+)/.exec(code) || [])[1]; codeOut(`“${d.name}” bir sınıf dosyası; betikten ya da komut satırından kullanın, örn. x = ${c}(...)\n`, 'warn'); return; }
   if (mode === 'all' && codeIsFuncFile(code)) {   // MATLAB gibi: işlev dosyası F5 ile argümansız çağrılır (GUIDE arayüzleri böyle açılır)
     const fn = (/^\s*function\s+(?:\[[^\]]*\]\s*=\s*|\w+\s*=\s*)?(\w+)/m.exec(code) || [])[1] || d.name.replace(/\.m$/i, '');
     const needs = (/^\s*function[^\n(]*\(([^)]*)\)/m.exec(code) || [])[1];
@@ -498,12 +547,13 @@ async function codeRunText(code, lineOff, label, what, docIdx, asFunc) {
   codeRunUI(true); if (label !== '>>') { CODE.errLine = 0; if (codeDoc()) codeDoc().errLine = 0; codeRefreshEd(); }
   codeOut(label === '>>' ? '>> ' + code + '\n' : `>> ${label}: ${what} çalıştırılıyor\n`, 'cmd');
   const libs = [], scripts = {}; let allSrc = code;
-  CODE.docs.forEach((x, i) => { if (i === docIdx && what === 'betik') return; const nm = x.name.replace(/\.m$/i, ''); if (codeIsFuncFile(x.text)) { libs.push({name: x.name, text: x.text}); allSrc += '\n' + x.text; } else if (/^[A-Za-z]\w*$/.test(nm)) { scripts[nm] = x.text; if (new RegExp('\\b' + nm + '\\b').test(code)) allSrc += '\n' + x.text; } });
+  CODE.docs.forEach((x, i) => { if (i === docIdx && what === 'betik') return; const nm = x.name.replace(/\.m$/i, ''); if (codeIsFuncFile(x.text)) { libs.push({name: x.src && /[\\/]\+\w+[\\/][^\\/]*$/.test(x.src.where || '') ? x.src.where : x.name, text: x.text}); allSrc += '\n' + x.text; } else if (/^[A-Za-z]\w*$/.test(nm)) { scripts[nm] = x.text; if (new RegExp('\\b' + nm + '\\b').test(code)) allSrc += '\n' + x.text; } });
   if (typeof wspCodeLibs === 'function') { try { allSrc = await wspCodeLibs(allSrc, libs, scripts, docIdx); } catch (e) { codeOut('Klasördeki işlevler okunamadı: ' + e.message + '\n', 'warn'); } }
   let g; try { g = await codeGather(allSrc); } catch (e) { codeOut('Hata: ' + e.message + '\n', 'err'); codeRunUI(false); return; }
-  CODE.srcFor = g.srcFor; CODE.figsTouched = /\b(plot|figure|subplot|semilogx|semilogy|loglog|bar|hist|histogram|stem|scatter|nexttile)\s*[\(\s;,]/.test(allSrc);
-  const msg = {t: 'run', id: ++CODE.runId, code, lineOff, label, docIdx: docIdx == null ? -1 : docIdx, libs, scripts, chans: g.chans, names: g.names, mats: g.mats, figs: Object.fromEntries(CODE.figFiles), timeout: 3600000, folder: typeof wspFolderInfo === 'function' ? wspFolderInfo() : null};
+  CODE.srcFor = g.srcFor; CODE.figsTouched = /\b(plot3?|figure|subplot|semilog[xy]|loglog|barh?|hist(ogram2?|fit)?|stem3?|scatter3?|nexttile|surfc?|meshc?|contourf?3?|imagesc|imshow|image|pcolor|pie|polarplot|f?quiver3?|fplot|fsurf|area|errorbar|stairs|fill|patch|boxplot|boxchart|heatmap|bode|nyquist|step|impulse|margin|rlocus|pzmap|zplane|freqz|spectrogram|cwt|lsim|ecdf|ksdensity|line|text|waterfall|sphere|cylinder|compass|gca|gcf|pwelch|periodogram)\b/.test(allSrc);
+  const msg = {t: 'run', id: ++CODE.runId, code, lineOff, label, docIdx: docIdx == null ? -1 : docIdx, libs, scripts, chans: g.chans, names: g.names, mats: g.mats, figs: Object.fromEntries(CODE.figFiles), timeout: 3600000, dbg: {bps: typeof ideBpsObj === 'function' ? ideBpsObj() : {}, onErr: typeof IDE !== 'undefined' && IDE.onErr, step: typeof IDE !== 'undefined' && IDE.step}, prof: typeof IDE !== 'undefined' && IDE.prof, folder: typeof wspFolderInfo === 'function' ? wspFolderInfo() : null};
   if (codeEnsureWorker() && typeof wspPushFiles === 'function') { try { await wspPushFiles(allSrc); } catch (_) {} }
+  if (typeof IDE !== 'undefined') IDE.step = IDE.prof = false;
   if (codeEnsureWorker()) { CODE.pendingRun = msg; CODE.worker.postMessage(msg); } else { CODE.pendingRun = msg; codeRunMain(msg); }
 }
 function codeMainLib() { return MLAB; }
@@ -516,8 +566,8 @@ async function codeRunMain(msg) {
   if (!CODE.mainIt) CODE.mainIt = new ML.Interp({out: (s, k) => codeOut(s, k === 'e' ? 'err' : k), ctx}); const it = CODE.mainIt; it.ctx = ctx; it.folder = msg.folder || null; it.stop = false; it.deadline = Date.now() + 60000; it.figs = it.figs || new Map();
   try { for (const lib of msg.libs) it.loadFile(lib.text, lib.name); it.run(msg.code); } catch (e) { if (e instanceof ML.MLError) { const ln = e.mline || it.cur || 0; err = {msg: e.message, file: e.mfile || '', fn: e.mfn || '', line: e.mfile ? ln : (ln ? ln + msg.lineOff : 0)}; } else err = {msg: 'İç hata: ' + e.message, line: 0}; }
   const ws = []; for (const [k, v] of it.base.vars) { const sz = ML.sizeOf(v); let val = ''; if (v instanceof ML.M && v.re.length === 1) val = ML.fmtScalar(v, 0); else if (v instanceof ML.M && v.t === 'c') val = "'" + ML.toStr(v).slice(0, 60) + "'"; ws.push({n: k, sz: sz.join('×'), cls: ML.classOf(v), val}); } ws.sort((a, b) => a.n < b.n ? -1 : 1);
-  const figs = []; for (const [id, f] of it.figs) figs.push({id, rows: f.rows, cols: f.cols, title: f.title, axes: f.axes});
-  codeFinish({err, ws, figs, added, saved, curFig: it.curFig || 0});
+  const figs = []; for (const [, f] of it.figs) figs.push(ML.figSnap(f));
+  codeFinish({err, ws, figs, added, saved, curFig: it.curFig || 0, figSaves: it.figSaves}); it.figSaves = [];
 }
 /* ---------- MAT v5 yazıcı (ağaçtan; N boyut, tamsayı, mantıksal, karakter, hücre, yapı) ---------- */
 function mlWriteMat(trees) {
@@ -660,9 +710,9 @@ async function figFilePreview(file, pre) {
 function codeFuncDialog() {
   const show = names => {
     const q = h('input', {type: 'search', placeholder: 'Ara…', style: 'width:100%;margin-bottom:6px'}), box = h('div', {class: 'fnlist'});
-    const fill = () => { const s = q.value.trim().toLowerCase(); box.replaceChildren(...names.filter(n => !s || n.toLowerCase().includes(s)).map(n => h('span', {class: 'fn'}, n))); };
+    const fill = () => { const s = q.value.trim().toLowerCase(); box.replaceChildren(...names.filter(n => !s || n.toLowerCase().includes(s)).map(n => h('span', {class: 'fn', onclick: () => ideHelp(n)}, n))); };
     q.oninput = fill; fill();
-    modal('Desteklenen işlevler (' + names.length + ')', h('div', null, q, box, h('div', {class: 'note', style: 'margin-top:8px'}, 'MATLAB alt kümesi: matris/karmaşık sayı, hücre, yapı, işlev tutamacı, if/for/while/switch/try, yerel işlevler. Toolbox işlevleri (spectrogram, designfilt, wavelet…), sınıflar, Simulink ve arayüz işlevleri yoktur. Kanal köprüsü: ch, chfs, cht, chlist, addch. Grafik: figure, subplot, plot, hold, xlabel, ylabel, title, legend, grid, xlim, ylim, semilogx/y, loglog, bar, hist, stem, scatter.')), [{t: 'Kapat'}]);
+    modal('Desteklenen işlevler (' + names.length + ')', h('div', null, q, box, h('div', {class: 'note', style: 'margin-top:8px'}, 'Dil: sınıflar (classdef), iç içe işlevler, arguments blokları, dize dizileri, tablo, categorical, datetime. Kitaplık: doğrusal cebir, ODE, optimizasyon, istatistik, sinyal işleme, kontrol (tek giriş-tek çıkış). Yok: Simulink, App Designer, Symbolic, derin öğrenme ve görüntü işleme araç kutuları, web işlevleri. Kanal köprüsü: ch, chfs, cht, chlist, addch. Bir işleve tıklayınca imzası gösterilir.')), [{t: 'Kapat'}]);
   };
   if (CODE.fnNames) return show(CODE.fnNames);
   try { const ML = codeMainLib(); CODE.fnNames = Object.keys(ML.builtins).filter(n => !/_$/.test(n)).sort(); show(CODE.fnNames); } catch (e) { toast('İşlev listesi alınamadı: ' + e.message); }
@@ -679,39 +729,14 @@ function renderFigure() {
     h('span', {class: 'sp'}), btn('Kanal olarak aç', () => figToChannels(f)), btn('PNG', () => figPng(f)), btn('Kapat', () => { CODE.figs.splice(CODE.figIdx, 1); CODE.figIdx = 0; const fb = document.querySelector('#viewtabs button[data-v=fig]'); if (!CODE.figs.length) { fb.classList.add('hidden'); switchView('code'); } else renderFigure(); }));
   const grid = h('div', {class: 'figgrid', style: `grid-template-columns:repeat(${f.cols},1fr);grid-template-rows:repeat(${f.rows},1fr)`});
   root.append(bar, grid);
-  for (const ax of f.axes) {
-    const cell = h('div', {class: 'figcell', style: `grid-column:${((ax.p - 1) % f.cols) + 1};grid-row:${Math.floor((ax.p - 1) / f.cols) + 1}`}), cv = h('canvas'); cell.append(cv); grid.append(cell);
-  }
-  // art arda çağrılarda yalnız son çizim kurulur (eski hücrelere görünmez grafik bırakılmaz)
-  const tok = CODE.figTok = (CODE.figTok || 0) + 1;
-  requestAnimationFrame(() => {
-    if (tok !== CODE.figTok || !grid.isConnected) return;
-    const cells = [...grid.children];
-    f.axes.forEach((ax, i) => {
-      const cv = cells[i].firstChild; const P = new Plot(cv, {xName: 'x', xlabel: ' ', emptyText: 'Boş eksen', onHover: p => { $('#hoverinfo').textContent = p ? `x = ${fmtNum(p.x, 7)}    y = ${fmtNum(p.y, 6)}` : ''; }}); P.grms = {mode: 'off', dc: true}; P.grid = !!ax.grid; P.legend = ax.legend === true || (ax.legend == null && ax.traces.length > 1 && ax.traces.some(t => t.name));
-      const pa = P.addAxes({xlabel: ax.xlabel, ylabel: ax.ylabel, title: ax.title, xlog: ax.xscale === 'log', ylog: ax.yscale === 'log'}); pa.fig = true;
-      ax.traces.forEach((t, k) => {
-        const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
-        const color = t.color || (t.errbar && k ? (ax.traces[k - 1].color || FIG_PAL[(k - 1) % FIG_PAL.length]) : FIG_PAL[k % FIG_PAL.length]), label = t.name || ('veri' + (k + 1));
-        const tr = {kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true};
-        if (t.kind === 'bar') { let dx = Infinity; for (let j = 1; j < n; j++) { const d = Math.abs(x[j] - x[j - 1]); if (d > 0 && d < dx) dx = d; } tr.bars = isFinite(dx) ? dx * 0.8 : 0.8; }
-        else if (t.kind === 'stem' || t.marker) { tr.marker = true; tr.msize = t.ms ? Math.max(2.5, t.ms * 0.6) : 4; if (!t.noLine && t.kind !== 'stem') { pa.traces.push({kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true, dash: t.dash || null}); tr.noLegend = true; } }
-        if (t.dash && !tr.marker) tr.dash = t.dash;
-        if (t.kind === 'area') tr.area = true; if (t.errbar) { tr.segs = true; tr.noLegend = true; }
-        pa.traces.push(tr);
-      });
-      P.active = pa; P.fitAll();
-      if (ax.xlim) { pa.xlim = ax.xlim.slice(); } if (ax.ylim) { pa.yAuto = false; pa.ylim = ax.ylim.slice(); }
-      P.invalidate(); CODE.figPlots.push(P);
-    });
-  });
+  figBuild(grid, f, ps => { CODE.figPlots = ps; });
 }
 // figürdeki çizgileri Zaman sekmesine kanal olarak aktar: x artan ise zaman ekseni; düzensizse düzenli ızgaraya doğrusal aradeğerlenir
 function figToChannels(f) {
   const file = {id: 'f' + (importFile.seq++), name: (String(f.id).match(/\.fig$/i) ? f.id : 'Figür ' + f.id) + ' · çizgiler', table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
   let skip = 0, minDt = Infinity, maxN = 0; const used = new Set();
   f.axes.forEach((ax, ai) => ax.traces.forEach((t, k) => {
-    const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
+    if (!t.y || t.noLeg || ['image', 'surf', 'patch', 'quads', 'text', 'ref'].includes(t.kind)) return; const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
     if (n < 2) { skip++; return; } let inc = true; for (let j = 1; j < n; j++) if (!(x[j] > x[j - 1])) { inc = false; break; } if (!inc) { skip++; return; }
     const d = []; for (let j = 1; j < n; j++) d.push(x[j] - x[j - 1]); d.sort((a, b) => a - b); const dt = d[d.length >> 1];
     let mx = 0; for (let j = 0; j < n; j++) mx = Math.max(mx, Math.abs(x[j] - (x[0] + j * dt))); const uni = mx <= 0.01 * dt;
@@ -874,18 +899,11 @@ function guiAxes(a) {
   const G = CODE.gui, rec = G.els.get(a.oid); if (!rec) return; const cv = rec.el.querySelector('canvas');
   let P = G.plots.get(a.oid);
   if (P && a.same && P._ver === a.ver) return;
+  if (a.is3 || (P && P instanceof Fig3)) { try { P && P._ro && P._ro.disconnect(); } catch (_) {} P = figAxes(cv, a); P._ver = a.ver; G.plots.set(a.oid, P); return; }
   if (!P) { P = new Plot(cv, {xName: 'x', xlabel: ' ', emptyText: '', onHover: q => { $('#hoverinfo').textContent = q ? `x = ${fmtNum(q.x, 7)}    y = ${fmtNum(q.y, 6)}` : ''; }}); P.grms = {mode: 'off', dc: true}; G.plots.set(a.oid, P); }
   P.axes.slice().forEach(x => P.removeAxes(x)); P._ver = a.ver;
   P.grid = !!a.grid; P.legend = a.legend === true;
-  const pa = P.addAxes({xlabel: a.xlabel, ylabel: a.ylabel, title: a.title, xlog: a.xscale === 'log', ylog: a.yscale === 'log'});
-  (a.traces || []).forEach((t, k) => {
-    const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
-    const color = t.color || (t.errbar && k ? (a.traces[k - 1].color || FIG_PAL[(k - 1) % FIG_PAL.length]) : FIG_PAL[k % FIG_PAL.length]), label = t.name || ('veri' + (k + 1)), tr = {kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true};
-    if (t.kind === 'bar') { let dx = Infinity; for (let j = 1; j < n; j++) { const d = Math.abs(x[j] - x[j - 1]); if (d > 0 && d < dx) dx = d; } tr.bars = isFinite(dx) ? dx * 0.8 : 0.8; }
-    else if (t.kind === 'stem' || t.marker) { tr.marker = true; tr.msize = t.ms ? Math.max(2.5, t.ms * 0.6) : 4; if (!t.noLine && t.kind !== 'stem') { pa.traces.push({kind: 'xy', x, y, label, color, width: t.lw || 1.2, visible: true, dash: t.dash || null}); tr.noLegend = true; } }
-    if (t.dash && !tr.marker) tr.dash = t.dash; if (t.kind === 'area') tr.area = true; if (t.errbar) { tr.segs = true; tr.noLegend = true; } pa.traces.push(tr);
-  });
-  P.active = pa; P.fitAll(); if (a.xlim) pa.xlim = a.xlim.slice(); if (a.ylim) { pa.yAuto = false; pa.ylim = a.ylim.slice(); } P.invalidate();
+  const pa = P.addAxes({xlabel: a.xlabel, ylabel: a.ylabel, title: a.title, xlog: a.xscale === 'log', ylog: a.yscale === 'log'}); a.traces = a.traces || []; figFill2D(P, pa, a); P.invalidate();
 }
 // kullanıcı etkileşimi → işçide geri çağırma
 function codeGuiEvent(oid, kind, props, code) {

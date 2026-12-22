@@ -288,7 +288,7 @@ function wspMIndex(force) {
   if (!force && WSP.mIdx && WSP.mIdx.dir === dir) return Promise.resolve(WSP.mIdx.map);
   if (!force && WSP._mIdxP && WSP._mIdxP.dir === dir) return WSP._mIdxP.p;
   const p = (async () => {
-    const map = new Map(), add = (it, rel) => { if (it.dir || !/^[A-Za-z]\w*\.m$/i.test(it.name)) return; const k = it.name.slice(0, -2).toLowerCase(); if (!map.has(k)) map.set(k, Object.assign({}, it, {rel})); };
+    const map = new Map(), add = (it, rel) => { if (it.dir || !/^[A-Za-z]\w*\.m$/i.test(it.name)) return; const pk = (String(rel).match(/\+\w+(?=[\\/])/g) || []).map(x => x.slice(1)).join('.'), k = (pk ? pk + '.' : '') + it.name.slice(0, -2).toLowerCase(); if (!map.has(k)) map.set(k, Object.assign({}, it, {rel})); };
     for (const it of WSP.items) add(it, it.name);
     const q = WSP.items.filter(x => x.dir && !WSP_MSKIP.test(x.name)).map(x => ({it: x, rel: x.name, d: 1})); let nd = 0, nf = 0;
     while (q.length && nd < 200 && nf < 20000) { const {it, rel, d} = q.shift(); nd++; let items; try { items = await wspListSub(it, rel); } catch (_) { continue; } nf += items.length;
@@ -308,11 +308,11 @@ async function wspCodeLibs(allSrc, libs, scripts, docIdx) {
   if (!ms.size) return allSrc;
   const done = new Set(); let queue = [allSrc], n = 0, bytes = 0;
   while (queue.length && n < 300 && bytes < 2e7) {
-    const src = queue.shift(), words = new Set(src.match(/[A-Za-z]\w*/g) || []);
+    const src = queue.shift(), words = new Set([...(src.match(/[A-Za-z]\w*/g) || []), ...(src.match(/[A-Za-z]\w*(?:\.\w+)+/g) || []), ...(src.match(/import\s+[\w.]+\.\*/g) || []).flatMap(q => { const p = q.replace(/^import\s+|\.\*$/g, '').toLowerCase() + '.'; return [...ms.keys()].filter(k => k.startsWith(p)); })]);
     for (const w of words) {
       const lw = w.toLowerCase(), it = ms.get(lw); if (!it || done.has(lw)) continue; done.add(lw);
       let t; try { t = await wspText(it); } catch (_) { continue; }
-      n++; bytes += t.length; if (codeIsFuncFile(t)) libs.push({name: it.name, text: t}); else { scripts[it.name.slice(0, -2)] = t; scripts[w] = t; }
+      n++; bytes += t.length; if (codeIsFuncFile(t)) libs.push({name: /\+\w+[\\/]/.test(it.rel || '') ? it.rel : it.name, text: t}); else { scripts[it.name.slice(0, -2)] = t; scripts[w] = t; }
       allSrc += '\n' + t; queue.push(t); await wspFigFor(it.name);
     }
   }
