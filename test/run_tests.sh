@@ -3,6 +3,7 @@
 #   bash test/run_tests.sh            tümü (paralel: JOBS=çekirdek sayısı)
 #   bash test/run_tests.sh hizli      yalnız birim + çözüm (binary → .mat) testleri, tarayıcı testleri yok (~1-2 dk)
 #   JOBS=1 bash test/run_tests.sh     sıralı
+#   TEST_TIMEOUT=600                  test başına süre sınırı (sn); aşan test HATA sayılır (takılan test tüm koşuyu bekletmez)
 # Tarayıcı (Playwright) testleri zamanlamaya duyarlıdır: başarısız olan bir kez yeniden denenir; yeniden denemede geçen
 # "KARARSIZ" olarak raporlanır (başarısızlık sayılmaz, ama listelenir).
 cd "$(dirname "$0")/.." || exit 1
@@ -28,8 +29,8 @@ par_run() {   # $1 = yeniden deneme (0/1), stdin: "ad<TAB>komut"
   cat > "$OUT/list"
   awk -F'\t' '{print NR"\t"$0}' "$OUT/list" | xargs -P "$JOBS" -d '\n' -I{} bash -c '
     IFS=$'"'"'\t'"'"' read -r i n c <<< "{}"
-    if eval "$c" > "'"$OUT"'/$i.out" 2>&1; then echo ok > "'"$OUT"'/$i.st"
-    elif [ '"$retry"' = 1 ] && eval "$c" > "'"$OUT"'/$i.out2" 2>&1; then echo kararsiz > "'"$OUT"'/$i.st"
+    if timeout '"${TEST_TIMEOUT:-600}"' bash -c "$c" > "'"$OUT"'/$i.out" 2>&1; then echo ok > "'"$OUT"'/$i.st"
+    elif [ '"$retry"' = 1 ] && timeout '"${TEST_TIMEOUT:-600}"' bash -c "$c" > "'"$OUT"'/$i.out2" 2>&1; then echo kararsiz > "'"$OUT"'/$i.st"
     else echo hata > "'"$OUT"'/$i.st"; fi'
   local i=0
   while IFS=$'\t' read -r n c; do i=$((i+1)); st=$(cat "$OUT/$i.st" 2>/dev/null || echo hata)
