@@ -860,6 +860,19 @@ function matWrite(vars) {
   vars = vars.map(v => v.chr != null ? Object.assign({}, v, {data: Uint16Array.from(Array.from(v.chr, ch => ch.charCodeAt(0) & 0xFFFF)), rows: 1, cols: v.chr.length, cls: 4, dt: 4, bps: 2}) : v);
   const hdr = new Uint8Array(128); const txt = 'MATLAB 5.0 MAT-file, MATView ile olusturuldu'; for (let i = 0; i < 116; i++) hdr[i] = i < txt.length ? txt.charCodeAt(i) : 32; hdr[124] = 0x00; hdr[125] = 0x01; hdr[126] = 0x49; hdr[127] = 0x4D;
   const parts = [hdr];
+  // MAT v5 değişken sınırı (2 GB): aşan değişken satırlarından <ad>_p1, <ad>_p2 … parçalarına bölünür (MATLAB'da alt alta birleşir);
+  // çok sütunlu olanlar önce sütunlarına (<ad>_1 …). Eskiden boyut alanı taşıp bozuk dosya yazılıyordu.
+  const VMAX = matWrite.vmax || 0x7FFFFFF0, out = [];   // matWrite.vmax: yalnız test için küçültülür
+  for (const v of vars) {
+    const bps = v.bps || (v.u8 ? 1 : 8), rows = v.rows || v.data.length, cols = v.cols || 1;
+    if (v.data.length * bps <= VMAX) { out.push(v); continue; }
+    const colVars = cols > 1 ? Array.from({length: cols}, (_, j) => Object.assign({}, v, {name: v.name + '_' + (j + 1), data: v.data.subarray(j * rows, (j + 1) * rows), rows, cols: 1})) : [v];
+    for (const cv of colVars) {
+      if (cv.data.length * bps <= VMAX) { out.push(cv); continue; }
+      const per = Math.floor(VMAX / bps); for (let r = 0, k = 1; r < cv.data.length; r += per, k++) { const d = cv.data.subarray(r, Math.min(cv.data.length, r + per)); out.push(Object.assign({}, cv, {name: cv.name + '_p' + k, data: d, rows: d.length, cols: 1})); }
+    }
+  }
+  vars = out;
   for (const v of vars) {
     const nm = v.name, nmPad = (nm.length + 7) & ~7, small = nm.length <= 4, nameBytes = small ? 8 : 8 + nmPad, dataBytes = v.data.length * (v.bps || (v.u8 ? 1 : 8)), pad = (8 - dataBytes % 8) % 8;
     const total = 16 + 16 + nameBytes + 8 + dataBytes + pad, head = new ArrayBuffer(8 + 16 + 16 + nameBytes + 8), dv = new DataView(head); let o = 0;
@@ -1031,6 +1044,9 @@ function init() {
   initUX(); syncFeatUI(); startupFiles();
 }
 async function startupFiles() {
+  // eski http başlatıcısı (dosya listesi /api/args): file:// ile açılınca istek hiç yapılmaz (konsola hata düşmesin);
+  // MATView.exe dosyaları artık adresin sonuna #open=… olarak ekliyor
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
   try {
     const r = await fetch('/api/args'); if (!r.ok) return; const list = await r.json(); S.server = true;
     setInterval(() => fetch('/api/ping').catch(() => {}), 3000);

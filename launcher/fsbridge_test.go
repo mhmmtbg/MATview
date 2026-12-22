@@ -76,3 +76,46 @@ func TestFsServe(t *testing.T) {
 	os.Stdout.Sync()
 	time.Sleep(10 * time.Minute)
 }
+
+// izinli klasörün içindeki sembolik bağ (Windows'ta junction) üzerinden dışarıya yazılamaz; yanlış anahtar reddedilir
+func TestFsBridgeSymlinkEscape(t *testing.T) {
+	b := startFsBridge()
+	root, out := t.TempDir(), t.TempDir()
+	if !b.allow(root) {
+		t.Fatal("izin")
+	}
+	if err := os.Symlink(out, filepath.Join(root, "bag")); err != nil {
+		t.Skip("sembolik bağ oluşturulamadı:", err)
+	}
+	if err := os.Symlink(filepath.Join(out, "hedef.mat"), filepath.Join(root, "dosyabag.mat")); err != nil {
+		t.Skip(err)
+	}
+	put := func(path, tok string) int {
+		u := fmt.Sprintf("http://127.0.0.1:%d/write?t=%s&p=%s", b.port, tok, path)
+		req, _ := http.NewRequest(http.MethodPut, u, bytes.NewReader([]byte("x")))
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	if c := put(filepath.Join(root, "bag", "a.mat"), b.token); c != 403 {
+		t.Fatal("bağ klasörü üzerinden dışarı yazıldı:", c)
+	}
+	if c := put(filepath.Join(root, "bag", "alt", "b.mat"), b.token); c != 403 {
+		t.Fatal("bağ altındaki yeni klasöre yazıldı:", c)
+	}
+	if c := put(filepath.Join(root, "dosyabag.mat"), b.token); c != 403 {
+		t.Fatal("dosya bağı üzerinden dışarı yazıldı:", c)
+	}
+	if _, err := os.Stat(filepath.Join(out, "a.mat")); err == nil {
+		t.Fatal("dışarıda dosya oluştu")
+	}
+	if c := put(filepath.Join(root, "yeni", "c.mat"), b.token); c != 204 {
+		t.Fatal("izinli yeni alt klasöre yazılamadı:", c)
+	}
+	if c := put(filepath.Join(root, "d.mat"), b.token[:len(b.token)-1]+"0"); c != 403 {
+		t.Fatal("yanlış anahtar kabul edildi")
+	}
+}

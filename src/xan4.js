@@ -52,6 +52,15 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.90', d: 'Kod incelemesi: çözüm güvencesi testleri, 2 GB üstü sütunlar, tarayıcı hızı, altyapı', items: [
+    'Düzeltme: çözümde 2 GB MAT v5 sınırını tek başına aşan sütun (ör. çok yüksek hızlı parametre) .mat\'e yazılmıyordu; artık satırlarından <ad>_p1, <ad>_p2 … parçalarına bölünür (MATLAB\'da alt alta birleşir), zaman t de aynı şekilde',
+    'Düzeltme: MATView\'in "seçili kanalları .mat kaydet" yazıcısında 2 GB\'ı aşan değişkenin boyut alanı taşıp bozuk dosya oluşuyordu; aynı biçimde bölünür',
+    'Çerçeve tarayıcısında header araması yerel bellek taramasıyla (indexOf) yapılır: senkron kaybı / bozuk bölgelerde ~10× hızlı. Aynı adı taşıyan ikinci bir işlev bunu fark edilmeden eziyordu (video akışı için ayrı ad verildi)',
+    'Tek örnekli / tek elemanlı parametreler için döngüsüz kısa yol',
+    'Şablon sütunları tek bir şemadan (TC) okunur: Ref Min / Ref Max / Açıklama ve temel sütunların konumları tek yerde',
+    'Başlatıcı: izinli klasör içindeki sembolik bağ / junction üzerinden klasör dışına yazma engellendi; anahtar sabit sürede karşılaştırılır',
+    'file:// ile açılışta eski /api/args isteği yapılmaz (konsol hatası)',
+    'Testler: altın çıktı karşılaştırması ve 2.86 çekirdeğiyle çapraz doğrulama (t_golden), tarayıcı bulanık testi (t_scanfuzz), hız eşiği (t_perf), 2 GB bölme (t_matsplit, pw_matsplit), global ad çakışması denetimi; test koşucusu paralel (~10 dk → ~5 dk), kararsız testler yeniden denenir; GitHub Actions']},
   {v: '2.89', d: 'Telemetri şablon sütunları başlık adından okunur (ek sütunlar veriyi kaydırmaz)', items: [
     'Düzeltme: 2.87–2.88\'de şablona eklenen sütunların başlığı beklenen yazımda değilse (ör. "Referans Minimum (Ref Min)") ya da araya başka bir sütun eklendiyse sütunlar kayıyor, parametreler yanlış çözülüyor ve hatalı satırlar atlandığı için bir kısmı MATView\'e gelmiyordu',
     'Başlık satırı tanınınca her sütun ADINDAN okunur: Birim, Etiket, Index, Değişken, Tip, Eleman Sayısı, Formül, Byte/Bit Endian, Örnek Sayısı, Undersample Header, isUndersample; sıraları ve araya/sona eklenen sütunlar çözümü etkilemez',

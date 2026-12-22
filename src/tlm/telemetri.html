@@ -1525,9 +1525,12 @@ function sameBytes(a, b) {
   return true;
 }
 
+// [from, to) aralığında pat dizisinin ilk konumu. İlk bayt indexOf (yerel memchr) ile aranır — bayt bayt döngüden ~10× hızlı
+// (senkron kaybında / bozuk bölgede arama). Tampon "to"dan çok uzunsa arama görünümle sınırlanır (sonrasını taramasın).
 function findSeq(buf, pat, from, to) {
   var h = pat.length, last = to - h;
   if (from < 0) from = 0;
+  if (buf.length - last > 4096 && last >= 0) buf = buf.subarray(0, last + h);
   var first = pat[0], i = from;
   while (i <= last) {
     i = buf.indexOf(first, i);
@@ -1821,10 +1824,16 @@ function trimRows(rows) { while (rows.length && !rows[rows.length - 1].some(Bool
 /* Etiket sütunu: Excel'de B sütunudur (Birim'den hemen sonra). İçeride satırlar eski 11 sütunluk
    sırayı korur ve etiket en sona (12. hücre) eklenir; okuma ve yazmada sıra dönüştürülür.
    Etiket sütunu olmayan eski template'ler de okunur (etiket boş = birim adı). */
-var XLSX_ORDER = [0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14];   // 12, 13: Ref Min, Ref Max; 14: Açıklama / bit anlamları (iç sırada en sonda)
+/* Şablon sütun şeması — iç satır düzeninin TEK kaynağı. İlk TC_CORE (12) sütun çözümü tanımlar (eski 11 sütun + etiket),
+   sonrakiler isteğe bağlı ek sütunlardır. Yeni sütun eklenirken: TC'ye ekle, TC_N'yi artır, TP.TEMPLATE_COLUMNS ve XLSX_ORDER'a yaz;
+   okuma (toInternal), yazma (toExternal), ayrıştırma (compileTemplate) ve canlı tablo (COLS) buradan okur. */
+var TC = { unit: 0, index: 1, name: 2, type: 3, E: 4, formula: 5, byteE: 6, bitE: 7, samples: 8, usHeader: 9, isUs: 10, label: 11, refMin: 12, refMax: 13, desc: 14 };
+var TC_CORE = 12, TC_N = 15;
+TP.TC = TC; TP.TC_CORE = TC_CORE; TP.TC_N = TC_N;
+var XLSX_ORDER = [TC.unit, TC.label, TC.index, TC.name, TC.type, TC.E, TC.formula, TC.byteE, TC.bitE, TC.samples, TC.usHeader, TC.isUs, TC.refMin, TC.refMax, TC.desc];   // Excel'deki sıra
 TP.XLSX_ORDER = XLSX_ORDER;
 var LABEL_RE = /^(etiket|label|tag|grup|group)$/i;
-function fromExternal(r) { var o = new Array(12); for (var j = 0; j < 12; j++) o[XLSX_ORDER[j]] = r[j]; return o; }
+function fromExternal(r) { var o = new Array(TC_CORE); for (var j = 0; j < TC_CORE; j++) o[XLSX_ORDER[j]] = r[j]; return o; }
 /* Referans aralığı sütunları (Ref Min / Ref Max): yeri sabit değil, başlık adından bulunur ve satırdan çıkarılır; kalan sütunlar eski sırayla okunur.
    Kabul edilen başlıklar: ref min, ref_min, refmin, ref. min, referans min(imum), min ref (max için aynısı).
    Açıklama sütunu (bit anlamları vb.) da aynı şekilde başlıktan bulunur: yalnız telemetri ekranında gösterilir, çözüme / .mat'e girmez. */
@@ -1834,41 +1843,42 @@ function refKey(h) { return String(h || '').toLocaleLowerCase('tr').replace(/i̇
    sütunların sırası ve araya / sona eklenen başka sütunlar (Ref Min, Ref Max, açıklama, kullanıcının kendi notları …) çözümü
    etkilemez. Tanınmayan sütunlar yok sayılır ve bildirilir. Başlık tanınmazsa eski konum düzeni kullanılır. */
 var HEAD_KEYS = [
-  [0, /^(birim|birimadi|unit|unitname)$/],
-  [11, /^(etiket|label|tag|grup|group)$/],
-  [1, /^(index|indeks|idx)$/],
-  [2, /^(degisken|degiskenadi|degiskenismi|parametre|parametreadi|variable|name)$/],
-  [3, /^(tip|tur|type|veritipi|datatype)$/],
-  [4, /^(elemansayisi|elemansay|eleman|elemanadedi|elementcount|elements)$/],
-  [5, /^(formul|formula)$/],
-  [6, /^(byteendian|byteendianness|bytesirasi|byteorder)$/],
-  [7, /^(bitendian|bitendianness|bitsirasi|bitorder)$/],
-  [8, /^(orneksayisi|orneksay|ornek|ornekadedi|samples|samplecount)$/],
-  [9, /^(undersampleheader|usheader)$/],
-  [10, /^(isundersample|undersample)$/]
+  [TC.unit, /^(birim|birimadi|unit|unitname)$/],
+  [TC.label, /^(etiket|label|tag|grup|group)$/],
+  [TC.index, /^(index|indeks|idx)$/],
+  [TC.name, /^(degisken|degiskenadi|degiskenismi|parametre|parametreadi|variable|name)$/],
+  [TC.type, /^(tip|tur|type|veritipi|datatype)$/],
+  [TC.E, /^(elemansayisi|elemansay|eleman|elemanadedi|elementcount|elements)$/],
+  [TC.formula, /^(formul|formula)$/],
+  [TC.byteE, /^(byteendian|byteendianness|bytesirasi|byteorder)$/],
+  [TC.bitE, /^(bitendian|bitendianness|bitsirasi|bitorder)$/],
+  [TC.samples, /^(orneksayisi|orneksay|ornek|ornekadedi|samples|samplecount)$/],
+  [TC.usHeader, /^(undersampleheader|usheader)$/],
+  [TC.isUs, /^(isundersample|undersample)$/]
 ];
 function isRefMin(k) { var m = /^(ref|referans|reference)(.*)$/.exec(k); return m ? /min|alt|lower|low/.test(m[2]) && !/max|maks|ust|upper|high/.test(m[2]) : /^(min|minimum)(ref|referans)/.test(k); }
 function isRefMax(k) { var m = /^(ref|referans|reference)(.*)$/.exec(k); return m ? /max|maks|ust|upper|high/.test(m[2]) && !/min|alt|lower|low/.test(m[2]) : /^(max|maks|maksimum|maximum)(ref|referans)/.test(k); }
 function isDesc(k) { return /aciklama|anlam|description|meaning|yorum|comment/.test(k) || /^(desc|not|notlar|note|notes)$/.test(k); }
 var REFMIN_K = { test: isRefMin }, REFMAX_K = { test: isRefMax }, DESC_K = { test: isDesc };
 function refColIdx(head) {
-  var a = -1, b = -1, d = -1, pos = []; for (var q = 0; q < 12; q++) pos.push(-1);
+  var a = -1, b = -1, d = -1, pos = []; for (var q = 0; q < TC_CORE; q++) pos.push(-1);
   var unknown = [];
   (head || []).forEach(function (h, i) {
     var k = refKey(h); if (!k) return;
     for (var j = 0; j < HEAD_KEYS.length; j++) if (HEAD_KEYS[j][1].test(k)) { if (pos[HEAD_KEYS[j][0]] < 0) { pos[HEAD_KEYS[j][0]] = i; return; } }
     if (a < 0 && isRefMin(k)) a = i; else if (b < 0 && isRefMax(k)) b = i; else if (d < 0 && isDesc(k)) d = i; else unknown.push({ i: i, name: cellStr(h) });
   });
-  var byName = pos[0] >= 0 && pos[1] >= 0 && pos[2] >= 0 && pos[3] >= 0;
+  var byName = pos[TC.unit] >= 0 && pos[TC.index] >= 0 && pos[TC.name] >= 0 && pos[TC.type] >= 0;
   if (!byName && a < 0 && b < 0 && d < 0) return null;
   return { min: a, max: b, desc: d, descHead: d >= 0 ? cellStr(head[d]) : '', pos: byName ? pos : null, unknown: byName ? unknown : [], headRow: head };
 }
 // başlık satırı: eski düzende A=Birim / B=Index; ad eşlemesinde sütun sırası serbest (ilk 20 satıra bakılır)
 function findHead(rows) { var h = rows.find(isHeaderRow); if (h) return h; for (var i = 0; i < Math.min(rows.length, 20); i++) { var rc = refColIdx(rows[i]); if (rc && rc.pos) return rows[i]; } return undefined; }
 function descCell(v) { return v == null ? '' : String(v).replace(/\r\n?/g, '\n').trim(); }
-function stripRef(r, rc) { if (!rc) return { core: r, mn: '', mx: '', ds: '' }; var core = r.filter(function (_, i) { return i !== rc.min && i !== rc.max && i !== rc.desc; }); while (core.length < 12) core.push(''); return { core: core, mn: rc.min >= 0 ? cellStr(r[rc.min]) : '', mx: rc.max >= 0 ? cellStr(r[rc.max]) : '', ds: rc.desc >= 0 ? descCell(r[rc.desc]) : '' }; }
+function stripRef(r, rc) { if (!rc) return { core: r, mn: '', mx: '', ds: '' }; var core = r.filter(function (_, i) { return i !== rc.min && i !== rc.max && i !== rc.desc; }); while (core.length < TC_CORE) core.push(''); return { core: core, mn: rc.min >= 0 ? cellStr(r[rc.min]) : '', mx: rc.max >= 0 ? cellStr(r[rc.max]) : '', ds: rc.desc >= 0 ? descCell(r[rc.desc]) : '' }; }
 TP.refColIdx = refColIdx;
-function toExternal(r) { var o = XLSX_ORDER.map(function (i) { return r[i] == null ? '' : r[i]; }); if (!o[14] && !(r.length > 14)) { o.length = 14; if (!o[12] && !o[13] && !(r.length > 12)) o.length = 12; } return o; }
+// Excel'e yazarken ek sütunlar (Ref Min / Ref Max / Açıklama) yalnız doluysa yazılır: sondan boş ek sütunlar kırpılır
+function toExternal(r) { var o = XLSX_ORDER.map(function (i) { return r[i] == null ? '' : r[i]; }); var n = o.length; while (n > TC_CORE && !o[n - 1] && !(r.length >= n)) n--; o.length = n; return o; }
 function idxLike(s) { var x = parseIndex(cellStr(s)); return !x.error && !x.blank; }
 function hasLabelCol(rows) {
   for (var i = 0; i < rows.length; i++) if (isHeaderRow(rows[i])) return LABEL_RE.test(cellStr(rows[i][1]));
@@ -1880,17 +1890,17 @@ function toInternal(rows, lab, rc) {
   if (rc === undefined) { var hr = findHead(rows); rc = hr ? refColIdx(hr) : null; }
   if (rc && rc.pos) return rows.map(function (r) {   // başlık adıyla eşleme
     var hd = isHeaderRow(r) || r === rc.headRow, o = [];
-    for (var k = 0; k < 12; k++) o.push(rc.pos[k] >= 0 ? cellStr(r[rc.pos[k]]) : '');
-    if (hd) { o = TP.TEMPLATE_COLUMNS.slice(0, 12); o.push('Ref Min', 'Ref Max', rc.descHead || 'Açıklama'); return o; }
-    o.push(rc.min >= 0 ? cellStr(r[rc.min]) : '', rc.max >= 0 ? cellStr(r[rc.max]) : '', rc.desc >= 0 ? descCell(r[rc.desc]) : '');
+    for (var k = 0; k < TC_CORE; k++) o.push(rc.pos[k] >= 0 ? cellStr(r[rc.pos[k]]) : '');
+    if (hd) { o = TP.TEMPLATE_COLUMNS.slice(); o[TC.desc] = rc.descHead || o[TC.desc]; return o; }
+    o[TC.refMin] = rc.min >= 0 ? cellStr(r[rc.min]) : ''; o[TC.refMax] = rc.max >= 0 ? cellStr(r[rc.max]) : ''; o[TC.desc] = rc.desc >= 0 ? descCell(r[rc.desc]) : '';
     return o;
   });
   return rows.map(function (r) {
     var sr = stripRef(r, rc), c = sr.core;
-    var o = lab ? fromExternal(c) : c.slice(0, 11).concat(['']);
-    if (isHeaderRow(o) && !o[11]) o[11] = 'Etiket';
+    var o = lab ? fromExternal(c) : c.slice(0, TC.label).concat(['']);
+    if (isHeaderRow(o) && !o[TC.label]) o[TC.label] = 'Etiket';
     var hd = isHeaderRow(o);
-    o[12] = hd ? 'Ref Min' : sr.mn; o[13] = hd ? 'Ref Max' : sr.mx; o[14] = hd ? (rc && rc.descHead || 'Açıklama') : sr.ds;
+    o[TC.refMin] = hd ? 'Ref Min' : sr.mn; o[TC.refMax] = hd ? 'Ref Max' : sr.mx; o[TC.desc] = hd ? (rc && rc.descHead || 'Açıklama') : sr.ds;
     return o;
   });
 }
@@ -2343,8 +2353,8 @@ function compileTemplate(rows, S) {
     if (isSheetMark(rows[i])) { sheet = { name: cellStr(rows[i][1]), at: i, hdr: cellStr(rows[i][2]) !== '0' }; continue; }
     var c = (rows[i] || []).map(cellStr);
     if (!c.some(Boolean)) continue;
-    while (c.length < 15) c.push('');
-    var d = { line: i + 1, refMinStr: c[12], refMaxStr: c[13], desc: c[14] || '', unit: c[0], label: c[11] || c[0], idxStr: c[1], name: c[2], typeStr: c[3], eStr: c[4], formulaText: c[5], beStr: c[6], btStr: c[7], sStr: c[8], hdrStr: c[9], usStr: c[10], bad: false };
+    while (c.length < TC_N) c.push('');
+    var d = { line: i + 1, refMinStr: c[TC.refMin], refMaxStr: c[TC.refMax], desc: c[TC.desc] || '', unit: c[0], label: c[11] || c[0], idxStr: c[1], name: c[2], typeStr: c[3], eStr: c[4], formulaText: c[5], beStr: c[6], btStr: c[7], sStr: c[8], hdrStr: c[9], usStr: c[10], bad: false };
     if (sheet) { d.sheet = sheet.name; d.sheetLine = i - sheet.at + (sheet.hdr ? 1 : 0); }
     defs.push(d);
     // referans aralığı (isteğe bağlı): boşsa denetim yok; tek taraf da olabilir
@@ -3095,7 +3105,8 @@ RawStream.prototype.writeTo = async function (w) {
    footer: parça sonundaki atılacak byte sayısı; null ise ilk parçalardan otomatik bulunur (0–8).
    chunked=false: girdi parçalara bölünmemiş tek akıştır (footer ve dolgu aranmaz). */
 var RTP0 = [0x52, 0x54, 0x50, 0x30];
-function findSeq(b, pat, from, to) {
+// video akışı için ayrı ad: eskiden çekirdekteki findSeq ile aynı adı taşıyordu ve onu (tüm kapsamda) eziyordu
+function findSeqV(b, pat, from, to) {
   var p0 = pat[0], n = pat.length;
   outer: for (var i = from; i <= to - n; i++) {
     if (b[i] !== p0) continue;
@@ -3158,18 +3169,18 @@ VideoDepack.prototype._chunk = function (c) {
 VideoDepack.prototype._parse = function (fin) {
   var b = this.buf;
   if (!this.mode) {
-    if (findSeq(b, RTP0, this.pos, this.len) >= 0) this.mode = 'rtp';
+    if (findSeqV(b, RTP0, this.pos, this.len) >= 0) this.mode = 'rtp';
     else if (fin || this.len - this.pos > (1 << 20)) this.mode = 'annexb';
     else return;
   }
   if (this.mode === 'annexb') { this._annexb(fin); return; }
   for (;;) {
-    var p = findSeq(b, RTP0, this.pos, this.len);
+    var p = findSeqV(b, RTP0, this.pos, this.len);
     if (p < 0) { var keep = Math.max(this.pos, this.len - 3); this.st.junk += keep - this.pos; this.pos = keep; break; }
     if (p > this.pos) { this.st.junk += p - this.pos; this.pos = p; }
     if (this.len - p < 6) break;
     var ln = b[p + 4] | b[p + 5] << 8;
-    var q = findSeq(b, RTP0, p + 6, Math.min(this.len, p + 6 + ln + 64 + 4));
+    var q = findSeqV(b, RTP0, p + 6, Math.min(this.len, p + 6 + ln + 64 + 4));
     if (q < 0) {
       if (fin) q = this.len;
       else if (this.len - p > ln + 6 + 64 + 4) q = Math.min(this.len, p + 6 + ln);
@@ -3300,7 +3311,7 @@ TP.VideoDepack = VideoDepack;
    düşen sınır sayısının bu fazlalıkla uyuşması sayılır, en iyi adaylar çözücüyle doğrulanır. 0: parçasız akış. */
 function detectVideoChunk(b) {
   var L = [], i = -1;
-  while ((i = findSeq(b, RTP0, i + 1, b.length)) >= 0 && L.length < 4000) L.push(i);
+  while ((i = findSeqV(b, RTP0, i + 1, b.length)) >= 0 && L.length < 4000) L.push(i);
   if (L.length < 3) return 0;
   var recs = [], gh = {};
   for (var k = 0; k + 1 < L.length; k++) {
@@ -3656,8 +3667,8 @@ async function writeMat(u, sink, fname, tick, log, Tper) {
     var f = fields[vi], parts = [f];
     if (f.dataBytes > TP.MAT_VAR_MAX) {   // 2 GB'ı aşan alan atlanmaz, bölünür (splitField)
       parts = splitField(f, TP.MAT_VAR_MAX);
-      if (!parts.length) { log('HATA', u.name + '.mat: ' + f.name + ' tek sütunu bile 2 GB MAT v5 sınırını aşıyor; yazılamadı (CSV dosyasında mevcut)'); continue; }
-      log('UYARI', u.name + '.mat: ' + f.name + ' 2 GB MAT v5 sınırını aştığı için ' + parts.length + ' değişkene bölündü (' + parts[0].name + ' …)');
+      if (!parts.length) { log('HATA', u.name + '.mat: ' + f.name + ' tek satırı bile 2 GB MAT v5 sınırını aşıyor; yazılamadı (CSV dosyasında mevcut)'); continue; }
+      log('UYARI', u.name + '.mat: ' + f.name + ' 2 GB MAT v5 sınırını aştığı için ' + parts.length + ' değişkene bölündü (' + parts[0].name + ' …' + (parts[0].k0 != null ? '; satır parçaları, MATLAB\'da [' + parts[0].name + '; ' + (parts[1] ? parts[1].name : '') + '; …] ile birleşir' : '') + ')');
     }
     for (var pi = 0; pi < parts.length; pi++) {
       var g = parts[pi], mh = matHead(matName(g.name, used), g.cls[0], g.rows, g.ncol, g.dataBytes, g.cls[1]);
@@ -3810,14 +3821,14 @@ async function writeFieldData(w, f, tick, pf, cx) {
     }
   } else {
     for (var ci = 0; ci < f.cols.length; ci++) {
-      var col = f.cols[ci];
-      if (pf) await pf.ensure(col);
-      for (var k2 = 0; k2 < col.chunks.length; k2++) {
+      var col = f.cols[ci], kA = f.k0 != null ? f.k0 : 0, kB = f.k1 != null ? f.k1 : col.chunks.length;
+      if (pf && f.k0 == null) await pf.ensure(col);   // satır parçası: önden yükleme yok (sütunun tamamı belleğe alınmasın)
+      for (var k2 = kA; k2 < kB; k2++) {
         if (f.scale) { var v = await col.chunk(k2), o = new Float64Array(v.length); for (var a = 0; a < v.length; a++) o[a] = v[a] * f.scale; await w.write(new Uint8Array(o.buffer)); }
         else await w.write(await col.rawChunk(k2));
       }
       col.release();
-      if (tick) tick(col.n);
+      if (tick) tick(f.k0 != null ? f.rows : col.n);
     }
   }
   var padn = pad8(f.dataBytes) - f.dataBytes;
@@ -3828,9 +3839,24 @@ async function writeFieldData(w, f, tick, pf, cx) {
 TP.MAT_VAR_MAX = 0x7FFFFFF0; TP.MAT_STRUCT_MAX = 0x7FFFFFF0;
 // 2 GB'ı aşan alan atlanmaz, sütun gruplarına bölünür: sayısal matris → her sütun ayrı değişken (ad_1, ad_2 …, N×1);
 // byte dizisi → sütun blokları (ad_b1, ad_b2 …). Tek sütunu bile sınırı aşan alan (çok uzun kayıt) yazılamaz.
+/* MAT v5 değişken sınırını (2 GB) aşan alan bölünür: çok sütunlu alan sütunlara (<ad>_1, <ad>_2 …); tek sütunu bile 2 GB'ı aşan
+   sayısal alan SATIRLARINDAN parçalara (<ad>_p1, <ad>_p2 … — MATLAB'da [x_p1; x_p2; …] ile birleşir; zaman t de aynı şekilde).
+   Parça sınırları depo parçalarına (chunk) denk getirilir: veri parça parça okunup yazılır, tüm sütun belleğe alınmaz. */
+function rowSplit(f, c, base, max) {
+  var cr = c.chunkRows, per = Math.max(1, Math.floor(max / (f.cls[2] * cr))), out = [], k = 1;
+  for (var k0 = 0; k0 < c.chunks.length; k0 += per, k++) {
+    var k1 = Math.min(c.chunks.length, k0 + per), r0 = k0 * cr, r1 = Math.min(c.n, k1 * cr);
+    out.push(Object.assign({}, f, { name: base + '_p' + k, cols: [c], ncol: 1, rows: r1 - r0, k0: k0, k1: k1, dataBytes: (r1 - r0) * f.cls[2] }));
+  }
+  return out;
+}
 function splitField(f, max) {
   var out = [], rowB = f.rows * f.cls[2];
-  if (rowB > max) return out;
+  if (rowB > max) {
+    if (f.bytes || f.lit) return out;
+    f.cols.forEach(function (c, i) { Array.prototype.push.apply(out, rowSplit(f, c, f.cols.length > 1 ? f.name + '_' + (i + 1) : f.name, max)); });
+    return out;
+  }
   if (f.bytes) {
     var per = Math.max(1, Math.floor(max / rowB)), k = 1;
     for (var j0 = 0; j0 < f.ncol; j0 += per, k++) {
@@ -3865,8 +3891,8 @@ async function writeMatAll(units, sink, fname, opt) {
         var parts = [f];
         if (f.dataBytes > TP.MAT_VAR_MAX) {
           parts = splitField(f, TP.MAT_VAR_MAX);
-          if (!parts.length) { log('HATA', fname + ': ' + u.name + '.' + f.name + ' tek sütunu bile 2 GB sınırını aşıyor; yazılamadı (kaydı parçalara bölün)'); continue; }
-          log('UYARI', fname + ': ' + u.name + '.' + f.name + ' 2 GB sınırını aştığı için ' + parts.length + ' değişkene bölündü (' + sname + '_' + parts[0].name + ' …)');
+          if (!parts.length) { log('HATA', fname + ': ' + u.name + '.' + f.name + ' tek satırı bile 2 GB sınırını aşıyor; yazılamadı (kaydı parçalara bölün)'); continue; }
+          log('UYARI', fname + ': ' + u.name + '.' + f.name + ' 2 GB sınırını aştığı için ' + parts.length + ' değişkene bölündü (' + sname + '_' + parts[0].name + ' …' + (parts[0].k0 != null ? '; satır parçaları, MATLAB\'da alt alta birleşir' : '') + ')');
         }
         for (var pi = 0; pi < parts.length; pi++) {
           var pf1 = parts[pi], mh = matHead(matName(sname + '_' + pf1.name, usedTop), pf1.cls[0], pf1.rows, pf1.ncol, pf1.dataBytes, pf1.cls[1]);
@@ -4574,6 +4600,8 @@ async function runJob(job, post) {
       if (anyT) return { cols: cols, conditional: false, fn: function (b, dv, base) {
         for (var s = 0; s < n; s++) { var p = start + s * sstep, ts = tF + s / n; for (var e = 0; e < E; e++) { cols[e].push(rd(b, dv, base, p + e * eb)); if (tcs[e]) tcs[e].push(ts); } }
       } };
+      // en sık durum (tek örnek, tek eleman): döngüsüz kısa yol
+      if (n === 1 && E === 1) { var c0 = cols[0]; return { cols: cols, conditional: false, fn: function (b, dv, base) { c0.push(rd(b, dv, base, start)); } }; }
       return { cols: cols, conditional: false, fn: function (b, dv, base) {
         for (var s = 0; s < n; s++) { var p = start + s * sstep; for (var e = 0; e < E; e++) cols[e].push(rd(b, dv, base, p + e * eb)); }
       } };
@@ -4824,7 +4852,7 @@ async function runJob(job, post) {
     if (kind === 'end') log('UYARI', 'Kayıt sonunda ' + n + ' byte tam çerçeve oluşturmadığı için atlandı (ofset ' + at + ')');
     else log('UYARI', n + ' byte atlandı (çerçeve dışı veri), ofset ' + at, 'skip');
   });
-  var CH = 16 << 20;   // okuma parçası (önden okuma ile iki parça ileride)
+  var CH = job.readChunk || (16 << 20);   // okuma parçası (önden okuma ile iki parça ileride)
   for (var fi = 0; fi < files.length; fi++) {
     var f = files[fi];
     log('BİLGİ', 'Dosya ' + (fi + 1) + '/' + files.length + ': ' + f.name + ' (' + fmtBytes(f.size) + ')');
@@ -6907,9 +6935,9 @@ var COLS = [
   { key: 'samples', label: 'Örnek Sayısı', tpl: 8, w: 64, mono: true },
   { key: 'ush', label: 'Undersample Header', tpl: 9, w: 100, mono: true },
   { key: 'us', label: 'isUndersample', tpl: 10, w: 56, mono: true },
-  { key: 'rmin', label: 'Ref Min', tpl: 12, w: 70, mono: true },
-  { key: 'rmax', label: 'Ref Max', tpl: 13, w: 70, mono: true },
-  { key: 'desc', label: 'Açıklama', tpl: 14, w: 220, multi: true, hide: true },   // bit anlamları vb.; varsayılan gizli (Sütunlar menüsünden açılır)
+  { key: 'rmin', label: 'Ref Min', tpl: TP.TC.refMin, w: 70, mono: true },
+  { key: 'rmax', label: 'Ref Max', tpl: TP.TC.refMax, w: 70, mono: true },
+  { key: 'desc', label: 'Açıklama', tpl: TP.TC.desc, w: 220, multi: true, hide: true },   // bit anlamları vb.; varsayılan gizli (Sütunlar menüsünden açılır)
   { key: 'calc', label: 'Hesaplanan Index', w: 120 },
   { key: 'raw', label: 'Ham', w: 120 },
   { key: 'value', label: 'Sonuç', w: 190 },
@@ -6939,7 +6967,7 @@ function setColW(key, w) { colOrder().forEach(function (c) { if (c.key === key) 
 var work = [], nextId = 1;
 function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16) + ':' + s.length; }
 function sigOf(rows) { return rows ? hashStr(JSON.stringify(rows)) : 'none'; }
-function pad12(r) { var o = (r || []).slice(0, 15).map(function (c) { return c == null ? '' : String(c); }); while (o.length < 15) o.push(''); return o; }
+function pad12(r) { var o = (r || []).slice(0, TP.TC_N).map(function (c) { return c == null ? '' : String(c); }); while (o.length < TP.TC_N) o.push(''); return o; }
 function makeWork(rows) {
   var r = rows ? rows.map(pad12) : null;
   return { rows: r, ids: r ? r.slice(1).map(function () { return nextId++; }) : [], dirty: false, origSig: sigOf(rows) };
@@ -7732,7 +7760,7 @@ function findIdx(y) {
 }
 function renderTable() {
   // açıklama sütununun başlığı şablondaki adıyla (ör. "Bit Anlamları"); yoksa "Açıklama"
-  var hd0 = work[liveTab] && work[liveTab].rows && work[liveTab].rows[0]; COLMAP.desc.label = (hd0 && String(hd0[14] || '').trim()) || 'Açıklama';
+  var hd0 = work[liveTab] && work[liveTab].rows && work[liveTab].rows[0]; COLMAP.desc.label = (hd0 && String(hd0[TP.TC.desc] || '').trim()) || 'Açıklama';
   rowRefs = new Map(); subRefs = new Map(); vt = null;
   renderUnitChips();
   var wrap = $('#lvWrap'), w = work[liveTab], ft = S().frameTypes[liveTab], keepTop = wrap.scrollTop;

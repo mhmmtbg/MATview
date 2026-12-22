@@ -1,0 +1,31 @@
+# MATView testleri — her push / PR'da tam test seti (yalnız sentetik veri; kullanıcı verisi depoda yoktur, kullanılmaz)
+name: testler
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 2.86 çekirdeğiyle çapraz karşılaştırma (t_golden, t_scanfuzz, t_perf) git geçmişini kullanır
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Bağımlılıklar
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install numpy scipy h5py hdf5storage openpyxl nptdms asammdf rainflow playwright
+          python -m playwright install --with-deps chromium
+      - name: Testler
+        run: bash test/run_tests.sh

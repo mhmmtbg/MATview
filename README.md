@@ -137,7 +137,16 @@ Telemetri görünümü tek panel: **üst çubukta** dosyadan canlı oynatma (▶
 - **Kod:** çalışma klasöründeki `.m` dosyaları alt klasörler dahil, büyük/küçük harf duyarsız bulunur; `eig`, `svd`, `lu/qr/chol`, `fminsearch`, `lsqcurvefit`, `interp2/griddata`, `datetime/duration`, `table` ve CSV okuma/yazma eklendi.
 
 ## Testler hakkında
-`bash test/run_tests.sh` tüm testleri çalıştırır; testler yalnızca betiklerin ürettiği yapay verilerle çalışır, depoda gerçek ölçüm verisi yoktur.
+Testler yalnızca betiklerin ürettiği yapay verilerle çalışır; depoda gerçek ölçüm verisi yoktur.
+- `bash test/run_tests.sh` — tümü, çekirdek sayısı kadar paralel (~5 dk). Tarayıcı testleri başarısız olursa bir kez yeniden denenir; ikinci denemede geçen "KARARSIZ" diye listelenir.
+- `bash test/run_tests.sh hizli` — tarayıcı testleri olmadan (~1 dk): sözdizimi, global ad çakışması, başlatıcı (Go), çözüm güvencesi ve birim testleri.
+- **Çözüm güvencesi (binary → .mat):**
+  - `test/t_golden.js` birçok ayar varyantının (tam, tek .mat, parametre seçimi, parçalı kayıt, küçük okuma parçaları, ek/tanınmayan şablon sütunları, referans aralığı, MATView oturumu) tüm çıktılarının özetlerini `test/golden_tlm.json` tabanıyla karşılaştırır ve aynı veriyi git geçmişindeki 2.86 çekirdeğiyle de çözüp birebir karşılaştırır. Çözüm çıktısını bilerek değiştiren bir değişiklikten sonra taban `node test/t_golden.js --update` ile yenilenir (yenileme gerekçesi commit mesajında yazılmalı).
+  - `test/t_scanfuzz.js` çerçeve tarayıcısını rastgele kayıtlarla 2.86 tarayıcısına karşı sınar.
+  - `test/t_perf.js` ~250 MB kayıtta çözüm + .mat yazmayı 2.86 çekirdeğiyle aynı süreçte ölçer; yeni çekirdek %10'dan fazla yavaşsa başarısız olur.
+  - `test/t_matsplit.js` 2 GB MAT v5 sınırını aşan sütunların satır parçalarına bölündüğünü sınar.
+- `test/lint_globals.py` — `build.py` tüm kaynakları tek betikte birleştirdiği için aynı adlı iki üst düzey işlev birbirini sessizce ezer; bu denetim yakalar.
+- GitHub'da her push'ta `.github/workflows/test.yml` tam seti çalıştırır.
 
 
 ## Binary dosya çözme
