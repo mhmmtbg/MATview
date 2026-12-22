@@ -42,6 +42,9 @@ async def main():
         await pg.click('.acbar .acb-pp'); ws.add(await pg.evaluate("[Math.round(S.plot._acBar.querySelector('.acb-seek').getBoundingClientRect().width), Math.round(document.querySelector('#acSeek').getBoundingClientRect().width)].join()")); await pg.click('.acbar .acb-pp')
         ok(len(ws) == 1, 'süre değişince konum çubuğu genişliği oynuyor ' + str(ws))
         await pg.click('button:has-text("■ Durdur")'); ok(await pg.is_disabled('#acPP') and await pg.text_content('#acPos') == '–', 'durdur')
+        for _ in range(60):   # çubuk bir sonraki çizim karesinde kalkar
+            if await pg.evaluate("!S.plot.xtra && !(S.plot._acBar && S.plot._acBar.isConnected)"): break
+            await pg.wait_for_timeout(50)
         ok(await pg.evaluate("!S.plot.xtra && !(S.plot._acBar && S.plot._acBar.isConnected)"), 'durdurunca grafik çubuğu kalkar')
         await pg.screenshot(path='/tmp/ac3.png')
         async with pg.expect_download() as d: await pg.click('button:has-text("kalibre, 32-bit float")')
