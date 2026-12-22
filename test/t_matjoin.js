@@ -1,14 +1,14 @@
 // Bölünmüş <ad>_p1, <ad>_p2 … değişkenleri .mat açılırken tek kanal olur (yalnız sentetik veri). Çözücü sınırı küçültülerek (TP.MAT_VAR_MAX)
 // bölünmüş dosya üretilir; açılınca kanal adları, değerleri ve zamanları bölünmemiş dosyanınkiyle aynı olmalı. Benzer adlı kullanıcı değişkenleri birleşmez.
 const fs = require('fs'), path = require('path'), cp = require('child_process');
-if (!fs.existsSync('/tmp/_mv_split/s.json')) cp.execFileSync('node', [path.join(__dirname, 't_matsplit.js')], {stdio: 'ignore'});
+if (!fs.existsSync('/tmp/_mv_join/s.json')) cp.execFileSync('node', [path.join(__dirname, 't_matsplit.js')], {stdio: 'ignore', env: {...process.env, MV_SPLIT_DIR: '/tmp/_mv_join/'}});
 const TP = require('./tlm_core.js')(), src = fs.readFileSync(path.join(__dirname, '../src/mat.js'), 'utf8').replace(/if \(typeof module.*\n/, '');
 const MAT = new Function(src + ';return MAT;')();
 const file = b => new File([b], 'k.mat', {lastModified: 5});
 let bad = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) bad++; };
 const same = (x, v) => x.length === v.length && x.every((q, i) => q === v[i] || (q !== q && v[i] !== v[i]));
 (async () => {
-  const S0 = JSON.parse(fs.readFileSync('/tmp/_mv_split/s.json')).settings, BIN = fs.readFileSync('/tmp/_mv_split/kayit.bin');
+  const S0 = JSON.parse(fs.readFileSync('/tmp/_mv_join/s.json')).settings, BIN = fs.readFileSync('/tmp/_mv_join/kayit.bin');
   const run = async max => { const k = TP.MAT_VAR_MAX; TP.MAT_VAR_MAX = max; const sink = new TP.MemSink();
     try { await TP.runJobs({settings: Object.assign(JSON.parse(JSON.stringify(S0)), {matEnabled: true, singleMat: true}), files: [new File([BIN], 'k.bin')], sink, folderName: 'x', mode: 'concat'}, () => {}); } finally { TP.MAT_VAR_MAX = k; } return sink.out; };
   const A = await run(0x7FFFFFF0), B = await run(40000);

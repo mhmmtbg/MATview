@@ -4,7 +4,7 @@ const fs = require('fs'), cp = require('child_process'), path = require('path');
 const TP = require('./tlm_core.js')();
 const src = fs.readFileSync(path.join(__dirname, '../src/mat.js'), 'utf8').replace(/if \(typeof module.*\n/, '');
 const MAT = new Function(src + ';return MAT;')();
-const D = '/tmp/_mv_split/';
+const D = process.env.MV_SPLIT_DIR || '/tmp/_mv_split/';   // t_matjoin kendi klasörünü verir (paralel koşuda çakışmasın)
 let bad = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) bad++; };
 const memFile = b => ({ size: b.length, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length), slice: (a, e) => ({ arrayBuffer: async () => b.buffer.slice(b.byteOffset + a, b.byteOffset + (e == null ? b.length : e)) }) });
 async function vars(u8) { const m = await MAT.open(memFile(Buffer.from(u8))), o = {}; for (const v of m.vars) if (v.numeric) o[v.name] = await MAT.load(m, v); return o; }
