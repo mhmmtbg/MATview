@@ -25,7 +25,7 @@ jobs:
       - name: Bağımlılıklar
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install numpy scipy h5py hdf5storage openpyxl nptdms asammdf rainflow playwright
+          pip install numpy scipy h5py hdf5storage openpyxl "npTDMS[test]" pytest asammdf rainflow pyuff playwright
           python -m playwright install --with-deps chromium
       - name: Testler
         run: bash test/run_tests.sh

@@ -3,16 +3,23 @@
 // Çözümü değiştirmesi BEKLENEN bir değişiklikten sonra taban bilinçli olarak yenilenir:  node test/t_golden.js --update
 // Ayrıca git geçmişinde 2.86 çekirdeği varsa (98e2a69) aynı veri onunla da çözülüp .mat içerikleri birebir karşılaştırılır.
 const fs = require('fs'), cp = require('child_process'), path = require('path'), crypto = require('crypto');
-const ROOT = path.join(__dirname, '..'), D = '/tmp/_mv_tlm/', GOLD = path.join(__dirname, 'golden_tlm.json');
+const ROOT = path.join(__dirname, '..'), D = '/tmp/_mv_gold/', GOLD = path.join(__dirname, 'golden_tlm.json');
 const UPDATE = process.argv.includes('--update');
 function loadCore(html) { delete globalThis.TP; new Function(/<script id="tp-core">([\s\S]*?)<\/script>/.exec(html)[1])(); const T = globalThis.TP; delete globalThis.TP; return T; }
 const TP = loadCore(fs.readFileSync(path.join(ROOT, 'src/tlm/telemetri.html'), 'utf8'));
-if (!fs.existsSync(D + 'kayit.bin')) cp.execFileSync('node', [path.join(__dirname, 'make_tlm.js'), D]);
+// veri: örnek ayarların video alanı OLMAYAN hâli (kamera akışı ffmpeg ile üretildiği için ffmpeg sürümüne göre bayt bayt değişir;
+// tabanın her makinede aynı olması için video yok — video çözümü t_vid / pw_vidmat ile ayrıca sınanır)
+if (!fs.existsSync(D + 'kayit.bin') || !fs.existsSync(D + 's.json')) {
+  fs.mkdirSync(D, { recursive: true });
+  const S = TP.buildSamples().settings; S.frameTypes.forEach(ft => { ft.templateRows = ft.templateRows.filter((r, i) => !i || !/video/i.test(r[3] || '')); });
+  fs.writeFileSync(D + 's.json', JSON.stringify({ settings: S }));
+  cp.execFileSync('node', [path.join(__dirname, 'make_tlm.js'), D, D + 's.json', '1500'], { stdio: 'ignore' });
+}
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('  HATA:', m); } else console.log('  ✓', m); };
 const sha = u8 => crypto.createHash('sha1').update(u8).digest('hex').slice(0, 16);
 // .mat başlığındaki "Created on: <tarih>" metni (ilk 116 bayt) özetten çıkarılır
 const norm = (name, u8) => { u8 = new Uint8Array(u8.buffer ? u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) : u8); if (/\.mat$/i.test(name) && u8.length > 128) u8.fill(32, 0, 116); return u8; };
-const S0 = (o => o.settings || o)(JSON.parse(fs.readFileSync(D + 'ayarlar.json', 'utf8')));
+const S0 = JSON.parse(fs.readFileSync(D + 's.json', 'utf8')).settings;
 const BIN = fs.readFileSync(D + 'kayit.bin');
 const csvOf = rows => rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(',')).join('\n') + '\n';
 // kullanıcı şablonu gibi: Excel düzeninde araya ek sütunlar (Ref Min / Ref Max / açıklama / tanınmayan not) — çözüm değişmemeli
