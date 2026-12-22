@@ -147,6 +147,7 @@ Testler yalnızca betiklerin ürettiği yapay verilerle çalışır; depoda ger�
 - **Çözüm güvencesi (binary → .mat):**
   - `test/t_golden.js` birçok ayar varyantının (tam, tek .mat, parametre seçimi, parçalı kayıt, küçük okuma parçaları, ek/tanınmayan şablon sütunları, referans aralığı, MATView oturumu) tüm çıktılarının özetlerini `test/golden_tlm.json` tabanıyla karşılaştırır ve aynı veriyi git geçmişindeki 2.86 çekirdeğiyle de çözüp birebir karşılaştırır. Çözüm çıktısını bilerek değiştiren bir değişiklikten sonra taban `node test/t_golden.js --update` ile yenilenir (yenileme gerekçesi commit mesajında yazılmalı).
   - `test/t_scanfuzz.js` çerçeve tarayıcısını rastgele kayıtlarla 2.86 tarayıcısına karşı sınar.
+  - `test/t_tlmloss.js` sağlam verinin kaybolabileceği durumları sınar: bozuk başlık, sahte başlık, bozuk sayaç, hatalı şablon satırı, parametre seçimi; gelmeyen her parametre nedeniyle bildirilmelidir.
   - `test/t_perf.js` ~250 MB kayıtta çözüm + .mat yazmayı 2.86 çekirdeğiyle aynı süreçte ölçer; yeni çekirdek %10'dan fazla yavaşsa başarısız olur.
   - `test/t_matsplit.js` 2 GB MAT v5 sınırını aşan sütunların satır parçalarına bölündüğünü sınar.
 - **Kod sekmesi:** `t_mllang` / `t_mlcls` / `t_mlnum` / `t_mlopt` / `t_mlpkg` dil, sınıf ve işlev biçimleri; `t_mlsci.py` ve `t_mlcx.py` sonuçları scipy / numpy ile karşılaştırır; `pw_ide.py` hata ayıklayıcı ve düzenleyici.

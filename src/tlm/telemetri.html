@@ -1181,6 +1181,11 @@ if errorlevel 1 pause
               <label class="switch"><input type="checkbox" id="s_strict"><span class="tr"></span><span class="sl">Açık</span></label>
               <div class="help">Header deseni veri içinde tesadüfen geçebiliyorsa açın. Bulunan bir header yalnızca bir önceki çerçeveye bitişikse veya bir çerçeve sonra yeni bir header geliyorsa kabul edilir.</div>
             </div>
+            <label>Bozuk header onarımı</label>
+            <div class="field">
+              <label class="switch"><input type="checkbox" id="s_syncRepair"><span class="tr"></span><span class="sl">Açık (önerilen)</span></label>
+              <div class="help">Açık: header'ında bir-iki bit hatası olan çerçeve, beklenen yerdeyse ve sonraki header doğruysa atılmaz; içindeki parametreler olduğu gibi çözülür. Verinin içinde tesadüfen geçen header'a kilitlenip sonraki sağlam çerçevenin yutulması da önlenir. Kapalı: header'ı birebir uymayan çerçeve tümüyle atılır (2.91 ve öncesi). Canlı görünüm bu ayardan etkilenmez.</div>
+            </div>
             <label>Undersample: paket içinde header ara</label>
             <div class="field">
               <label class="switch"><input type="checkbox" id="s_streamInner"><span class="tr"></span><span class="sl">Açık</span></label>
@@ -2425,10 +2430,24 @@ function compileTemplate(rows, S) {
     if (end > FL) blk.rows.forEach(function (r) { if (!r.bad) err(r, 'Blok örnekleme (B' + blk.B + ') çerçeve dışına taşıyor (bitiş ' + end + ' > ' + FL + ')'); });
     framePtr = end; closedBlk.add(blk.unit); blk = null;
   }
+  // hatalı satır atlanır ama kapladığı yer sayılır: sonraki "auto" satırlar kaymaz. Boyu bilinemiyorsa sonraki auto satır uyarılır.
+  var lostAt = {};
+  function passBad(d) {
+    var us = d.isUS && !d.isSlot, key = us ? 'U' + d.unit : 'F';
+    if (us && !res.streams.has(d.unit)) return;
+    if (!d.type || !d.idx || d.idx.repeat || d.sMode === 'block' || (d.eStr && !(+d.eStr >= 1)) || (d.sStr && !(+d.sStr >= 1))) { lostAt[key] = d.line; return; }
+    if (!us && blk) closeBlk();
+    var k = d.type.kind, bits = (k === 'bytes' || k === 'stream' ? 8 * d.E : d.type.bits * d.E) * d.n, b0 = d.idx.auto ? (us ? streamPtr.get(d.unit) : framePtr) : d.idx.byte, e = b0 + Math.ceil(((d.idx.auto ? 0 : d.idx.bit) + bits) / 8);
+    if (!us && e > FL) return;
+    if (us) streamPtr.set(d.unit, e); else framePtr = e;
+    if (!d.idx.auto) delete lostAt[key];
+  }
   defs.forEach(function (d) {
-    if (d.bad) return;
+    if (d.bad) { passBad(d); return; }
     var ctx = (d.isUS && !d.isSlot) ? 'stream' : 'frame';
     d.ctx = ctx;
+    var lk = ctx === 'stream' ? 'U' + d.unit : 'F';
+    if (lostAt[lk]) { if (d.idx.auto) warn(d, 'Index auto, ama önceki hatalı satırın (satır ' + lostAt[lk] + ') boyu bilinmiyor: bu ve sonraki auto satırlar kaymış olabilir'); delete lostAt[lk]; }
     if (ctx === 'frame' && blk && (d.unit !== blk.unit || d.sMode !== 'block')) closeBlk();
     var ptr;
     if (ctx === 'stream') {
@@ -2483,14 +2502,24 @@ function compileTemplate(rows, S) {
     var keys = (d.type.kind !== 'bytes' && d.E > 1) ? Array.from({ length: d.E }, function (_, e) { return d.name + '[' + e + ']'; }) : [d.name];
     d.keys = keys;
     var dup = keys.filter(function (k) { return set.has(k); })[0];
-    if (dup) { err(d, "Aynı birimde tekrar eden değişken adı '" + dup + "'"); return; }
+    if (dup) {   // aynı ad: parametre düşürülmez, sıra numarası alır
+      var nm0 = d.name, q = 2, mk = function (nm) { return (d.type.kind !== 'bytes' && d.E > 1) ? Array.from({ length: d.E }, function (_, e) { return nm + '[' + e + ']'; }) : [nm]; };
+      while (mk(nm0 + '_' + q).some(function (k) { return set.has(k) || defs.some(function (o) { return o !== d && o.unit === d.unit && o.name === nm0 + '_' + q; }); })) q++;
+      d.name = nm0 + '_' + q; d.keys = keys = mk(d.name);
+      warn(d, "Aynı birimde '" + nm0 + "' adı birden çok kez var; bu satır '" + d.name + "' adıyla çözülüyor");
+    }
     keys.forEach(function (k) { set.add(k); });
   });
   good = good.filter(function (d) { return !d.bad; });
   good.forEach(function (d) {
     if (d.isSlot || !d.formulaText) return;
     try { d.formula = compileFormula(d.formulaText, function (name) { return resolveRef(name, d, good); }); }
-    catch (e) { err(d, 'Formül hatası: ' + e.message); }
+    catch (e) {   // formül derlenemedi: parametre düşürülmez, ham değeri <ad>_ham adıyla çözülür
+      if (d.type.kind === 'bytes') { err(d, 'Formül hatası: ' + e.message); return; }
+      var hn = d.name + '_ham', hq = 2; while (good.some(function (o) { return o !== d && o.unit === d.unit && o.name === hn; })) hn = d.name + '_ham' + hq++;
+      if (!repDup(d, 'fx' + e.message)) errors.push(Object.assign(entry(d, 'Formül hatası: ' + e.message + " → formül uygulanmadan ham değer '" + hn + "' adıyla çözülüyor"), { soft: true }));
+      d.keys = d.keys.map(function (k) { return hn + k.slice(d.name.length); }); d.name = hn; d.formulaText = ''; d.formula = null; d.rawOnly = true; d.refMin = d.refMax = null;
+    }
   });
   good = good.filter(function (d) { return !d.bad; });
 
@@ -3691,6 +3720,21 @@ function framePeriodSec(S) {
 }
 TP.framePeriodSec = framePeriodSec;
 var SESSIONS = new Map(), SESSION_SEQ = 0;
+/* Parametre seçimi yapıldıktan sonra şablona EKLENEN etiket / parametreler seçilmiş sayılır (known: seçim yapılırken var olanlar).
+   info: [{name, params: [{name}]}]. Kullanıcının bilerek bıraktığı parametre ve etiketler geri gelmez. Döner: eklenen adlar. */
+TP.lfAbsorb = function (lf, info) {
+  var add = []; if (!lf || !lf.enabled || !info.length) return add;
+  var first = !lf.known; if (first) lf.known = {};
+  info.forEach(function (it) {
+    var names = it.params.map(function (p) { return p.name; }), k = lf.known[it.name];
+    if (!first) {
+      if (!k) { if (lf.labels.indexOf(it.name) < 0) { lf.labels.push(it.name); add.push(it.name); } }
+      else if (lf.labels.indexOf(it.name) >= 0 && lf.params && lf.params[it.name]) names.forEach(function (n) { if (k.indexOf(n) < 0 && lf.params[it.name].indexOf(n) < 0) { lf.params[it.name].push(n); add.push(it.name + '.' + n); } });
+    }
+    lf.known[it.name] = Array.from(new Set((k || []).concat(names)));
+  });
+  return add;
+};
 function describeUnits(units) {
   return units.map(function (u) {
     return {
@@ -4287,11 +4331,16 @@ TP.createScanner = function (S, onFrame, onSkip) {
   var C = S.cols | 0, R = S.rows | 0, FL = C * R;
   var hdr = parseHexBytes(S.header).bytes || new Uint8Array(0), h = hdr.length;
   var strict = !!S.strictSync;
+  // başlık onarımı (syncRepair, varsayılan açık): kilitliyken beklenen yerdeki başlık birkaç bit bozuksa ve sonraki başlık yerindeyse
+  // çerçeve korunur; verinin içindeki tesadüfi başlığa kilitlenip gerçek çerçeve yutulmaz. Kapalıyken 2.91'e kadarki davranış.
+  var fixH = S.syncRepair !== false && h >= 2, TB = h, lastEnd = -1;   // TB: başlık başına izinli bozuk bit (16 bitte 2)
+  function near(b, at) { var n = 0; for (var i = 0; i < h; i++) { var x = b[at + i] ^ hdr[i]; while (x) { x &= x - 1; if (++n > TB) return false; } } return true; }
   var bd = byteDiscard(S, FL, h), D = bd.D, J = bd.J, hOff = bd.hOff, WFL = bd.WFL;
   var dOut = D ? new Uint8Array(FL) : null;
   // akıştaki WFL byte'lık çerçeveden atılacak byte'ları çıkarır (dönen tampon yeniden kullanılır)
   function emit(work, s) {
     if (pg) flushGap();
+    lastEnd = wAbs + s + WFL;
     if (!D) { onFrame(work.subarray(s, s + FL), wAbs + s); return; }
     dOut.set(work.subarray(s, s + J), 0);
     dOut.set(work.subarray(s + J + D, s + WFL), J);
@@ -4312,6 +4361,13 @@ TP.createScanner = function (S, onFrame, onSkip) {
         break;
       }
       var minP = pos + hOff;
+      if (fixH && havePrev && minP + h <= WL && !matchAt(work, hdr, minP)) {   // beklenen yerde başlık yok
+        var nx = minP + WFL;
+        if (nx + h > WL && !fin) { search = minP; break; }                      // sonraki başlığı görmek için veri bekle
+        var nr = near(work, minP), more = nx + h <= WL, ex = more && matchAt(work, hdr, nx);
+        if (nr && (more ? ex || near(work, nx) : pos + WFL <= WL)) { api.repaired++; emit(work, pos); pos += WFL; search = pos; continue; }
+        if (!nr && ex) { gap(WFL, wAbs + pos); pos += WFL; search = pos; havePrev = true; continue; }   // tam bir çerçeve bozuk; dizi yerinde sürüyor
+      }
       if (search < minP) search = minP;
       var p = findSeq(work, hdr, search, WL);
       if (p < 0) {
@@ -4329,10 +4385,23 @@ TP.createScanner = function (S, onFrame, onSkip) {
         if (s > pos) { gap(s - pos, wAbs + pos); pos = s; }
         search = p; break;
       }
-      if (strict && !(havePrev && s === pos)) {
+      if (strict && !(havePrev && s === pos) && !(fixH && lastEnd >= 0 && (wAbs + s - lastEnd) % WFL === 0)) {
         var np = p + WFL;
         if (np + h > WL && !fin) { if (s > pos) { gap(s - pos, wAbs + pos); pos = s; } search = p; break; }
         if (np + h <= WL && !matchAt(work, hdr, np)) { search = p + 1; continue; }
+      }
+      if (fixH) {
+        // çerçevenin bitişinde başlık yoksa ve içinde, bir çerçeve sonrası da başlık olan başka bir başlık varsa asıl çerçeve odur
+        var ne = p + WFL, q = -1, wait = false;
+        if (ne + h > WL) wait = !fin;
+        else if (!matchAt(work, hdr, ne) && !near(work, ne)) {
+          for (q = findSeq(work, hdr, p + 1, ne); q >= 0; q = findSeq(work, hdr, q + 1, ne)) {
+            if (q + WFL + h > WL) { if (!fin) wait = true; q = -1; break; }
+            if (matchAt(work, hdr, q + WFL)) break;
+          }
+        }
+        if (wait) { if (s > pos) { gap(s - pos, wAbs + pos); pos = s; } search = p; break; }
+        if (q >= 0) { gap(q - hOff - pos, wAbs + pos); pos = q - hOff; search = q; continue; }
       }
       if (s > pos) gap(s - pos, wAbs + pos);
       emit(work, s);
@@ -4343,14 +4412,14 @@ TP.createScanner = function (S, onFrame, onSkip) {
     wAbs += pos;
     return work.subarray(pos);
   }
-  return {
-    frameLen: WFL,
+  var api = {
+    frameLen: WFL, repaired: 0,
     push: function (chunk, fin) {
       var work = chunk;
       if (carry.length) {
         // önceki parçadan kalan kısım: önce yalnız kalan + yeni parçanın başı (köprü) taranır; tarama yeni parçanın içine
         // geçerse devamı parçanın kendisi üzerinden yapılır (büyük parça her seferinde kopyalanmaz)
-        var K = Math.min(chunk.length, 2 * WFL + 4 * h + 64), bridge = new Uint8Array(carry.length + K);
+        var K = Math.min(chunk.length, 3 * WFL + 4 * h + 64), bridge = new Uint8Array(carry.length + K);
         bridge.set(carry); bridge.set(chunk.subarray(0, K), carry.length);
         if (K === chunk.length) work = bridge;
         else {
@@ -4364,6 +4433,7 @@ TP.createScanner = function (S, onFrame, onSkip) {
       carry = (!fin && rest.length) ? rest.slice() : new Uint8Array(0);
     }
   };
+  return api;
 };
 
 /* ---------------- Tek satır çözücü (canlı görüntü için) ----------------
@@ -4506,7 +4576,7 @@ async function runJob(job, post) {
     if (!ft.templateRows) { log('UYARI', "'" + ft.name + "' için template yüklenmemiş; bu çerçeve tipi kullanılmayacak"); return; }
     var res = compileTemplate(ft.templateRows, S);
     log('BİLGİ', "Template '" + ft.name + "' (" + (ft.templateName || '-') + '): ' + res.unitCount + ' birim, ' + res.paramCount + ' parametre, ' + res.errors.length + ' hata, ' + res.warnings.length + ' uyarı');
-    if (res.errors.length) log('UYARI', "'" + ft.name + "' template'inde " + res.errors.length + ' hatalı satır atlanacak');
+    if (res.errors.length) { var hard = res.errors.filter(function (e) { return !e.soft; }).length; if (hard) log('UYARI', "'" + ft.name + "' template'inde " + hard + ' hatalı satır atlanacak'); }
     var id = parseByteValue(ft.id);
     if (idEnabled && isNaN(id)) { log('HATA', "'" + ft.name + "' için belirteç değeri geçersiz; bu tip kullanılmayacak"); return; }
     fts.push({ name: ft.name || ('Tip ' + i), id: id, res: res, count: 0 });
@@ -4646,6 +4716,12 @@ async function runJob(job, post) {
   // Parametreler düğmesi: etiket kısmen seçiliyse yalnız seçilen parametreleri (lf.params[etiket]) çözülür
   var lf = S.labelFilter, lfSet = lf && lf.enabled ? new Set(lf.labels || []) : null, lfP = {};
   if (lfSet && lf.params) Object.keys(lf.params).forEach(function (k) { if (Array.isArray(lf.params[k])) lfP[k] = new Set(lf.params[k]); });
+  if (lfSet && lf.known) {
+    var lfc = JSON.parse(JSON.stringify(lf)), li = {}; lfc.params = lfc.params || {};
+    fts.forEach(function (ft) { ft.res.defs.forEach(function (d) { if (d.bad || d.isSlot) return; var it = li[d.label] || (li[d.label] = { name: d.label, params: [] }); it.params.push({ name: d.name }); }); });
+    var lfNew = TP.lfAbsorb(lfc, Object.keys(li).map(function (k) { return li[k]; }));
+    if (lfNew.length) { log('BİLGİ', 'Seçimden sonra şablona eklenen ' + lfNew.length + ' öğe de çözülüyor: ' + lfNew.slice(0, 20).join(', ') + (lfNew.length > 20 ? ' …' : '')); lf = lfc; lfSet = new Set(lf.labels); Object.keys(lf.params).forEach(function (k) { if (Array.isArray(lf.params[k])) lfP[k] = new Set(lf.params[k]); }); }
+  }
   function wanted(d) { return !lfSet || (lfSet.has(d.label) && (!lfP[d.label] || lfP[d.label].has(d.name))); }
   if (lfSet) { var nP = 0; Object.keys(lfP).forEach(function (k) { if (lfSet.has(k)) nP += lfP[k].size; });
     log('BİLGİ', 'Yalnız seçilenler çözülüyor: ' + (lf.labels.length ? lf.labels.map(function (l) { return lfP[l] ? l + ' (' + lfP[l].size + ' parametre)' : l; }).join(', ') : '(hiçbiri)')); }
@@ -4658,7 +4734,7 @@ async function runJob(job, post) {
       if (d.type.video) { st.ops.push(videoOp(d)); return; }
       var u = getUnit(d.label);
       if (st.us.indexOf(u) < 0) st.us.push(u);
-      st.ops.push(buildOp(d, u, 'stream').fn);
+      var sop = buildOp(d, u, 'stream'); d._cols = sop.cols; st.ops.push(sop.fn);
     });
     return st;
   }
@@ -4670,7 +4746,7 @@ async function runJob(job, post) {
       if (d.bad || d.ctx !== 'frame' || d.isSlot || !wanted(d)) return;
       if (d.type.video) { ft.ops.push(videoOp(d)); return; }
       var u = getUnit(d.label); u.hasFrameRows = true;
-      var op = buildOp(d, u, 'frame');
+      var op = buildOp(d, u, 'frame'); d._cols = op.cols;
       ft.ops.push(op.fn); ft.present.add(u);
       if (!op.conditional) op.cols.forEach(function (c) { ft.written.add(c); });
     });
@@ -4768,6 +4844,17 @@ async function runJob(job, post) {
     st.len = 0; st.prevEnd = 0;
   }
 
+  /* Sayaç beklenenden farklıysa bu gerçek bir kayıp da olabilir, tek çerçevede bozuk okunmuş sayaç da. Karar sonraki çerçevelere
+     bakılarak verilir (en çok HOLD_MAX çerçeve bekletilir): sayaç eski diziden sürüyorsa kayıp yoktur ve yarım paket korunur;
+     yeni diziden sürüyorsa kayıp gerçektir, iki farklı paketin yarısı birleşmesin diye yarım paket atılır. */
+  var held = null, HOLD_MAX = 8;
+  function heldRelease(drop) {
+    var hq = held, t0 = tF, c0 = curCnt; held = null;
+    if (drop) for (var q = 0; q < streamsAll.length; q++) dropPartial(streamsAll[q], 'kayıp çerçeve');
+    else stats.usKept = (stats.usKept || 0) + 1;
+    hq.items.forEach(function (it) { tF = it.tF; curCnt = it.cnt; streamAppend(it.st, it.b, 0, it.b.length); });
+    tF = t0; curCnt = c0;
+  }
   /* çerçeve işleme */
   var tbuf = transpose ? new Uint8Array(FL) : null, lastFt = fts[0], prevCnt = null;
   var idMap = new Map(); fts.forEach(function (f) { idMap.set(f.id, f); });
@@ -4801,7 +4888,11 @@ async function runJob(job, post) {
     if (cntEnabled) {
       var cv = cntReader(L, dv, 0, cntIdx * 8);
       if (typeof cv === 'bigint') cv = Number(cv);
-      var keepPrev = false;
+      var keepPrev = false, anom = false, backOk = false, before = prevCnt;
+      if (held) {
+        if (cv === (held.before + held.n + 1) % cntMod) { heldRelease(false); backOk = true; }
+        else if (cv === (held.last + 1) % cntMod || held.n >= HOLD_MAX) heldRelease(true);
+      }
       if (prevCnt !== null && cntSuspect !== null && cv === (cntSuspect + 1) % cntMod && cv !== (prevCnt + 1) % cntMod) {
         // önceki "şüpheli" değerden devam ediyor: sayaç gerçekten sıfırlanmış / atlamış — yeni diziyi kabul et
         tStep = 1; cntSuspect = null;
@@ -4825,10 +4916,12 @@ async function runJob(job, post) {
               stats.lost += gap;
               log('UYARI', 'Kayıp çerçeve: sayaç ' + prevCnt + ' → ' + cv + ' (' + gap + ' çerçeve), ofset ' + absOff, 'lost');
             }
-            for (var q = 0; q < streamsAll.length; q++) dropPartial(streamsAll[q], 'kayıp çerçeve');
+            anom = !backOk && streamsAll.length > 0;
           }
         }
       }
+      if (anom && !held) held = { before: before, n: 0, last: cv, items: [] };
+      if (held) { held.n++; held.last = cv; }
       if (keepPrev) { prevCnt = (prevCnt + 1) % cntMod; curCnt = cv; } else { prevCnt = cv; curCnt = cv; }
     }
     if (firstFrame) { firstFrame = false; tF = 0; } else tF += tStep;
@@ -4841,7 +4934,8 @@ async function runJob(job, post) {
     if (counterOut) { var cval = curCnt == null ? stats.frames : curCnt, pa = ft.presentArr; for (i = 0; i < pa.length; i++) pa[i].counterCol.push(cval); }
     if (wantT) { var pt = ft.presentArr; for (i = 0; i < pt.length; i++) pt[i].tCol.push(tF); }
     var ss = ft.streams;
-    for (i = 0; i < ss.length; i++) streamAppend(ss[i].st, L, ss[i].byte, ss[i].len);
+    if (held) for (i = 0; i < ss.length; i++) held.items.push({ st: ss[i].st, b: L.slice(ss[i].byte, ss[i].byte + ss[i].len), tF: tF, cnt: curCnt });
+    else for (i = 0; i < ss.length; i++) streamAppend(ss[i].st, L, ss[i].byte, ss[i].len);
     if ((stats.frames & 255) === 0) progress(false);
   }
 
@@ -4869,6 +4963,7 @@ async function runJob(job, post) {
       progress(false);
     }
   }
+  if (held) heldRelease(true);
   // kayıt sonu: paket içindeki header için artık sonraki veri beklenmez
   streamsAll.forEach(function (st) { st.fin = true; if (st.len) streamProcess(st); });
   streamsAll.forEach(function (st) { if (st.skipAcc) log('UYARI', st.name + ': kayıt sonunda ' + st.skipAcc + ' byte paket olarak çözülemedi'); });
@@ -4896,6 +4991,30 @@ async function runJob(job, post) {
   var outUnits = unitOrder.filter(function (u) { return u.cols.some(function (c) { return c !== u.counterCol && c.n > 0; }); });
   unitOrder.forEach(function (u) { if (outUnits.indexOf(u) < 0) log('UYARI', (u.members.size === 1 && u.members.has(u.name) ? 'Birim ' : 'Etiket ') + u.name + ' kayıtta bulunamadı; ' + (collect ? 'MATView\'e eklenmedi' : 'dosya oluşturulmadı')); });
   var recName = baseName(files.length ? files[0].name : 'kayit');
+  stats.repaired = scanner.repaired;
+  if (scanner.repaired) log('BİLGİ', scanner.repaired + ' çerçevenin başlığında bit hatası vardı; yeri ve sonraki başlık doğrulandığı için çerçeveler korundu (Ayarlar > başlık onarımı)');
+  if (stats.usKept) log('BİLGİ', stats.usKept + ' yerde sayaç bozuk okunmuş; çerçeve kaybı olmadığı için undersample paketleri korundu');
+  /* Şablonda olup çıktıya / MATView'e gelmeyen her parametre nedeniyle bildirilir (sessiz eleme yok) */
+  var missing = [], mSeen = new Map();
+  fts.forEach(function (ft) {
+    ft.res.all.forEach(function (d) {
+      if (d.isSlot && !d.bad) return;
+      var it = null, key = (d.label || d.unit) + '\u0000' + d.name;
+      if (d.bad) { var es = ft.res.errors.filter(function (e) { return e.line === d.line && !e.soft && (e.name === d.name || d.rep || !e.name); }).map(function (e) { return e.msg; }); it = { kind: 'sablon', why: 'Şablon hatası: ' + (Array.from(new Set(es)).join('; ') || 'satır okunamadı') }; }
+      else if (!wanted(d)) it = { kind: 'secim', why: '“Parametreler” seçiminde işaretli değil' };
+      else if (d.type.video) return;
+      else if (!d._cols || !d._cols.some(function (c) { return c.n > 0; })) it = { kind: 'bos', why: !ft.count ? "'" + ft.name + "' çerçeve tipi kayıtta hiç gelmedi" : d.ctx === 'stream' ? 'Undersample paketi kayıtta hiç bulunamadı (header ' + hexStr(ft.res.streams.get(d.unit).header, 0, ft.res.streams.get(d.unit).header.length) + ')' : d.formula && d.formula.conditional ? 'Formüldeki koşul kayıtta hiç sağlanmadı' : 'Kayıtta değer yok' };
+      if (!it) { mSeen.set(key, null); return; }
+      if (mSeen.has(key)) return;
+      it.unit = d.label || d.unit; it.name = d.name || '(adsız)'; it.line = d.sheet != null ? d.sheetLine : d.line; it.sheet = d.sheet || ''; mSeen.set(key, it);
+    });
+  });
+  mSeen.forEach(function (it) { if (it) missing.push(it); });
+  if (missing.length) {
+    var mk = { sablon: 0, bos: 0, secim: 0 }; missing.forEach(function (m) { mk[m.kind]++; });
+    log(mk.sablon || mk.bos ? 'UYARI' : 'BİLGİ', 'Şablondaki ' + missing.length + ' parametre çıktıda yok: ' + [mk.sablon ? mk.sablon + ' şablon hatası' : '', mk.bos ? mk.bos + ' kayıtta değeri yok' : '', mk.secim ? mk.secim + ' seçim dışı' : ''].filter(Boolean).join(', '));
+    missing.forEach(function (m) { if (m.kind !== 'secim') log('UYARI', 'Gelmeyen parametre: ' + m.unit + ' / ' + m.name + ' — ' + m.why, 'missing'); });
+  }
   if (outUnits.some(function (u) { return u.cols.some(function (c) { return c.meta && c.meta.ref; }); })) { post({ t: 'progress', phase: 'write', file: 'referans denetimi', frac: 0, stats: stats }); await refCheck(outUnits, log, Tper, stats); }
   if (collect) {
     var vids = [];
@@ -4912,7 +5031,7 @@ async function runJob(job, post) {
     flushLogs();
     var dinfo = { periodMs: Tper * 1000, periodSet: +S.framePeriodMs > 0, counter: S.counterEnabled ? (S.counterType || 'uint16') : null, frameTypes: fts.length, lost: stats.lost, lostRaw: stats.lostRaw, cntGlitch: stats.cntGlitch || 0, cntLong: stats.cntLong || 0, cntResets: stats.cntResets || 0, absBase: tBase, cntJumps: stats.cntJumps || 0, cntDup: stats.cntDup || 0, cntMaxGap: cntMaxGap, cntFixOn: S.cntGlitchFix !== false, cntUnreliable: stats.cntUnreliable || 0, cntRobustOn: S.cntRobust !== false, skipped: stats.skipped, unknownId: stats.unknownId, packetsOk: stats.packetsOk, packetsDropped: stats.packetsDropped,
       types: (stats.types || []).map(function (t) { return { frames: t.count }; }) };   // zaman tanılama raporu için (ad içermez)
-    return { stats: stats, files: [], folder: job.folderName, session: { id: sid, name: recName, label: job.label || recName, T: Tper, frames: stats.frames, span: tF + 1, t0f: tBase, units: describeUnits(outUnits), diag: dinfo }, videos: vids };
+    return { stats: stats, files: [], folder: job.folderName, session: { id: sid, name: recName, label: job.label || recName, T: Tper, frames: stats.frames, span: tF + 1, t0f: tBase, units: describeUnits(outUnits), missing: missing, repaired: scanner.repaired, diag: dinfo }, videos: vids };
   }
   var sink;
   if (job.sink) sink = job.sink;
@@ -5019,7 +5138,7 @@ async function scanFrames(S, files, where, onProgress) {
   var colDrop = TP.makeColDrop(S, where), T = colDrop ? colDrop.total : S.cols | 0;
   var off = new Float64Array(4096), n = 0, starts = [], total = 0;
   files.forEach(function (f) { starts.push(total); total += f.size; });
-  var sc = TP.createScanner(colDrop ? colDrop.scanS : S, function (F, o) {
+  var sc = TP.createScanner(Object.assign({}, colDrop ? colDrop.scanS : S, where === 'sim' ? { syncRepair: false } : {}), function (F, o) {
     if (n === off.length) { var nb = new Float64Array(n * 2); nb.set(off); off = nb; }
     off[n++] = o;
   }, function () {});
@@ -5482,7 +5601,7 @@ var FS_OK = !!NATIVE_FS || typeof window.showDirectoryPicker === 'function';
 
 function defaults() {
   return {
-    version: 1, cols: 160, rows: 80, header: 'C3 5A', headerPos: 'start', transpose: false, strictSync: false, streamInnerSearch: true,
+    version: 1, cols: 160, rows: 80, header: 'C3 5A', headerPos: 'start', transpose: false, strictSync: false, syncRepair: true, streamInnerSearch: true,
     discardEnabled: false, discardCount: 10, discardPos: 'before',
     frameIdEnabled: false, frameIdIndex: 8,
     frameTypes: [{ name: 'Çerçeve 0', id: '0x00', templateName: '', templateRows: null, loadedAt: '' }],
@@ -5619,7 +5738,10 @@ function revalidate() {
     try { return TP.compileTemplate(ft.templateRows, S); }
     catch (e) { return { errors: [{ line: 0, unit: '', name: '', msg: 'Doğrulama hatası: ' + e.message }], warnings: [], unitCount: 0, paramCount: 0, unitNames: [], unitParams: {}, streams: new Map() }; }
   });
+  absorbNew();
 }
+// seçim açıkken şablona sonradan eklenen etiket / parametreler seçilmiş sayılır (sessizce dışarıda kalmasınlar)
+function absorbNew() { if (!S.labelFilter.enabled) return; var add = TP.lfAbsorb(S.labelFilter, paramInfo()); if (add.length) uiLog('BİLGİ', 'Şablona eklenen ' + add.length + ' öğe çözüm seçimine eklendi: ' + add.slice(0, 20).join(', ') + (add.length > 20 ? ' …' : '')); }
 function activeTypes() { return S.frameIdEnabled ? S.frameTypes.map(function (f, i) { return i; }) : [0]; }
 function settingsProblems() {
   var p = [], FL = S.cols * S.rows, h = TP.parseHexBytes(S.header);
@@ -5701,7 +5823,7 @@ function renderFiles() {
    Her dosya eklendiğinde arka planda taranıp çerçeveleri sayılır (çerçeve dizini). Varsayılan olarak
    dosyanın tamamı çözülür; "Tümü" kapatılırsa girilen ilk-son çerçeve (1'den başlar) aralığı dosyadan
    kesilip yalnız o kısım çözülür. Çerçeve formatı değişirse dosyalar yeniden sayılır. */
-function ixSig() { var cd = S.colDrop || {}; return JSON.stringify([S.cols, S.rows, S.header, S.headerPos, !!S.strictSync, !!S.discardEnabled && [S.discardCount, S.discardPos], cd.enabled && cd.file ? [cd.total, cd.list] : null]); }
+function ixSig() { var cd = S.colDrop || {}; return JSON.stringify([S.cols, S.rows, S.header, S.headerPos, !!S.strictSync, S.syncRepair !== false, !!S.discardEnabled && [S.discardCount, S.discardPos], cd.enabled && cd.file ? [cd.total, cd.list] : null]); }
 function rangeOk(f) { return f._ix && f._ixSig === ixSig(); }
 function rangeHtml(f) {
   if (!rangeOk(f) && f._ixLazy) return '<span class="frg-t">tamamı çözülür · <a href="#" data-frscan title="Çerçeve aralığı seçebilmek için dosyadaki çerçeveler sayılır">çerçeveleri say</a></span>';
@@ -5882,7 +6004,7 @@ window.addEventListener('drop', function (e) { e.preventDefault(); });
 /* ---------- ayarlar paneli ---------- */
 var BIND = [
   ['s_cols', 'cols', 'int'], ['s_rows', 'rows', 'int'], ['s_header', 'header', 'str'], ['s_headerPos', 'headerPos', 'str'],
-  ['s_transpose', 'transpose', 'bool'], ['s_strict', 'strictSync', 'bool'], ['s_discardEnabled', 'discardEnabled', 'bool'], ['s_discardCount', 'discardCount', 'int'], ['s_discardPos', 'discardPos', 'str'], ['s_streamInner', 'streamInnerSearch', 'bool'], ['s_frameIdEnabled', 'frameIdEnabled', 'bool'],
+  ['s_transpose', 'transpose', 'bool'], ['s_strict', 'strictSync', 'bool'], ['s_syncRepair', 'syncRepair', 'bool'], ['s_discardEnabled', 'discardEnabled', 'bool'], ['s_discardCount', 'discardCount', 'int'], ['s_discardPos', 'discardPos', 'str'], ['s_streamInner', 'streamInnerSearch', 'bool'], ['s_frameIdEnabled', 'frameIdEnabled', 'bool'],
   ['s_frameIdIndex', 'frameIdIndex', 'int'], ['s_counterEnabled', 'counterEnabled', 'bool'], ['s_counterIndex', 'counterIndex', 'int'],
   ['s_counterType', 'counterType', 'str'], ['s_counterEndian', 'counterEndian', 'str'], ['s_counterToOutput', 'counterToOutput', 'bool'], ['s_cntGlitchFix', 'cntGlitchFix', 'bool'], ['s_cntRobust', 'cntRobust', 'bool'], ['s_cntAbsTime', 'cntAbsTime', 'bool'],
   ['s_matEnabled', 'matEnabled', 'bool'], ['s_csvEnabled', 'csvEnabled', 'bool'], ['s_singleMat', 'singleMat', 'bool'], ['s_framePeriod', 'framePeriodMs', 'num']
@@ -6284,7 +6406,7 @@ function showReport(i) {
     '<div class="stat' + (v.errors.length ? ' alert' : '') + '"><div class="k">Hata</div><div class="v">' + v.errors.length + '</div></div>' +
     '<div class="stat"><div class="k">Uyarı</div><div class="v">' + v.warnings.length + '</div></div></div>';
   if (v.unitNames.length) html += '<p class="unit-list">' + v.unitNames.map(function (u) { return '<b>' + esc(u) + '</b> (' + v.unitParams[u] + ')'; }).join(' · ') + '</p>';
-  html += (v.errors.length ? '<div class="notice err" style="margin:0 0 10px">Hatalı satırlar çözümlemede atlanır.</div>' : '<div class="notice ok" style="margin:0 0 10px">Template formatı uygun.</div>');
+  html += (v.errors.length ? '<div class="notice err" style="margin:0 0 10px">Hatalı satırlar çözümlemede atlanır (yalnız formülü hatalı olanlar ham değeriyle çözülür).</div>' : '<div class="notice ok" style="margin:0 0 10px">Template formatı uygun.</div>');
   html += '<pre>' + esc(text) + '</pre>';
   showModal('Template Doğrulama — ' + ft.name, html, [{ label: 'errorLog.txt İndir', primary: true, onClick: function () { download('errorLog.txt', text, 'text/plain;charset=utf-8'); } }]);
 }
@@ -6364,7 +6486,7 @@ function renderLabelFilter() {
   box.querySelectorAll('input[data-mixed]').forEach(function (x) { x.indeterminate = true; });
   renderParamBtn();
 }
-$('#s_lfEnabled').addEventListener('change', function () { S.labelFilter.enabled = this.checked; save(); renderLabelFilter(); renderSummary(); renderParamBtn(); });
+$('#s_lfEnabled').addEventListener('change', function () { S.labelFilter.enabled = this.checked; delete S.labelFilter.known; absorbNew(); save(); renderLabelFilter(); renderSummary(); renderParamBtn(); });
 $('#lfList').addEventListener('change', function (e) {
   var u = e.target.dataset.lf; if (u == null) return;
   var l = S.labelFilter.labels.filter(function (x) { return x !== u; });
@@ -6404,7 +6526,7 @@ function paramStore(sel, info) {   // seçim → S.labelFilter (tam seçili etik
     if (n && n < it.params.length) { params[it.name] = it.params.map(function (p) { return p.name; }).filter(function (p) { return s.has(p); }); }
     if (n < it.params.length) all = false;
   });
-  S.labelFilter.labels = labels; S.labelFilter.params = params; S.labelFilter.enabled = !all;
+  S.labelFilter.labels = labels; S.labelFilter.params = params; S.labelFilter.enabled = !all; delete S.labelFilter.known; absorbNew();
   save(); renderLabelFilter(); renderSummary(); renderParamBtn();
 }
 function renderParamBtn() {
@@ -6802,10 +6924,13 @@ function onCollected(m, client) {
 }
 function renderCollected(m) {
   var html = '<div class="notice ok">Çözüm MATView\'e aktarıldı. Kanallar sol paneldeki <b>Veri</b> listesinde, etiket (birim) gruplarıyla yer alır; çift tıklayınca çizilir. Veri, kanal seçildikçe geçici depodan okunur.</div>';
+  var missHtml = '';
   html += '<table class="tbl" style="margin-top:10px"><thead><tr><th>Kayıt</th><th class="num">Çerçeve</th><th class="num">Etiket</th><th class="num">Parametre</th><th></th></tr></thead><tbody>' + m.sessions.map(function (ss) {
     var np = 0; ss.units.forEach(function (u) { np += u.cols.filter(function (c) { return !c.counter; }).length; });
+    var ms = ss.missing || [], mh = ms.filter(function (x) { return x.kind !== 'secim'; }).length; if (mh) missHtml += '<div class="notice err" style="margin-top:8px"><b>' + esc(ss.label) + '</b>: şablondaki ' + mh + ' parametre gelmedi. <details><summary>Listele</summary><table class="tbl"><tbody>' + ms.filter(function (x) { return x.kind !== 'secim'; }).map(function (x) { return '<tr><td>' + esc(x.unit + ' / ' + x.name) + '</td><td>' + esc(x.why) + '</td></tr>'; }).join('') + '</tbody></table></details></div>'; if (ms.length > mh) missHtml += '<div class="notice" style="margin-top:8px">' + (ms.length - mh) + ' parametre “Parametreler” seçiminde işaretli olmadığı için çözülmedi.</div>';
     return '<tr><td>' + esc(ss.label) + '</td><td class="num">' + fmtInt(ss.frames) + '</td><td class="num">' + ss.units.length + '</td><td class="num">' + fmtInt(np) + '</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" type="button" data-cmat="' + ss.id + '" title="Tüm etiketleri yapı olarak içeren tek .mat dosyası">Tek .mat kaydet</button></td></tr>';
   }).join('') + '</tbody></table>';
+  html += missHtml;
   if (m.videos && m.videos.length) html += '<h4 class="sub-h">Kamera / video</h4><table class="tbl" style="margin-top:6px"><tbody>' + m.videos.map(function (v, k) {
     return '<tr><td class="mono">' + esc(v.name) + '</td><td style="color:var(--muted)">' + esc(v.summary) + '</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" type="button" data-cvid="' + k + '">Oynat</button> <button class="btn sm" type="button" data-cvdl="' + k + '">MP4 indir</button></td></tr>';
   }).join('') + '</tbody></table>';
@@ -7137,7 +7262,8 @@ function setupPipeline() {
 }
 // akışta atlama (çerçeveye gitme) sonrası: tarayıcı, sayaç sürekliliği ve undersample paketleri sıfırlanır
 function resetScanner() {
-  scanner = TP.createScanner(colDrop ? colDrop.scanS : S(), onFrame, function (n) { cnt.skipped += n; });
+  // canlıda onarım kapalı: çerçeve, sonraki header beklenmeden hemen gösterilir
+  scanner = TP.createScanner(Object.assign({}, colDrop ? colDrop.scanS : S(), { syncRepair: false }), onFrame, function (n) { cnt.skipped += n; });
   scanBase = cnt.bytes; cnt.prevCnt = null;
   asmReset();
 }

@@ -52,6 +52,17 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.92', d: 'Telemetri çözücü: sağlam parametrelerin sessizce kaybolduğu durumlar giderildi', items: [
+    'Düzeltme: başlığında (header) 1-2 bit hatası olan çerçeve, içindeki parametreler sağlam olsa da tümüyle atılıyordu; yeri ve sonraki başlık doğrulanınca artık korunur (Ayarlar > Bozuk header onarımı, varsayılan açık)',
+    'Düzeltme: çözücü verinin içinde tesadüfen geçen başlığa kilitlenip çöp çerçeve üretebiliyor ve ardından gelen sağlam çerçeveyi yutabiliyordu',
+    'Düzeltme: tek çerçevede bozuk okunan sayaç değeri, kayıp olmadığı hâlde o sıradaki undersample paketini düşürüyordu; karar artık sonraki çerçevelere bakılarak verilir',
+    'Düzeltme: şablonda hatalı bir satır varsa ondan sonraki "auto" index\'li satırlar kayıyor ve yanlış değer okunuyordu',
+    'Düzeltme: aynı birimde adı tekrar eden ikinci parametre düşüyordu (artık ad_2); formülü hatalı parametre düşüyordu (artık ham değeriyle ad_ham)',
+    'Düzeltme: "Parametreler" ile seçim yapıldıktan sonra şablona eklenen parametreler sessizce çözülmüyordu; artık kendiliğinden seçilir',
+    'Yeni: şablonda olup MATView\'e gelmeyen her parametre nedeniyle listelenir (bildirimdeki Gelmeyenleri listele, dosyaya sağ tık, telemetri sonuç paneli ve günlük)',
+    'Yeni: 32 bayta kadar bayt dizileri MATView\'e kanal olarak gelir (ad[0], ad[1] …)',
+    'Değerlere kalite filtresi uygulanmaz: uç değer, NaN ve Inf olduğu gibi yazılır; bozukluk içermeyen kayıtta çıktı 2.86 ile birebir aynıdır (testle doğrulanır)'
+  ]},
   {v: '2.91', d: 'Kod sekmesi: hata ayıklayıcılı IDE, sınıflar, yüzlerce yeni işlev, 3B figürler; bölünmüş .mat parçaları birleşir', items: [
     'Yeni: .mat açılırken 2 GB sınırı yüzünden satırlarından bölünmüş parçalar (<ad>_p1, <ad>_p2 …) kendiliğinden tek değişken olarak birleştirilir; yalnız gerçekten sınır nedeniyle bölünmüş parçalar birleşir, benzer adlı kendi değişkenlerinize dokunulmaz',
     'Yeni: Hata ayıklayıcı (MATView.exe) — satır numarasına tıklayarak kesme noktası, sağ tıkla koşullu kesme noktası, adım (F10), içine gir (F11), dışına çık (Shift+F11), devam (F5), duraklat, hatada dur, çağrı yığını; duraklarken o işlevin değişkenleriyle komut yazılabilir (K>>)',

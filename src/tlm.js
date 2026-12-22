@@ -54,21 +54,37 @@ function tlmIsSettingsJson(text) { try { const o = JSON.parse(text); return !!(o
 function tlmPrefers() { return tlmHasTemplates() || S.view === 'tlm'; }
 
 /* ---------- çözüm oturumu → MATView dosyası ---------- */
+const TLM_BYTES_MAX = 32;
+// şablonda olup MATView'e gelmeyen parametreler ve nedenleri
+const TLM_MISS = {sablon: 'Şablon hatası', bos: 'Kayıtta değeri yok', bayt: 'Uzun bayt dizisi', secim: 'Seçim dışı bırakılan'};
+function tlmMissing(f) { return (f && f.missing) || []; }
+function tlmMissDlg(files) {
+  const rows = []; let n = 0; for (const f of files) for (const k in TLM_MISS) { const l = tlmMissing(f).filter(x => x.kind === k); if (!l.length) continue; n += l.length; rows.push(h('tr', null, h('th', {colspan: 2, style: 'text-align:left'}, `${files.length > 1 ? f.name + ' · ' : ''}${TLM_MISS[k]} (${l.length})`)), ...l.slice(0, 1000).map(x => h('tr', null, h('td', null, x.unit + ' / ' + x.name + (x.line ? `  (satır ${x.line}${x.sheet ? ', ' + x.sheet : ''})` : '')), h('td', null, x.why)))); }
+  modal('Şablonda olup gelmeyen parametreler', n ? h('div', {style: 'max-height:460px;overflow:auto'}, h('table', {class: 'tbl'}, h('tbody', null, ...rows))) : h('div', {class: 'note'}, 'Şablondaki tüm parametreler geldi.'), [{t: 'Kapat', primary: true}]);
+}
 function tlmAddSession(ss, client) {
   const T = ss.T, f = {id: 'f' + (importFile.seq++), name: ss.label + ' · telemetri', table: true, tlm: {ss, client, rowT: new Map()}, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: T, baseFs: 1 / T, cnts: {}, baseN: 0, cols: []};
   const rowT = ui => { let p = f.tlm.rowT.get(ui); if (!p) { p = client.request('rowt', {sid: ss.id, u: ui}).then(r => r.v); f.tlm.rowT.set(ui, p); } return p; };
-  let maxSpp = 1, nCh = 0, skipped = 0;
+  let maxSpp = 1, nCh = 0, skipped = 0; const missB = [];
   ss.units.forEach((u, ui) => {
     u.cols.forEach(col => {
-      if (col.kind === 'bytes') { skipped++; return; }   // byte array: tek .mat'te uint8 matris
-      if (!col.n) return;
-      const nm = u.name + '/' + col.name, spp = Math.max(1, col.perFrame | 0);
-      const c = new Channel({name: nm, rest: col.name, base: col.group, comp: '', dev: u.name, kind: col.counter ? 'other' : kindOf(u.name, col.name), n: col.n, file: f, label: nm, varIdx: -1, bin: true, tbl: true, unit: ''});
+      if (!col.n) return;   // değeri olmayanlar oturumun "gelmeyen parametreler" listesinde (ss.missing)
+      if (col.kind === 'bytes') {   // kısa byte array: her bayt ayrı kanal (ad[0], ad[1] …); uzunlar tek .mat'te uint8 matris
+        const w = col.width | 0; if (!w || w > TLM_BYTES_MAX) { skipped++; missB.push({kind: 'bayt', unit: u.name, name: col.name, why: `${w} baytlık dizi: yalnız tek .mat dosyasında (uint8 matris)`}); return; }
+        for (let b = 0; b < w; b++) addCh(u, ui, col, b, w); return;
+      }
+      addCh(u, ui, col, -1, 1);
+    });
+  });
+  function addCh(u, ui, col, bi, w) {
+      const cn = bi < 0 ? col.name : `${col.name}[${bi}]`, nm = u.name + '/' + cn, spp = Math.max(1, col.perFrame | 0);
+      const c = new Channel({name: nm, rest: cn, base: col.group, comp: '', dev: u.name, kind: col.counter ? 'other' : kindOf(u.name, col.name), n: col.n, file: f, label: nm, varIdx: -1, bin: true, tbl: true, unit: ''});
       c.dtS = col.ownT ? (ss.span * T) / col.n : T / spp; c.Tpkt = c.dtS; c.t0 = 0; c.spp = 1; c.tlmCol = col;
       // şablondaki referans aralığı (Ref Min / Ref Max) ve çözücünün saydığı aralık dışı örnek sayısı
       if (col.ref && (col.ref[0] != null || col.ref[1] != null)) { c.ref = [col.ref[0] != null ? col.ref[0] : -Infinity, col.ref[1] != null ? col.ref[1] : Infinity]; c.oorN = col.oor || 0; }
       c.binLoad = async () => {
-        const r = await client.request('col', {sid: ss.id, u: ui, c: col.i});
+        let r = await client.request('col', {sid: ss.id, u: ui, c: col.i});
+        if (bi >= 0) { const m = r.v.length / w, v = new Float64Array(m); for (let i = 0; i < m; i++) v[i] = r.v[i * w + bi]; r = {v, t: r.t}; }
         if (col.ownT && r.t && r.t.length === r.v.length) { c.g = r.t; c.spp = 1; c.Tpkt = T; }
         else if (col.ctx === 'frame' && !col.timeBad && !col.conditional) {
           const g = await rowT(ui);
@@ -79,14 +95,15 @@ function tlmAddSession(ss, client) {
       };
       maxSpp = Math.max(maxSpp, spp); nCh++;
       f.channels.push(c);
-    });
-  });
+  }
+  f.missing = [...(ss.missing || []), ...missB];
   f.Tpkt = T / maxSpp; f.baseFs = maxSpp / T; f.baseN = ss.frames * maxSpp;
   S.files.push(f); S.fopen.add(f.id); renderChips(); renderTree();
   return {nCh, skipped, f};
 }
 function tlmSessionMenu(f, items) {   // ağaçta dosya sağ tık menüsüne ek
   if (!f || !f.tlm) return;
+  const nm = tlmMissing(f).length; if (nm) items.push('-', {t: `Gelmeyen parametreler (${nm})…`, ic: 'report', fn: () => tlmMissDlg([f])});
   items.push('-', {t: 'Tüm kaydı tek .mat olarak kaydet…', ic: 'download', fn: () => tlmSaveSingleMat(f)}, {t: 'Telemetri görünümünü aç', ic: 'bin', fn: () => tlmShow('file')});
 }
 // Tek .mat: önce hedef seçilir (çalışma klasörü yazılabilirse oraya), sonra telemetri işçisi dosyayı doğrudan hedefe akıtır
@@ -125,7 +142,9 @@ window.MATViewTLM = {
     const vid = videos && videos.length ? ` · ${videos.length} kamera videosu (sol panelde Kamera)` : '';
     // referans aralığı özeti: aralık dışı varsa bildirim "Listele" ile açılır (tablodan kanal çizilir)
     const rs = refSummary(S.files.slice(-sessions.length)), show = {t: 'Kanalları göster', fn: () => { if (typeof wspShowPane === 'function') wspShowPane('data'); switchView('time'); }};
-    toast(`${sessions.map(s => s.label).join(', ')}: ${fmtCnt(n)} kanal MATView’e eklendi` + (sk ? ` (${sk} byte array kanal yalnız tek .mat’te)` : '') + vid + (rs ? ' · ' + rs.text : ''), rs && rs.bad ? 15000 : 9000, rs && rs.bad ? {t: 'Listele', fn: () => { show.fn(); refListDlg(rs.chs); }} : show);
+    const nf = S.files.slice(-sessions.length), ms = nf.flatMap(tlmMissing), hard = ms.filter(x => x.kind === 'sablon' || x.kind === 'bos').length, sel = ms.filter(x => x.kind === 'secim').length;
+    const mt = hard || sel ? ` · ${[hard ? hard + ' parametre gelmedi' : '', sel ? sel + ' parametre seçim dışı' : ''].filter(Boolean).join(', ')}` : '';
+    toast(`${sessions.map(s => s.label).join(', ')}: ${fmtCnt(n)} kanal MATView’e eklendi` + (sk ? ` (${sk} byte array kanal yalnız tek .mat’te)` : '') + vid + mt + (rs ? ' · ' + rs.text : ''), (rs && rs.bad) || mt ? 15000 : 9000, mt && !(rs && rs.bad) ? {t: 'Gelmeyenleri listele', fn: () => tlmMissDlg(nf)} : rs && rs.bad ? {t: 'Listele', fn: () => { show.fn(); refListDlg(rs.chs); }} : show);
     if (typeof wspShowPane === 'function') wspShowPane('data');
   },
   // klasör paneli yazılabilir bir klasördeyse oraya, değilse kaydetme penceresi / indirme
