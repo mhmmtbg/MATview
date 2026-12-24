@@ -28,9 +28,13 @@ class Page:
             r = json.loads(s.ws.recv())
             if r.get('id') == s.n: return r.get('result', r)
     def ev(s, js):
-        r = s.cmd('Runtime.evaluate', expression=js, awaitPromise=True, returnByValue=True, userGesture=True)
+        try: r = s._ev(js)
+        except websocket.WebSocketConnectionClosedException:   # adb bağlantısı koptuysa yeniden bağlan; süreç öldüyse __canli denetimi yakalar
+            print('   CDP bağlantısı koptu; pid', sh('pidof ' + PKG).strip(), [l[-200:] for l in adb('logcat', '-d').splitlines() if re.search('Killing.*matview|lowmemorykiller: Kill|Process com.mhmmtbg', l)][-3:], flush=True); s.__init__(); r = s._ev(js)
         if 'exceptionDetails' in r: raise RuntimeError(json.dumps(r['exceptionDetails'])[:600])
         return r['result'].get('value')
+    def _ev(s, js):
+        return s.cmd('Runtime.evaluate', expression=js, awaitPromise=True, returnByValue=True, userGesture=True)
     def wait(s, js, t=60):
         e = time.time() + t
         while time.time() < e:
@@ -57,13 +61,13 @@ def tap(pat, t=25, last=False):   # metni / kimliği eşleşen öğeye dokun
 import atexit
 @atexit.register
 def son():
-    shot('son'); open(OUT + '/logcat.txt', 'w').write(adb('logcat', '-d')); print('--- çökme günlüğü ---\n' + adb('logcat', '-d', '-b', 'crash')[-3500:]); print('\n'.join(l for l in adb('logcat', '-d').splitlines() if re.search('chromium|matview|lowmemorykiller|WebView', l))[-5000:])
+    shot('son'); open(OUT + '/logcat.txt', 'w').write(adb('logcat', '-d')); print('--- çökme günlüğü ---\n' + adb('logcat', '-d', '-b', 'crash')[-3500:]); print('\n'.join(l for l in adb('logcat', '-d').splitlines() if re.search('Killing.*matview|lowmemorykiller: Kill|matview.*(died|crash)|cr_|chromium', l))[-4000:])
 csv = 't,a,b\n' + ''.join(f'{i/100:.2f},{i%50},{(i*7)%31}\n' for i in range(3000)); open('/tmp/mvtest.csv', 'w').write(csv)
 sh('mkdir -p /sdcard/Download/mv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mvtest.csv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mv/ic.csv')
 sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/mvtest.csv')
 time.sleep(45)   # yeni açılan emülatörde Google hizmetlerinin güncellenip süreçleri yeniden başlatması beklenir
 sh('setprop debug.matview.cdp 1; settings put global stay_on_while_plugged_in 7'); sh(f'am start -W -n {PKG}/.MainActivity'); P = Page()
-print('WebView', P.ev('navigator.userAgent')); chk(P.wait("typeof androidInit === 'function' && !!AND.info && document.body.classList.contains('mob')"), 'uygulama açıldı, telefon düzeni'); shot('1_acilis')
+print('WebView', P.ev('navigator.userAgent')); chk(P.wait("typeof androidInit === 'function' && !!AND.info && document.body.classList.contains('mob')", 180), 'uygulama açıldı, telefon düzeni'); shot('1_acilis')
 print('SharedArrayBuffer', P.ev('typeof SharedArrayBuffer'), 'isolated', P.ev('window.crossOriginIsolated'), 'bellek', P.ev('navigator.deviceMemory'))
 errs = "window.__e = []; addEventListener('error', e => __e.push(e.message)); addEventListener('unhandledrejection', e => __e.push(String(e.reason))); 1"; P.ev(errs)
 # dosya seç

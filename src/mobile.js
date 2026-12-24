@@ -93,9 +93,11 @@ function androidInit() {
   new MutationObserver(bars).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']}); bars();
   // “MATView ile aç” / paylaş ile gelen dosyalar
   window.mvaShared = async () => {
-    const list = JSON.parse(A.shared()); if (!list.length) return; for (const x of list) A.sharedDone(x.i);
-    const fs = await busy('Dosya alınıyor…', async () => { const out = []; for (const x of list) { const r = await fetch(`/shared?t=${AND.info.token}&i=${x.i}`); if (!r.ok) throw new Error(x.name + ' okunamadı: ' + (await r.text())); out.push(new File([await r.blob()], x.name)); } return out; });
-    if (fs && fs.length) openFiles(fs);
+    if (AND.taking) return; const list = JSON.parse(A.shared()); if (!list.length) return; AND.taking = true; let fs;
+    try {
+      fs = await busy('Dosya alınıyor…', async () => { const out = []; for (const x of list) { const r = await fetch(`/shared?t=${AND.info.token}&i=${x.i}`); if (!r.ok) throw new Error(x.name + ' okunamadı: ' + (await r.text())); out.push(new File([await r.blob()], x.name)); } return out; });
+    } finally { for (const x of list) A.sharedDone(x.i); AND.taking = false; }   // önce okunur, sonra listeden düşülür
+    if (fs && fs.length) await openFiles(fs); window.mvaShared();
   };
   setTimeout(window.mvaShared, 0);
 }

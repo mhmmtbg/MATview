@@ -22,12 +22,12 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path == '/remove': FS.pop(p, None)
         elif u.path == '/exists': return self.out(b'1' if p in FS else b'0')
         elif u.path == '/read': return self.out(FS[p])
-        elif u.path == '/shared': return self.out(open(E + 'v.csv', 'rb').read())
+        elif u.path == '/shared': LOG.append(('paylaşım', None)); return self.out(open(E + 'v.csv', 'rb').read())
         elif u.path == '/list': return self.out(json.dumps([{'name': k[len(p) + 1:], 'dir': v is None, 'size': len(v or b''), 'mtime': 1} for k, v in FS.items() if k.startswith(p + '/') and '/' not in k[len(p) + 1:]]).encode())
         self.out()
     do_GET = do_POST = do_PUT = do
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); PORT = srv.server_address[1]; threading.Thread(target=srv.serve_forever, daemon=True).start()
-FAKE = '''window.MVAndroid = {log: [], sh: [{i: 0, name: 'v.csv', size: 1}], info: () => JSON.stringify({port: %d, token: 'saf-test'}), shared() { const s = this.sh; this.sh = []; return JSON.stringify(s); }, sharedDone() {}, pickSave(id, n) { setTimeout(() => mvaDone(id, '/' + n), 5); }, pickDir(id) { setTimeout(() => mvaDone(id, '/k'), 5); }, allowDir: p => p === '/k', openFolder: () => true, awake() {}, fullscreen() {}, bars() {}, copy(t) { this.log.push(t); }, print(h, n) { this.log.push('yazdir ' + n); }};''' % PORT
+FAKE = '''window.MVAndroid = {log: [], sh: [{i: 0, name: 'v.csv', size: 1}], info: () => JSON.stringify({port: %d, token: 'saf-test'}), shared() { return JSON.stringify(this.sh); }, sharedDone(i) { this.sh = this.sh.filter(x => x.i !== i); this.log.push('bitti'); }, pickSave(id, n) { setTimeout(() => mvaDone(id, '/' + n), 5); }, pickDir(id) { setTimeout(() => mvaDone(id, '/k'), 5); }, allowDir: p => p === '/k', openFolder: () => true, awake() {}, fullscreen() {}, bars() {}, copy(t) { this.log.push(t); }, print(h, n) { this.log.push('yazdir ' + n); }};''' % PORT
 async def main():
     async with async_playwright() as p:
         br = await p.chromium.launch(); cx = await br.new_context(viewport={'width': 393, 'height': 800}, device_scale_factor=2, is_mobile=True, has_touch=True); pg = await cx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -68,7 +68,7 @@ async def main():
         cx = await br.new_context(viewport={'width': 393, 'height': 800}, is_mobile=True, has_touch=True); pg = await cx.new_page(); errs2 = []; pg.on('pageerror', lambda e: errs2.append(str(e))); await pg.add_init_script("if (window === top) {" + FAKE + "}"); await pg.goto(f'http://127.0.0.1:{PORT}/')
         await pg.wait_for_timeout(900)
         if await pg.evaluate("!document.querySelector('#modal').classList.contains('hidden')"): await pg.evaluate("document.querySelector('#mfoot button.primary').click()")
-        await pg.wait_for_function("S.files.length === 1", timeout=8000); ok(True, '“MATView ile aç” dosyası yüklendi')
+        await pg.wait_for_function("S.files.length === 1", timeout=8000); ok(LOG.count(('paylaşım', None)) == 1 and await pg.evaluate("MVAndroid.sh.length === 0"), '“MATView ile aç” dosyası bir kez yüklendi')
         ok(await pg.evaluate("saveBlob(new Blob([new Uint8Array(40 << 20).fill(7)]), 'buyuk.mat')"), 'kaydetme'); ok(len(FS['/buyuk.mat']) == 40 << 20 and [a for a in LOG if a[1] == '/buyuk.mat'] == [('/write', '/buyuk.mat', '0'), ('/write', '/buyuk.mat', '1'), ('/write', '/buyuk.mat', '1'), ('/close', '/buyuk.mat', None)], 'parça parça yazıldı ve kapatıldı', LOG[-6:])
         await pg.evaluate("(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['abc'])); a.download = 'x.txt'; document.body.append(a); a.click(); a.remove(); })()"); await pg.wait_for_timeout(400); ok(FS.get('/x.txt') == b'abc', 'indirme bağlantısı kaydetmeye çevrilir')
         FS['/k/b.m'] = b'x = 3\n'; FS['/k/alt'] = None; await pg.evaluate("wspPick()"); await pg.wait_for_function("WSP.items.length === 2"); ok(await pg.evaluate("wspGetFile('b.m').then(f => f.text())") == 'x = 3\n', 'klasör paneli okur'); await pg.evaluate("wspWriteOut('y.m', new Blob(['y']))"); ok(FS.get('/k/y.m') == b'y', 'klasöre yazar')
