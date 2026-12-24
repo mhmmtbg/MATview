@@ -6,6 +6,15 @@ MATLAB `.mat` dosyalarını okuyan, MATLAB benzeri grafik çizen; yakınlaştır
 - `dist/MATView.exe` (Windows 10/11, **kurulum gerektirmez**): çift tıklayın ya da `.mat` dosyasını exe'nin üzerine sürükleyin. Uygulama kendi penceresinde açılır (Windows ile gelen Microsoft Edge **WebView2** çalışma zamanı; sekme / adres çubuğu yoktur) ve ilk açılışta **ekranı kaplar** (büyütülmüş). **F11** gerçek tam ekran ile pencere arasında geçer. WebView2 bulunmazsa Edge/Chrome uygulama penceresi (`--app`, büyütülmüş) kullanılır. Tarayıcı penceresini zorlamak için `MATVIEW_BROWSER=1`.
 - `dist/matview.html`: aynı arayüz, tek dosya; tarayıcıda açılır.
 
+## Android sürümü (APK)
+
+Aynı sayfa, `android/` altındaki ince bir kabukla telefonda ve tablette çalışır (Android 8+, Android System WebView 111+). İnternet bağlantısı kurmaz; `INTERNET` izni yalnız uygulamanın kendi içindeki 127.0.0.1 sunucusu ve canlı UDP telemetri içindir.
+
+- **Arayüz:** sol üstteki ☰ kanalları, sağ üstteki simge araç panelini çekmece olarak açar. Grafikte iki parmak yakınlaştırır (yön parmakların duruşuna göre), tek parmak kaydırır, çift dokunuş sığdırır, basılı tutma imleç koyar; listelerde basılı tutma sağ tık menüsüdür.
+- **Dosyalar:** açma, kaydetme ve klasör seçimi sistemin pencereleriyle yapılır; dosya yöneticisinden *MATView ile aç* / *Paylaş* da çalışır. Android, `Download` klasörünün kendisine izin vermez; içinde bir alt klasör seçin.
+- **Olmayanlar:** seri port, kodda kesme noktası ve `input` (WebView paylaşımlı bellek sunmaz), ayrı pencereye alma.
+- **Derleme:** GitHub Actions (`.github/workflows/apk.yml`) derler, Android 14 ve 15 emülatöründe `android/smoke.py` ile dener ve APK'yı koşunun *Artifacts* bölümüne koyar. Yerelde: `python3 build.py && ANDROID_HOME=… bash android/build.sh` (Gradle gerekmez). Kalıcı imza için depo sırları `MATVIEW_KS` (anahtar deposu, base64) ve `MATVIEW_KS_PASS`; tanımlı değilse her derleme kendi deneme anahtarıyla imzalanır ve güncellerken eski sürümün kaldırılması gerekir.
+
 ## Özellikler
 - MATLAB v5 (sıkıştırılmış) ve v7.3 (HDF5) okuma; yalnızca seçilen değişken yüklenir, 1,5 GB üstü dosyalar parça parça okunur. MDF 3.x / 4.x, TDMS, UNV, CSV/XLSX, WAV, MP4.
 - Zaman ekseni dosyadaki zaman vektöründen (`t`, `zaman_s`, `ad_t` …) ya da `cnt` paket sayacından türetilir (varsayılan 10 ms/paket, "Zaman ayarları"ndan değiştirilebilir); kayıp paketler boşluk olarak görünür.

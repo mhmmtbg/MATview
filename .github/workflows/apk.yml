@@ -1,4 +1,4 @@
-# MATView.apk — derle (deneme anahtarıyla; asıl imza depo dışında atılır, bkz. android/sign.sh). Yalnız sentetik veri.
+# MATView.apk — derle ve gerçek Android'de (emülatör) dene. Yalnız sentetik veri; imza anahtarı depoda durmaz.
 name: apk
 on:
   push:
@@ -17,14 +17,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - run: python3 build.py && bash android/build.sh
+      # imza: depo sırları (MATVIEW_KS = anahtar deposu base64, MATVIEW_KS_PASS) tanımlıysa kalıcı anahtar, yoksa o koşuya özel deneme anahtarı
+      - run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/ks"; export MV_KS="$RUNNER_TEMP/ks"; else unset MV_KS_PASS; fi
+          python3 build.py && bash android/build.sh
+        env:
+          KS: ${{ secrets.MATVIEW_KS }}
+          MV_KS_PASS: ${{ secrets.MATVIEW_KS_PASS }}
       - uses: actions/upload-artifact@v4
         with:
           name: MATView-apk
-          path: |
-            android/build/aligned.apk
-            android/build/MATView-deneme.apk
-            android/build/apksigner.jar
+          path: android/build/MATView.apk
   emulator:   # gerçek Android'de: dosya seç / kaydet / klasör, telemetri çözümü, kod, döndürme, geri tuşu
     needs: apk
     runs-on: ubuntu-latest
@@ -49,7 +52,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: adb install -r MATView-deneme.apk && python3 android/smoke.py ekran
+          script: adb install -r MATView.apk && python3 android/smoke.py ekran
       - uses: actions/upload-artifact@v4
         if: always()
         with:

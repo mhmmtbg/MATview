@@ -15,7 +15,7 @@ javac -nowarn -Xlint:none -source 11 -target 11 -encoding UTF-8 -classpath "$JAR
 (cd $O/dex && zip -q ../base.apk classes.dex)
 "$BT/zipalign" -f 4 $O/base.apk $O/aligned.apk
 # İmza: MV_KS (anahtar deposu) + MV_KS_PASS verilirse onunla; yoksa o an üretilen deneme anahtarıyla. Asıl anahtar depoda
-# DURMAZ. build/aligned.apk imzasızdır; dağıtılan APK android/sign.sh ile ayrıca imzalanır.
+# DURMAZ. build/aligned.apk imzasızdır; android/sign.sh ile depo dışında da imzalanabilir.
 if [ -z "${MV_KS:-}" ]; then MV_KS=$O/deneme.jks; export MV_KS_PASS=deneme123; keytool -genkeypair -keystore $MV_KS -storepass $MV_KS_PASS -keypass $MV_KS_PASS -alias matview -keyalg RSA -keysize 2048 -validity 100 -dname "CN=MATView deneme" 2>/dev/null; fi
-"$BT/apksigner" sign --ks "$MV_KS" --ks-pass env:MV_KS_PASS --ks-key-alias matview --out $O/MATView-deneme.apk $O/aligned.apk
-"$BT/apksigner" verify --verbose $O/MATView-deneme.apk | head -5; cp "$BT/lib/apksigner.jar" $O/; ls -l $O/*.apk
+"$BT/apksigner" sign --ks "$MV_KS" --ks-pass env:MV_KS_PASS --ks-key-alias matview --out $O/MATView.apk $O/aligned.apk
+"$BT/apksigner" verify --verbose $O/MATView.apk | head -5; ls -l $O/*.apk

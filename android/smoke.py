@@ -97,7 +97,7 @@ P.ev("switchView('code'); codeSetText('x = 0:0.1:1; y = sum(x)'); 1"); time.slee
 r = P.ev("""(async () => { const i = await mvLiveInfo(), ws = new WebSocket(`ws://127.0.0.1:${i.port}/udp?t=${i.token}&port=50555&local=&src=&mcast=`); return await new Promise(res => { ws.onmessage = e => res(e.data); ws.onerror = () => res('hata'); setTimeout(() => res('süre'), 6000); }); })()"""); chk('UDP dinleniyor' in str(r), 'canlı UDP kaynağı', r)
 r = P.ev("(async () => (await fetch('/list?p=/&t=yanlis')).status)()"); chk(r == 403, 'anahtarsız istek reddedilir', r)
 # “MATView ile aç”: başka uygulamadan content:// adresiyle
-m = re.search(r'_id=(\d+)', sh('content query --uri content://media/external/file --projection _id --where "_display_name=\\'mvtest.csv\\'"')); n0 = P.ev('S.files.length')
+m = re.search(r'_id=(\d+)', sh('content query --uri content://media/external/file --projection _id --where "_display_name=\'mvtest.csv\'"')); n0 = P.ev('S.files.length')
 if m:
     P.ev("document.querySelectorAll('#modal').forEach(m => m.classList.add('hidden')); 1"); a = sh(f'am start -a android.intent.action.VIEW -t text/csv -d content://media/external/file/{m.group(1)} --grant-read-uri-permission -n {PKG}/.MainActivity')
     ok = P.wait(f"S.files.length > {n0} || !$('#modal').classList.contains('hidden')", 20); P.ev("$('#modal').classList.contains('hidden') || $('#mfoot button.primary').click(); 1"); chk(ok and P.wait(f'S.files.length > {n0}', 20), 'MATView ile aç', a + sh('logcat -d | grep -i "permission denial" | tail -3') + str(P.ev("$('#toast').innerText"))); shot('8b_ile_ac')

@@ -9646,7 +9646,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '2.92';
+const APP_VER = '2.93';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -10100,6 +10100,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.93', d: 'Android sürümü (APK), telefon düzeni ve dokunmatik grafik', items: [
+    'Android sürümü (APK): aynı MATView telefonda ve tablette çalışır; internet bağlantısı gerekmez, veriler telefondan çıkmaz',
+    'Telefon düzeni: kanallar ve araç paneli çekmece olarak açılır, grafik tüm ekranı kaplar; masaüstü görünümü değişmedi',
+    'Dokunmatik grafik: iki parmakla yatay / dikey yakınlaştırma, tek parmakla kaydırma (y ekseni kaymaz), çift dokunuşla sığdırma, basılı tutarak imleç',
+    'Android: dosya açma, kaydetme ve klasör telefonun kendi pencereleriyle; dosya yöneticisinden “MATView ile aç”; canlı UDP telemetri; rapor yazdırma / PDF']},
   {v: '2.92', d: 'Telemetri çözücü: sağlam parametrelerin sessizce kaybolduğu durumlar giderildi', items: [
     'Düzeltme: başlığında (header) 1-2 bit hatası olan çerçeve, içindeki parametreler sağlam olsa da tümüyle atılıyordu; yeri ve sonraki başlık doğrulanınca artık korunur (Ayarlar > Bozuk header onarımı, varsayılan açık)',
     'Düzeltme: çözücü verinin içinde tesadüfen geçen başlığa kilitlenip çöp çerçeve üretebiliyor ve ardından gelen sağlam çerçeveyi yutabiliyordu',
