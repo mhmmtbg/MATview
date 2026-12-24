@@ -65,6 +65,7 @@ def son():
 csv = 't,a,b\n' + ''.join(f'{i/100:.2f},{i%50},{(i*7)%31}\n' for i in range(3000)); open('/tmp/mvtest.csv', 'w').write(csv)
 sh('mkdir -p /sdcard/Download/mv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mvtest.csv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mv/ic.csv')
 sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/mvtest.csv')
+sh('settings put global hide_error_dialogs 1')   # yavaş emülatörde başka uygulamaların “yanıt vermiyor” penceresi önü kapatmasın
 sh('pm disable-user --user 0 com.google.android.gms'); time.sleep(20)   # yeni emülatörde Google hizmetleri güncellenirken ona bağlı süreçleri öldürüyor
 sh('setprop debug.matview.cdp 1; settings put global stay_on_while_plugged_in 7'); sh(f'am start -W -n {PKG}/.MainActivity'); P = Page()
 print('WebView', P.ev('navigator.userAgent')); chk(P.wait("typeof androidInit === 'function' && !!AND.info && document.body.classList.contains('mob')", 180), 'uygulama açıldı, telefon düzeni'); shot('1_acilis')
@@ -111,9 +112,15 @@ P.ev('window.__canli = 1')
 P.ev("togglePane('l'); 1"); time.sleep(.6); shot('10_kanallar'); sh('input keyevent 4'); time.sleep(1.2); chk(P.ev("!document.body.classList.contains('mob-l')"), 'geri tuşu çekmeceyi kapattı')
 P.ev("switchView('time'); 1"); sh('input keyevent 4'); time.sleep(2); chk(PKG not in sh('dumpsys activity activities | grep -m1 ResumedActivity'), 'geri tuşu arkaya aldı'); sh(f'am start -W -n {PKG}/.MainActivity'); time.sleep(1.5); chk(P.ev('window.__canli') == 1, 'dönünce veriler duruyor')
 chk(P.ev('__e') == [], 'sayfa hatası yok', P.ev('__e'))
-c = sh('logcat -d -b crash'); chk(PKG not in c, 'uygulama çökmesi yok', c[-1500:])
+c = sh('logcat -d -b crash'); chk(PKG not in c and ('ANR in ' + PKG) not in sh('logcat -d'), 'uygulama çökmesi / donması yok', c[-1500:])
 # döndürme en sonda: emülatörün grafik katmanı geri döndürürken çökebiliyor; sayfa yeniden yüklenmez
+def emu():
+    try: return subprocess.run(['adb', 'get-state'], capture_output=True, timeout=15).stdout.decode().strip() == 'device'
+    except subprocess.TimeoutExpired: return False
 if int(sh('getprop ro.build.version.sdk')) >= 35: print('atlandı: döndürme (Android 15 emülatörü döndürünce kendisi çöküyor)')
 else:
-    sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay')
+    try: sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay')
+    except Exception:
+        if emu(): raise
+        print('atlandı: döndürme (emülatörün kendisi çöktü)'); print('duman testi:', 'OK' if not bad else 'HATA', flush=True); os._exit(1 if bad else 0)
 print('duman testi:', 'OK' if not bad else 'HATA'); sys.exit(1 if bad else 0)
