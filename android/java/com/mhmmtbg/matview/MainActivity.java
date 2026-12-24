@@ -51,6 +51,11 @@ public class MainActivity extends Activity {
         // yalnız geliştirme / otomatik deneme: "adb shell setprop debug.matview.cdp 1"
         try { Process p = Runtime.getRuntime().exec(new String[]{"getprop", "debug.matview.cdp"}); int c = p.getInputStream().read(); if (c == '1') WebView.setWebContentsDebuggingEnabled(true); } catch (IOException e) { /* yok */ }
         makeWeb();
+        // sayfa güncel bir web motoru ister; telefonda "Android System WebView" Play Store'dan güncellenir
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(web.getSettings().getUserAgentString());
+        if (m.find() && Integer.parseInt(m.group(1)) < 111) new android.app.AlertDialog.Builder(this).setTitle("WebView güncel değil")
+            .setMessage("MATView, Android System WebView 111 veya üstünü ister (bu telefonda " + m.group(1) + "). Play Store'dan “Android System WebView” ve “Chrome” uygulamalarını güncelleyin.")
+            .setPositiveButton("Play Store", (d, w) -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview"))); } catch (ActivityNotFoundException e) { /* Play Store yok */ } }).setNegativeButton("Yine de dene", null).show();
     }
 
     private void makeWeb() {

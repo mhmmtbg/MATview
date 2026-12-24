@@ -54,6 +54,10 @@ def tap(pat, t=25, last=False):   # metni / kimliği eşleşen öğeye dokun
         time.sleep(1)
     print('   bulunamadı:', pat, [re.search(r'text="([^"]*)"', n).group(1) for n in re.findall(r'<node [^>]*>', ui())][:40]); return False
 
+import atexit
+@atexit.register
+def son():
+    shot('son'); open(OUT + '/logcat.txt', 'w').write(adb('logcat', '-d')); print('--- çökme günlüğü ---\n' + adb('logcat', '-d', '-b', 'crash')[-3500:]); print('\n'.join(l for l in adb('logcat', '-d').splitlines() if re.search('chromium|matview|lowmemorykiller|WebView', l))[-5000:])
 csv = 't,a,b\n' + ''.join(f'{i/100:.2f},{i%50},{(i*7)%31}\n' for i in range(3000)); open('/tmp/mvtest.csv', 'w').write(csv)
 sh('mkdir -p /sdcard/Download/mv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mvtest.csv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mv/ic.csv')
 sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/mvtest.csv')
