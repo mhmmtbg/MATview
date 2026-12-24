@@ -222,7 +222,8 @@ th.tf-th .tf-s{font-size:9px;margin-left:3px;color:var(--accent,#0072BD)}
 (function (root) {
   'use strict';
   const mq = q => { try { return root.matchMedia(q).matches; } catch (_) { return false; } };
-  const coarse = mq('(pointer:coarse)') && !mq('(any-pointer:fine) and (hover:hover)');
+  // Android uygulamasında her zaman dokunmatik: bazı telefonlar kendini fareli de bildirir (kalem, sanal fare)
+  const coarse = !!root.MVAndroid || mq('(pointer:coarse)');
   function touch(win) {
     win = win || root; const doc = win.document; if (doc._mvTouch) return; doc._mvTouch = true;
     if (coarse) doc.documentElement.classList.add('touch');

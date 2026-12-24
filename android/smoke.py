@@ -113,5 +113,7 @@ P.ev("switchView('time'); 1"); sh('input keyevent 4'); time.sleep(2); chk(PKG no
 chk(P.ev('__e') == [], 'sayfa hatası yok', P.ev('__e'))
 c = sh('logcat -d -b crash'); chk(PKG not in c, 'uygulama çökmesi yok', c[-1500:])
 # döndürme en sonda: emülatörün grafik katmanı geri döndürürken çökebiliyor; sayfa yeniden yüklenmez
-sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay')
+if int(sh('getprop ro.build.version.sdk')) >= 35: print('atlandı: döndürme (Android 15 emülatörü döndürünce kendisi çöküyor)')
+else:
+    sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay')
 print('duman testi:', 'OK' if not bad else 'HATA'); sys.exit(1 if bad else 0)

@@ -65,8 +65,8 @@ async def main():
         await pg.evaluate("switchView('time')"); await pg.set_viewport_size({'width': 800, 'height': 360}); await pg.wait_for_timeout(300); ok(await pg.evaluate("document.body.classList.contains('mob') && S.plot.cv.getBoundingClientRect().height > 170"), 'yatay ekran', await pg.evaluate("S.plot.cv.getBoundingClientRect().height"))
         ok(not errs, 'sayfa hatası yok', errs[:2]); await cx.close()
         # --- Android köprüsü ---
-        cx = await br.new_context(viewport={'width': 393, 'height': 800}, is_mobile=True, has_touch=True); pg = await cx.new_page(); errs2 = []; pg.on('pageerror', lambda e: errs2.append(str(e))); await pg.add_init_script("if (window === top) {" + FAKE + "}"); await pg.goto(f'http://127.0.0.1:{PORT}/')
-        await pg.wait_for_timeout(900)
+        cx = await br.new_context(viewport={'width': 393, 'height': 800}); pg = await cx.new_page(); errs2 = []; pg.on('pageerror', lambda e: errs2.append(str(e))); await pg.add_init_script("if (window === top) {" + FAKE + "}"); await pg.goto(f'http://127.0.0.1:{PORT}/')
+        await pg.wait_for_timeout(900); ok(await pg.evaluate("!matchMedia('(pointer:coarse)').matches && document.body.classList.contains('mob')"), 'kendini fareli bildiren telefonda da telefon düzeni')
         if await pg.evaluate("!document.querySelector('#modal').classList.contains('hidden')"): await pg.evaluate("document.querySelector('#mfoot button.primary').click()")
         await pg.wait_for_function("S.files.length === 1", timeout=8000); ok(LOG.count(('paylaşım', None)) == 1 and await pg.evaluate("MVAndroid.sh.length === 0"), '“MATView ile aç” dosyası bir kez yüklendi')
         ok(await pg.evaluate("saveBlob(new Blob([new Uint8Array(40 << 20).fill(7)]), 'buyuk.mat')"), 'kaydetme'); ok(len(FS['/buyuk.mat']) == 40 << 20 and [a for a in LOG if a[1] == '/buyuk.mat'] == [('/write', '/buyuk.mat', '0'), ('/write', '/buyuk.mat', '1'), ('/write', '/buyuk.mat', '1'), ('/close', '/buyuk.mat', None)], 'parça parça yazıldı ve kapatıldı', LOG[-6:])
