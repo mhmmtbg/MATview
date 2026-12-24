@@ -1,0 +1,27 @@
+# MATView.apk — derle (deneme anahtarıyla; asıl imza depo dışında atılır, bkz. android/sign.sh). Yalnız sentetik veri.
+name: apk
+on:
+  push:
+    branches: [main, android]
+    paths: ['src/**', 'android/**', 'build.py', '.github/workflows/apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: python3 build.py && bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MATView-apk
+          path: |
+            android/build/aligned.apk
+            android/build/MATView-deneme.apk
+            android/build/apksigner.jar
