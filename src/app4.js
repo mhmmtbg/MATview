@@ -26,7 +26,7 @@ async function unvOpen(file) {
     });
     S.files.push(f); S.open.add(f.id + '/' + (f.channels[0] ? f.channels[0].dev : ''));
     if (S.plot.grms.mode === 'off') { S.plot.grms.mode = 'all'; const sel = $('#grmsMode'); if (sel) sel.value = 'all'; }
-    renderChips(); renderTree(); setTab('unv');
+    renderChips(); renderTree(); setTab('unv', mobOn());
     toast(`${file.name}: ${funcs.length} kanal (dataset 58)${funcs.bin58 ? ' · ' + funcs.bin58 + ' binary blok atlandı' : ''}`, 5000);
   });
 }

@@ -196,7 +196,7 @@ function buildOv(P, ov) {
     };
     cor.ondblclick = e => { e.stopPropagation(); if (P.syncSize) { P.cellW = P.cellH = null; if (typeof sizeUISync === 'function') sizeUISync(P); } ax.hpx = null; ax.wfrac = null; P.invalidate(); };
     ov.append(cor);
-    ov.append(bar); const part = {ax, bar, cor, upd() { const r = ax.rect; bar.style.left = r.x + 6 + 'px'; bar.style.top = r.y + 6 + 'px'; }}; ov._parts.push(part);
+    ov.append(bar); const part = {ax, bar, cor, upd() { const r = ax.rect; bar.style.left = r.x + 6 + 'px'; bar.style.top = r.y + 6 + 'px'; if (mobOn()) bar.style.display = r.h < 130 ? 'none' : ''; }}; ov._parts.push(part);
     if (P.legend && ax.traces.length) {
       const nv = ax.traces.filter(t => !t.noLegend).length;
       const lg = h('div', {class: 'lgd lg-' + (P.lgSize || 'm') + (ax.lgMin ? ' min' : ''), 'aria-label': 'Lejant'}), rows = [], grip = h('div', {class: 'lgrip', title: 'Tutup sürükleyerek taşı · çift tık: varsayılan yer'}, '⋯');
@@ -216,8 +216,8 @@ function buildOv(P, ov) {
         list.append(row); rows.push({tr, ex});
       });
       ov.append(lg); part.lg = lg; part.rows = rows;
-      part.upd = () => { const r = ax.rect; bar.style.left = r.x + 6 + 'px'; bar.style.top = r.y + 6 + 'px'; const lp = ax.lgPos || {dx: 0, dy: 0}, cn = P.lgCorner || 'tr', lw = lg.offsetWidth || 120, lh = lg.offsetHeight || 40;
-        const left0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - lw - 6 + lp.dx, top0 = cn[0] === 'b' ? r.y + r.h - lh - 6 + lp.dy : r.y + 6 + lp.dy;
+      part.upd = () => { const r = ax.rect; bar.style.left = r.x + 6 + 'px'; bar.style.top = r.y + 6 + 'px'; if (mobOn()) bar.style.display = r.h < 130 ? 'none' : ''; const lp = ax.lgPos || {dx: 0, dy: 0}, cn = P.lgCorner || 'tr', lw = lg.offsetWidth || 120, lh = lg.offsetHeight || 40;
+        const tm = mobOn() && !ax.lgPos && cn[0] !== 'b' && P.active === ax && r.w < 480 && r.h >= 130 ? 30 : 0, left0 = cn[1] === 'l' ? r.x + 6 + lp.dx : r.x + r.w - lw - 6 + lp.dx, top0 = cn[0] === 'b' ? r.y + r.h - lh - 6 + lp.dy : r.y + 6 + tm + lp.dy;
         const left = Math.max(r.x, Math.min(r.x + r.w - lw, left0)), top = Math.max(r.y, Math.min(r.y + r.h - lh, top0)); lg.style.right = 'auto'; lg.style.left = left + 'px'; lg.style.top = top + 'px'; lg.classList.toggle('hdn', top < 16); ax._lgBox = {x: left, y: top, w: lg.offsetWidth, h: lg.offsetHeight}; lg.style.maxWidth = Math.max(120, r.w * 0.55) + 'px'; list.style.maxHeight = Math.max(30, r.h - 8) + 'px';
         for (const q of rows) { const t = q.tr.visible ? P.legendExtra(q.tr, ax) : ''; if (q.ex._t !== t) { q.ex._t = t; q.ex.textContent = t; } } };
     }

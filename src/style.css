@@ -503,3 +503,74 @@ body.dragging,body.dragging *{cursor:col-resize!important;user-select:none!impor
 .idef{font-weight:600;padding:6px 6px 2px}.idesrc{max-height:46vh;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:0}
 .idebar{display:inline-block;height:8px;background:var(--accent)}
 .fnlist .fn{cursor:pointer}
+
+/* ===== Dokunmatik ekran (html.touch) ve telefon düzeni (body.mob) — masaüstünü etkilemez (bkz. src/mobile.js) ===== */
+body:not(.mob) .mobb,body:not(.mob) #mobScrim{display:none!important}#mobScrim{display:none}
+html.touch{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+html.touch body{overscroll-behavior:none}
+html.touch button,html.touch .trow,html.touch .tfile,html.touch .tdev,html.touch .wsrow,html.touch .chip,html.touch .lrow{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html.touch [draggable]{-webkit-user-drag:none}
+html.touch .trow,html.touch .tdev{min-height:38px}
+html.touch .tbody.virt>.trow,html.touch .tbody.virt>.tdev{height:38px}
+html.touch .tfile{min-height:42px}html.touch .tfile button{min-width:36px;min-height:36px}
+html.touch .wsrow{min-height:42px}
+html.touch .trow .add{visibility:visible;padding:8px 7px}
+html.touch .trow .fav{visibility:hidden}html.touch .trow .fav.on{visibility:visible}
+html.touch .lrow .x{visibility:visible;width:24px;height:24px}
+html.touch .axbar{opacity:.4}html.touch .axbar.act,html.touch .axbar.show{opacity:.95}html.touch .ib{width:30px;height:30px}
+html.touch .ddm button,html.touch .ctxm button,html.touch .mvov-pop button{min-height:42px}
+html.touch input[type=checkbox],html.touch input[type=radio]{width:18px;height:18px}
+html.touch .hsep{height:16px;margin-top:-4px}
+
+body.mob{font-size:14px}
+body.mob #app,body.mob.tlm-on #app:not(.wide),body.mob #app.wide{grid-template-columns:0 minmax(0,1fr) 0!important;grid-template-rows:50px minmax(0,1fr);height:100dvh}
+body.mob #center{grid-column:1/-1!important}
+body.mob #top{gap:6px;padding:0 6px}
+body.mob .brand{margin-right:0;min-width:0}body.mob .brand .sub{display:none}
+body.mob #top button{min-width:42px;min-height:40px;padding:4px 8px;display:inline-flex;align-items:center;justify-content:center}
+body.mob #top .ddm button{justify-content:flex-start;width:100%;min-height:44px;padding:6px 12px}
+body.mob .mobb{border:none;background:none}
+body.mob-l #mobL,body.mob-r #mobR{color:var(--accent)}
+body.mob.tlm-on #mobR{visibility:hidden}
+body.mob .ddm{position:fixed;top:52px;left:6px;right:6px;min-width:0;max-height:calc(100dvh - 64px);overflow:auto}
+body.mob #left,body.mob #right{position:fixed;top:50px;bottom:0;z-index:62;visibility:hidden;transition:transform .16s ease-out,visibility 0s .16s}
+body.mob #left{display:flex;left:0;width:min(90vw,400px);transform:translateX(-100%)}
+body.mob #right{display:flex;right:0;width:min(96vw,460px);transform:translateX(100%)}
+body.mob.mob-l #left,body.mob.mob-r #right{transform:none;visibility:visible;transition:transform .16s ease-out}
+body.mob.mob-l #mobScrim,body.mob.mob-r #mobScrim{display:block;position:fixed;inset:50px 0 0;background:rgba(0,0,0,.38);z-index:61}
+body.mob .split,body.mob .reveal{display:none!important}
+body.mob .rtabs{width:58px}body.mob .rtabs button{min-height:50px}
+body.mob .rhead{min-height:42px}body.mob .rhead button{min-width:42px;min-height:38px}
+body.mob .rbody button,body.mob .selbar button,body.mob #mfoot button{min-height:38px}
+body.mob .rbody .ib,body.mob .rbody .trace button{min-height:32px;min-width:28px}
+body.mob input[type=text],body.mob input[type=number],body.mob input[type=search],body.mob select{min-height:36px;font-size:15px}
+body.mob .trace select,body.mob .curpanel select{min-height:28px;font-size:13px}
+body.mob #viewbar{padding:5px 6px;gap:6px}
+body.mob #viewbar .spacer,body.mob #hoverinfo{display:none}
+body.mob #viewtabs{flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}body.mob #viewtabs::-webkit-scrollbar{display:none}
+body.mob #viewtabs button{min-height:36px;white-space:nowrap;flex:none}
+body.mob #viewbar>#viewtabs{flex:1 1 0!important;min-width:0}
+body.mob #viewbar>.mvov-more{display:none!important}
+body.mob #toolbar[style*="display: none"],body.mob #toolbar[style*="display:none"]{display:none!important}
+body.mob .axbar .ib{width:27px;height:28px}body.mob .axbar{gap:1px;opacity:0;pointer-events:none}body.mob .axbar.act{opacity:.95;pointer-events:auto}
+body.mob #btnOut{flex:none;min-height:36px;font-size:0;gap:0;padding:4px 10px}
+body.mob #toolbar{padding:4px 6px}body.mob #toolbar button{min-width:38px;min-height:36px;justify-content:center}
+body.mob #status{display:none}
+body.mob #statsbar{overflow-x:auto;padding:5px 8px}
+body.mob #toast{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));max-width:none;padding:8px 12px}
+body.mob #modal .mbox{width:100vw;max-width:none;max-height:100dvh;height:auto;border-radius:0;border-left:none;border-right:none}
+body.mob #modal.mx-modal .mbox{width:100vw;height:100dvh}
+body.mob #mbody{overflow:auto;padding:10px}body.mob #mbody>*{min-width:0!important;max-width:100%}
+body.mob #mfoot{flex-wrap:wrap}body.mob .mh button{min-width:42px;min-height:38px}
+body.mob .fr{flex-wrap:wrap}body.mob .fr>label{flex-basis:100px}
+body.mob .busybox{min-width:0;width:min(86vw,360px)}
+body.mob .wbox{padding:12px}body.mob .wbox .note{display:none}
+body.mob .wcards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px auto}body.mob .wcard{padding:12px 6px!important}
+body.mob .ctxm{max-height:80dvh;overflow:auto;max-width:92vw}
+body.mob .curpanel.float{max-width:calc(100vw - 16px)}
+body.mob .codelower{flex-direction:column}body.mob .codecol{flex:1 1 50%}body.mob .codecol.ws{flex:1 1 40%;border-left:none;border-top:1px solid var(--border)}
+body.mob .codeed,body.mob .codegut,body.mob .codehl,body.mob .codemk{font-size:13px}
+body.mob .codegut{width:34px;padding-left:2px;padding-right:4px}
+body.mob .repBar{flex-wrap:wrap}body.mob .repBar .muted{display:none}
+body.mob .la-win,body.mob .cv-win{max-width:calc(100vw - 8px)}
+@media (max-height:520px){body.mob #app{grid-template-rows:42px minmax(0,1fr)!important}body.mob #top button{min-height:34px}body.mob #left,body.mob #right{top:42px}body.mob #mobScrim{inset:42px 0 0!important}body.mob .rtabs button{min-height:38px}body.mob #statsbar{display:none!important}body.mob #viewbar{padding:2px 6px}body.mob #toolbar{padding:2px 6px}}
