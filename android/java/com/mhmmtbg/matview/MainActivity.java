@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private static final int RC_OPEN = 1, RC_SAVE = 2, RC_DIR = 3;
     private FrameLayout root; private WebView web; private LocalServer srv; private String home;
     private ValueCallback<Uri[]> chooser; private int pickId = -1;
+    private WebView printing;
     private View custom; private WebChromeClient.CustomViewCallback customCb;
 
     @Override protected void onCreate(Bundle b) {
@@ -158,6 +159,15 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, DocumentsContract.Document.MIME_TYPE_DIR).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (RuntimeException e) { return false; }
         }
         @JavascriptInterface public void awake(boolean on) { runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }); }
+        @JavascriptInterface public void copy(String t) { runOnUiThread(() -> ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("MATView", t))); }
+        /** rapor: Android yazdırma penceresi ("PDF olarak kaydet" dahil) */
+        @JavascriptInterface public void print(String html, String name) {
+            runOnUiThread(() -> {
+                WebView p = new WebView(MainActivity.this); printing = p;
+                p.setWebViewClient(new WebViewClient() { @Override public void onPageFinished(WebView v, String u) { ((android.print.PrintManager) getSystemService(PRINT_SERVICE)).print(name, v.createPrintDocumentAdapter(name), new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).build()); printing = null; } });
+                p.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+            });
+        }
         @JavascriptInterface public void fullscreen(boolean on) { runOnUiThread(() -> immersive(on)); }
         @JavascriptInterface public void bars(String color, boolean light) {
             runOnUiThread(() -> { try { getWindow().setStatusBarColor(Color.parseColor(color)); View v = getWindow().getDecorView(); int f = v.getSystemUiVisibility(); v.setSystemUiVisibility(light ? f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR); } catch (IllegalArgumentException e) { /* renk biçimi */ } });

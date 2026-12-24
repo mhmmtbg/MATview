@@ -829,8 +829,8 @@ async function copyPng() {
   const go = async c => { try { const b = await new Promise(r => c.toBlob(r)); await navigator.clipboard.write([new ClipboardItem({'image/png': b})]); toast('Panoya kopyalandı'); } catch (e) { toast('Panoya kopyalanamadı: ' + e.message); } };
   if (T === S.plot) pngAsk(2, o.light, go); else go(T.toPNG(2, o.light));
 }
-async function graphSpectrum(ax, tr) { S.plot.active = ax; if (tr) ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrum(tr); }
-async function graphSpectrumAll() { setTab('analyze'); await computeSpectrum(null, true); }
+async function graphSpectrum(ax, tr) { S.plot.active = ax; if (tr) ax.active = ax.traces.indexOf(tr); setTab('analyze', mobOn()); await computeSpectrum(tr); }
+async function graphSpectrumAll() { setTab('analyze', mobOn()); await computeSpectrum(null, true); }
 async function graphSpectrogram(ax, tr) { S.plot.active = ax; tr = tr || ax.traces.find(t => t.visible && t.ch) || ax.traces.find(t => t.ch); if (!tr) return toast('Bu grafikte zaman izi yok'); ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrogram(); }
 function plotChannels() { const seen = new Set(), out = []; for (const ax of S.plot.axes) for (const t of ax.traces) if (t.visible && !seen.has(t.ch.uid)) { seen.add(t.ch.uid); out.push({ch: t.ch, ax}); } return out; }
 async function exportData(kind) {

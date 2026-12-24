@@ -149,7 +149,7 @@ function featFile() { return S.feat && S.files.find(x => x.id === S.feat.fid && 
 function syncFeatUI() {
   const has = S.files.some(f => f.feature), tabb = document.querySelector('#rtabs button[data-t=feat]'), vt = document.querySelector('#viewtabs button[data-v=xy]');
   const vis = has || S.xyKeep; if (tabb) tabb.classList.toggle('hidden', !has); if (vt) vt.classList.toggle('hidden', !vis);
-  if (!vis && S.view === 'xy') switchView('time'); if (!has && S.tab === 'feat') setTab('traces');
+  if (!vis && S.view === 'xy') switchView('time'); if (!has && S.tab === 'feat') setTab('traces', mobOn());
   if (has && !featFile()) { const f = S.files.find(x => x.feature); S.feat = {fid: f.id, x: f.cols[0].name, ys: new Set([f.cols[Math.min(1, f.cols.length - 1)].name]), type: 'scatter', fit: 'none', deg: 2, resid: false, color: '', bins: 0}; }
   refreshFeatUI();
 }
@@ -248,7 +248,7 @@ function featStats() {
 function featAdd(list) {
   const f = list[0].file; if (!S.feat || S.feat.fid !== f.id) S.feat = {fid: f.id, x: '__idx', ys: new Set(), type: 'scatter', fit: 'none', deg: 2, resid: false, color: '', bins: 0};
   S.feat.ys = new Set(list.map(c => c.name)); if (S.feat.x === '__idx' && f.cols.length > 1) { const other = f.cols.find(c => !S.feat.ys.has(c.name)); if (other && list.length === 1) { S.feat.x = other.name; } }
-  setTab('feat'); refreshFeatUI(); featPlot();
+  setTab('feat', mobOn()); refreshFeatUI(); featPlot();
 }
 
 /* ---------- WAV içe aktarma ---------- */

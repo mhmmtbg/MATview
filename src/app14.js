@@ -138,9 +138,10 @@ const RAIL_W = 52;
 const PANES = {
   lw: null, rw: null, hideL: false, hideR: false, railR: true,
   load() { try { const o = JSON.parse(localStorage.getItem('mv.panes') || '{}'); Object.assign(this, {lw: o.lw || null, rw: o.rw || null, hideL: !!o.hideL, hideR: false, railR: o.railR != null ? !!o.railR : (o.hideR ? true : this.railR)}); } catch (_) {} },
-  save() { try { localStorage.setItem('mv.panes', JSON.stringify({lw: this.lw, rw: this.rw, hideL: this.hideL, hideR: this.hideR, railR: this.railR})); } catch (_) {} },
+  save() { if (mobOn()) return; try { localStorage.setItem('mv.panes', JSON.stringify({lw: this.lw, rw: this.rw, hideL: this.hideL, hideR: this.hideR, railR: this.railR})); } catch (_) {} },
   apply() {
     const app = $('#app'); if (!app) return;
+    if (mobOn()) return mobPanes();
     app.classList.toggle('hideL', this.hideL); app.classList.toggle('hideR', this.hideR); app.classList.toggle('railR', this.railR && !this.hideR);
     const set = (k, v, hid) => { if (hid) app.style.setProperty(k, '0px'); else if (v) app.style.setProperty(k, v + 'px'); else app.style.removeProperty(k); };
     set('--lw', this.lw, this.hideL); set('--rw', this.railR ? RAIL_W : this.rw, this.hideR);
@@ -306,7 +307,7 @@ function fitBar(el) {
     try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; P.lgFull = !!o.full; P.dtStyle = o.dt || 'mat'; P.curLine = !!o.cl; } } catch (_) {}
     try { const o = JSON.parse(localStorage.getItem('mv.layout') || 'null'); if (o && S.plot) { S.plot.cols = o.cols || 'auto'; S.plot.cellW = o.cellW || null; S.plot.cellH = o.cellH || null; S.plot.syncSize = !!o.sync; S.plot.invalidate(); } } catch (_) {}
     // araç satırları tek satır: önce yazılar gizlenir (compact), yetmezse sondan başlayarak "⋯" menüsüne; sayfa yakınlaştırması kapalı
-    MVUI.noZoom(window);
+    MVUI.noZoom(window); MVUI.touch(window);
     const vt = $('#viewtabs'); if (vt) vt.setAttribute('data-ovkeep', '');
     for (const id of ['toolbar', 'viewbar']) { const el = $('#' + id); if (el) MVUI.ovbar(el, {compact: 'compact'}); }
     const hi = $('#hoverinfo'); if (hi) hi.classList.add('mvov-flex');

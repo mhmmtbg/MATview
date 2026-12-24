@@ -521,17 +521,66 @@ class Plot {
 
   // ---------- etkileşim ----------
   _bind() {
-    const cv = this.cv; cv.style.touchAction = 'none';
-    cv.addEventListener('pointerdown', e => this._down(e));
-    cv.addEventListener('pointermove', e => this._move(e));
-    cv.addEventListener('pointerup', e => this._up(e));
-    cv.addEventListener('pointercancel', e => this._up(e));
+    const cv = this.cv; cv.style.touchAction = 'none'; cv._mvPinch = true;
+    cv.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch' || !this._tDown(e)) this._down(e); });
+    cv.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' || !this._tMove(e)) this._move(e); });
+    cv.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' || !this._tUp(e)) this._up(e); });
+    cv.addEventListener('pointercancel', e => { if (e.pointerType !== 'touch' || !this._tUp(e)) this._up(e); });
     cv.addEventListener('pointerleave', () => { if (this._lblHot) { this._lblHot = null; this.invalidate(); } this.hover = null; this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } });
     cv.addEventListener('wheel', e => this._wheel(e), {passive: false});
     cv.addEventListener('dblclick', e => { const [px, py] = this.pos(e), lc = this._lblAt(px, py); if (lc) { lc.lbl = null; this.invalidate(); return; } const h = this.hit(e); if (h && this.mode !== 'cursor') this.fitAll(false); });
     cv.addEventListener('contextmenu', e => e.preventDefault());
   }
-  pos(e) { const b = this.cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+  // ---- dokunmatik: iki parmak yakınlaştırır / taşır; tek parmak ağırlıklı yöne kilitlenir; basılı tutma imleç koyar ----
+  _tDown(e) {
+    const T = this._tp = this._tp || new Map(), [px, py] = this.pos(e); T.set(e.pointerId, [px, py]); clearTimeout(this._lp);
+    if (T.size === 2) {
+      const d = this.drag; if (d && d.kind === 'pan') { d.ax.xlim = d.xl.slice(); }
+      this.drag = null; this.cv.setPointerCapture(e.pointerId); const [a, b] = [...T.values()], h = this.hit({clientX: 0, clientY: 0, _p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]}) || (d && d.ax && {ax: d.ax, zone: 'plot'});
+      if (!h) return true; if (!d || d.kind !== 'pan') this.pushView();
+      const dx = Math.abs(a[0] - b[0]), dy = Math.abs(a[1] - b[1]), {ax, zone} = h, ty = zone === 'y' || zone === 'y2';
+      this._pz = {ax, x: !ty && (zone === 'x' || dx > dy * .5), y: ty || (zone === 'plot' && dy > dx * .5), dx: Math.max(dx, 24), dy: Math.max(dy, 24), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, xl: ax.xlim.slice(), yl: ax.ylim.slice(), yl2: this.hasRight(ax) && ax.ylim2 ? ax.ylim2.slice() : null};
+      this.invalidate(); return true;
+    }
+    if (T.size > 2) return true;
+    if (this.mode === 'pan' && !this._lblAt(px, py)) this._lp = setTimeout(() => {
+      const d = this.drag; if (!d || d.moved || d.kind !== 'pan' || d.zone !== 'plot') return;
+      let ci = -1, bd = 24; this.cursors.forEach((c, k) => { if (c.axes !== d.ax) return; const q = Math.abs(this.xPx(d.ax, c.x) - d.x0); if (q < bd) { bd = q; ci = k; } });
+      if (ci < 0) ci = Math.min(this.cursors.length, (this.cursorOpt.max || 12) - 1);
+      d.kind = 'cursor'; d.ci = ci; d.lp = true; this.placeCursor(d.ax, d.x0, d.y0, ci); d.ci = Math.min(ci, this.cursors.length - 1);
+    }, 450);
+    return false;
+  }
+  _tMove(e) {
+    const T = this._tp; if (!T || !T.has(e.pointerId)) return false; const [px, py] = this.pos(e); T.set(e.pointerId, [px, py]);
+    const z = this._pz;
+    if (z) {
+      if (T.size < 2) return true; const [a, b] = [...T.values()], r = z.ax.rect; if (!r) return true;
+      const span = (l, log, inv, p0, p1, o, w, f) => { const L = log ? l.map(Math.log10) : l, d = L[1] - L[0], q = v => inv ? 1 - (v - o) / w : (v - o) / w, c = L[0] + q(p0) * d, n = d * f, lo = c - q(p1) * n; return log ? [Math.pow(10, lo), Math.pow(10, lo + n)] : [lo, lo + n]; };
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, fx = z.x ? z.dx / Math.max(12, Math.abs(a[0] - b[0])) : 1, fy = z.dy / Math.max(12, Math.abs(a[1] - b[1]));
+      if (z.x || !z.y) this.setXlim(z.ax, ...span(z.xl, z.ax.xlog, false, z.mx, mx, r.x, r.w, fx));
+      if (z.y) { this.setYlim(z.ax, ...span(z.yl, z.ax.ylog, true, z.my, my, r.y, r.h, fy)); if (z.yl2) this.setYlim2(z.ax, ...span(z.yl2, false, true, z.my, my, r.y, r.h, fy)); }
+      this.invalidate(); this.onChange('view'); return true;
+    }
+    const d = this.drag; if (!d) return false;
+    if (d.kind === 'pan' && !d.moved) {
+      const dx = Math.abs(px - d.x0), dy = Math.abs(py - d.y0); if (dx < 8 && dy < 8) return true;   // parmak titremesi sürükleme sayılmaz
+      clearTimeout(this._lp); d.moved = true;
+      if (d.zone === 'plot') { const s = this.cv.parentElement; if (dy > dx * 1.4 && this.H > (this.Hv || this.H) + 1 && s) d.scr = [s, s.scrollTop, e.clientY]; else if (dx > dy * 1.4) d.zone = 'x'; else if (dy > dx * 1.4) d.zone = this.hasRight(d.ax) ? 'plot' : 'y'; }
+    }
+    if (d.scr) { d.scr[0].scrollTop = d.scr[1] - (e.clientY - d.scr[2]); return true; }
+    return false;
+  }
+  _tUp(e) {
+    const T = this._tp; clearTimeout(this._lp); if (T) T.delete(e.pointerId);
+    if (this._pz) { if (!T.size) { this._pz = null; this.onChange('view'); this.invalidate(); } this.drag = null; return true; }
+    const d = this.drag; if (d && d.scr) { this.drag = null; return true; }
+    if (e.type === 'pointerup' && d && d.kind === 'pan' && !d.moved && d.zone === 'plot') {   // çift dokunuş: sığdır
+      const t = performance.now(), l = this._tap; if (l && t - l[0] < 350 && Math.hypot(l[1] - d.x0, l[2] - d.y0) < 30) { this._tap = null; this.drag = null; this.fitAll(false); return true; } this._tap = [t, d.x0, d.y0];
+    }
+    return false;
+  }
+  pos(e) { if (e._p) return e._p; const b = this.cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
   hit(e) {
     const [px, py] = this.pos(e);
     for (const ax of this.axes) {
@@ -585,7 +634,7 @@ class Plot {
     else if (this.mode === 'cursor') {
       this.drag.kind = 'cursor';
       // var olan imlece yakın tık: o imleç sürüklenir; Shift: yeni imleç eklenir; aksi hâlde tek imleç
-      let ci = -1, bd = 9;
+      let ci = -1, bd = e.pointerType === 'touch' ? 24 : 9;
       this.cursors.forEach((c, k) => { if (c.axes !== ax) return; const d = Math.abs(this.xPx(ax, c.x) - px); if (d < bd) { bd = d; ci = k; } });
       if (ci < 0) ci = e.shiftKey && this.cursors.length ? Math.min(this.cursors.length, (this.cursorOpt.max || 12) - 1) : -1;
       this.drag.ci = ci; this._noSnap = e.altKey; this.placeCursor(ax, px, py, ci);

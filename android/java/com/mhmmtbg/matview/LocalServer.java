@@ -160,7 +160,7 @@ final class LocalServer {
         private final OutputStream out; private final InputStream in; private final Socket s; volatile boolean closed; Runnable onClose;
         private WS(InputStream i, OutputStream o, Socket x) { in = i; out = o; s = x; }
         static WS accept(Map<String, String> h, InputStream in, OutputStream out, Socket s) throws IOException {
-            String k = h.get("sec-websocket-key"); if (k == null) { text(out, 400, "websocket bekleniyor"); return null; }
+            String k = h.get("sec-websocket-key"); if (k == null) { LocalServer.text(out, 400, "websocket bekleniyor"); return null; }
             try { byte[] d = MessageDigest.getInstance("SHA-1").digest((k + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII));
                 out.write(("HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + Base64.encodeToString(d, Base64.NO_WRAP) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII)); out.flush(); }
             catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }

@@ -29,7 +29,7 @@ async function wspRemember() {
   const list = [e, ...WSP.recent.filter(r => !same(r))].slice(0, 10);
   // aynı ada sahip farklı klasör tutamaçlarını ayırt et
   if (e.kind === 'handle') for (const r of WSP.recent) if (r.kind === 'handle' && r.name === e.name && r.h && e.h && !(await e.h.isSameEntry(r.h).catch(() => false))) list.push(r);
-  WSP.recent = list.slice(0, 10); await wspKv('recent', WSP.recent);
+  WSP.recent = list.slice(0, 10); await wspKv('recent', window.MVAndroid ? WSP.recent.map(r => r.h ? {...r, h: {mvPath: r.h.path}} : r) : WSP.recent);
 }
 
 /* ---------- yol kipi (MATView.exe: --allow-file-access-from-files) ---------- */
@@ -91,7 +91,7 @@ async function wspLoad() {
       const d = wspCur().h, ps = [];
       for await (const [name, hh] of d.entries()) {
         if (hh.kind === 'directory') items.push({name, dir: true, h: hh, size: null, mtime: 0});
-        else { const it = {name, dir: false, h: hh, size: null, mtime: 0}; items.push(it); ps.push(hh.getFile().then(f => { it.size = f.size; it.mtime = f.lastModified; }, () => {})); }
+        else { const it = {name, dir: false, h: hh, size: null, mtime: 0}; items.push(it); if (hh.mvStat) { it.size = hh.mvStat.size; it.mtime = hh.mvStat.mtime; } else ps.push(hh.getFile().then(f => { it.size = f.size; it.mtime = f.lastModified; }, () => {})); }
         if (ps.length >= 64) { await Promise.all(ps); ps.length = 0; }
       }
       await Promise.all(ps);
@@ -501,7 +501,7 @@ async function wspStartup() {
   window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'O' || e.key === 'o')) { e.preventDefault(); wspShowPane(WSP.pane === 'folder' ? 'data' : 'folder'); if (WSP.pane === 'folder') $('#wsList').focus(); } });
   wspShowPane(p);
   await wspPathAvail();
-  const rec = await wspKv('recent'); WSP.recent = Array.isArray(rec) ? rec : [];
+  const rec = await wspKv('recent'); WSP.recent = Array.isArray(rec) ? rec : []; for (const r of WSP.recent) if (r.h && r.h.mvPath && window.MVAndroid) r.h = new AndDir(r.h.mvPath);
   window.addEventListener('hashchange', () => wspHash());
   if (!(await wspHash())) await wspRestore(WSP.recent[0]);
   wspRender();

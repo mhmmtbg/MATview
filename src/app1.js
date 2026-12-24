@@ -57,6 +57,9 @@ function modal(title, body, buttons) {
 }
 // MATView.exe: Windows "Farklı kaydet" penceresi + yerel yazıcı (16 MB'lık parçalar). Tarayıcının kaydetme yolu büyük
 // dosyaları önce geçici dosyaya yazıp sonra taşır ve tarar; yerel yazıcı doğrudan hedefe yazar.
+// Android: belge akışı açık tutulur; yazım bitince kapatılır (bulut sağlayıcıları dosyayı kapanınca yükler)
+const SAF = fi => String(fi.token).startsWith('saf-');
+async function nativeClose(fi, p) { if (!SAF(fi)) return; const r = await fetch('http://127.0.0.1:' + fi.port + '/close?t=' + fi.token + '&p=' + encodeURIComponent(p), {method: 'POST'}); if (!r.ok) throw new Error('Dosya kapatılamadı: ' + (await r.text())); }
 async function nativeSaveBlob(blob, name) {
   const p = await window.mvSaveFile(name, S.saveDir || ''); if (!p) return false;
   S.saveDir = p.replace(/[\\/][^\\/]*$/, '');
@@ -65,7 +68,7 @@ async function nativeSaveBlob(blob, name) {
   if (!blob.size) await put(new Uint8Array(0), 0);
   try { for (let o = 0; o < blob.size; o += step) { checkCancel(); await put(blob.slice(o, o + step), o ? 1 : 0); } checkCancel(); }
   catch (e) { try { await fetch('http://127.0.0.1:' + fi.port + '/remove?t=' + fi.token + '&p=' + encodeURIComponent(p), {method: 'POST'}); } catch (_) {} throw e; }
-  toast(p + ' kaydedildi', 5000); return true;
+  await nativeClose(fi, p); toast((SAF(fi) ? p.replace(/^.*\//, '') : p) + ' kaydedildi', 5000); return true;
 }
 async function saveBlob(blob, name) {
   blob = await blob;   // zip yazıcıları Promise<Blob> döndürür
@@ -136,7 +139,7 @@ function chMatches(c) {
 }
 // Kanal ağacı: satırlar önce tanımlayıcı listesi olarak kurulur; bir dosyada çok satır varsa yalnız görünen pencere DOM'a
 // eklenir (sanal kaydırma — 10 000+ kanal akıcı). Satır yüksekliği sabittir (TREE_RH).
-const TREE_RH = 22, TREE_VIRT = 250;
+const TREE_RH = MVUI.coarse ? 38 : 22, TREE_VIRT = 250;
 function clearTreeFilters() {
   S.kinds.clear(); S.favOnly = false; S.q = ''; const q = $('#q'); if (q) q.value = ''; const fv = $('#btnFavOnly'); if (fv) { fv.classList.remove('on'); fv.setAttribute('aria-pressed', 'false'); }
   renderChips(); renderTree();
@@ -299,7 +302,7 @@ function chRow(c, label, sub) {
     onclick: e => {
       if (e.target.closest('button')) return;
       if (e.shiftKey && S.lastSel) { const o = S.rowOrder.map(x => x.uid), a = o.indexOf(S.lastSel), b = o.indexOf(c.uid); if (a >= 0 && b >= 0) { for (let i = Math.min(a, b); i <= Math.max(a, b); i++) S.selCh.add(o[i]); } else S.selCh.add(c.uid); }
-      else if (e.ctrlKey || e.metaKey) { S.selCh.has(c.uid) ? S.selCh.delete(c.uid) : S.selCh.add(c.uid); S.lastSel = c.uid; } else { S.selCh = new Set([c.uid]); S.lastSel = c.uid; }
+      else if (e.ctrlKey || e.metaKey || MVUI.coarse) { S.selCh.has(c.uid) ? S.selCh.delete(c.uid) : S.selCh.add(c.uid); S.lastSel = c.uid; } else { S.selCh = new Set([c.uid]); S.lastSel = c.uid; }
       renderTree(); treeFocusUid(c.uid);
     },
     oncontextmenu: e => { e.preventDefault(); if (!S.selCh.has(c.uid)) { S.selCh = new Set([c.uid]); S.lastSel = c.uid; renderTree(); } chMenu(c, e.clientX, e.clientY); }, ondblclick: e => dblAct(e, [c]), ondragstart: e => dragStart(e, S.selCh.has(c.uid) ? chsFromSel() : [c]), ondragend: () => hideDZ(),
