@@ -46,6 +46,8 @@ class Page:
 def ui():
     for _ in range(4):
         sh('uiautomator dump /sdcard/ui.xml'); x = sh('cat /sdcard/ui.xml')
+        w = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x) if "isn't responding" in x.replace('&apos;', "'") else None
+        if w: b = list(map(int, w.groups())); print('   (emülatör: ' + re.search(r'text="([^"]*responding)', x).group(1) + ' → Wait)', flush=True); sh(f'input tap {(b[0]+b[2])//2} {(b[1]+b[3])//2}'); time.sleep(2); continue
         if '<node' in x: return x
         time.sleep(1)
     return ''
@@ -58,6 +60,13 @@ def tap(pat, t=25, last=False):   # metni / kimliği eşleşen öğeye dokun
         time.sleep(1)
     print('   bulunamadı:', pat, [re.search(r'text="([^"]*)"', n).group(1) for n in re.findall(r'<node [^>]*>', ui())][:40]); return False
 
+def emu():
+    try: return subprocess.run(['adb', 'get-state'], capture_output=True, timeout=15).stdout.decode().strip() == 'device'
+    except subprocess.TimeoutExpired: return False
+def coktu(t, e, tb):   # emülatör programının kendisi kapandıysa iş akışı denemeyi baştan yapar; uygulama hatası sayılmaz
+    if emu(): return sys.__excepthook__(t, e, tb)
+    open(OUT + '/EMULATOR_COKTU', 'w').write(str(e)); print('EMÜLATÖR ÇÖKTÜ (uygulama değil); deneme yinelenecek', '· o ana kadarki hatalar:', bad, flush=True); os._exit(1)
+sys.excepthook = coktu
 import atexit
 @atexit.register
 def son():
@@ -118,9 +127,6 @@ P.ev("switchView('time'); 1"); sh('input keyevent 4'); time.sleep(2); chk(PKG no
 chk(P.ev('__e') == [], 'sayfa hatası yok', P.ev('__e'))
 c = sh('logcat -d -b crash'); chk(PKG not in c and ('ANR in ' + PKG) not in sh('logcat -d'), 'uygulama çökmesi / donması yok', c[-1500:])
 # döndürme en sonda: emülatörün grafik katmanı geri döndürürken çökebiliyor; sayfa yeniden yüklenmez
-def emu():
-    try: return subprocess.run(['adb', 'get-state'], capture_output=True, timeout=15).stdout.decode().strip() == 'device'
-    except subprocess.TimeoutExpired: return False
 if int(sh('getprop ro.build.version.sdk')) >= 35: print('atlandı: döndürme (Android 15 emülatörü döndürünce kendisi çöküyor)')
 else:
     try: sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay')
