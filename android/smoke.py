@@ -65,7 +65,7 @@ def son():
 csv = 't,a,b\n' + ''.join(f'{i/100:.2f},{i%50},{(i*7)%31}\n' for i in range(3000)); open('/tmp/mvtest.csv', 'w').write(csv)
 sh('mkdir -p /sdcard/Download/mv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mvtest.csv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mv/ic.csv')
 sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/mvtest.csv')
-time.sleep(45)   # yeni açılan emülatörde Google hizmetlerinin güncellenip süreçleri yeniden başlatması beklenir
+sh('pm disable-user --user 0 com.google.android.gms'); time.sleep(20)   # yeni emülatörde Google hizmetleri güncellenirken ona bağlı süreçleri öldürüyor
 sh('setprop debug.matview.cdp 1; settings put global stay_on_while_plugged_in 7'); sh(f'am start -W -n {PKG}/.MainActivity'); P = Page()
 print('WebView', P.ev('navigator.userAgent')); chk(P.wait("typeof androidInit === 'function' && !!AND.info && document.body.classList.contains('mob')", 180), 'uygulama açıldı, telefon düzeni'); shot('1_acilis')
 print('SharedArrayBuffer', P.ev('typeof SharedArrayBuffer'), 'isolated', P.ev('window.crossOriginIsolated'), 'bellek', P.ev('navigator.deviceMemory'))
@@ -106,11 +106,12 @@ if m:
     P.ev("document.querySelectorAll('#modal').forEach(m => m.classList.add('hidden')); 1"); a = sh(f'am start -a android.intent.action.VIEW -t text/csv -d content://media/external/file/{m.group(1)} --grant-read-uri-permission -n {PKG}/.MainActivity')
     ok = P.wait(f"S.files.length > {n0} || !$('#modal').classList.contains('hidden')", 20); P.ev("$('#modal').classList.contains('hidden') || $('#mfoot button.primary').click(); 1"); chk(ok and P.wait(f'S.files.length > {n0}', 20), 'MATView ile aç', a + sh('logcat -d | grep -i "permission denial" | tail -3') + str(P.ev("$('#toast').innerText"))); shot('8b_ile_ac')
 else: print('atlandı: medya kaydı yok')
-# döndürme: sayfa yeniden yüklenmez
-P.ev('window.__canli = 1'); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay'); sh('settings put system user_rotation 0'); time.sleep(2)
+P.ev('window.__canli = 1')
 # geri: önce çekmece, sonra arkaya alma (uygulama ölmez)
 P.ev("togglePane('l'); 1"); time.sleep(.6); shot('10_kanallar'); sh('input keyevent 4'); time.sleep(1.2); chk(P.ev("!document.body.classList.contains('mob-l')"), 'geri tuşu çekmeceyi kapattı')
 P.ev("switchView('time'); 1"); sh('input keyevent 4'); time.sleep(2); chk(PKG not in sh('dumpsys activity activities | grep -m1 ResumedActivity'), 'geri tuşu arkaya aldı'); sh(f'am start -W -n {PKG}/.MainActivity'); time.sleep(1.5); chk(P.ev('window.__canli') == 1, 'dönünce veriler duruyor')
 chk(P.ev('__e') == [], 'sayfa hatası yok', P.ev('__e'))
 c = sh('logcat -d -b crash'); chk(PKG not in c, 'uygulama çökmesi yok', c[-1500:])
+# döndürme en sonda: emülatörün grafik katmanı geri döndürürken çökebiliyor; sayfa yeniden yüklenmez
+sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay')
 print('duman testi:', 'OK' if not bad else 'HATA'); sys.exit(1 if bad else 0)
