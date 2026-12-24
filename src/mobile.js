@@ -29,6 +29,8 @@ window.mvaBack = function () {
   if (vis('.mvov-pop:not(.hidden)')) { document.querySelectorAll('.mvov-pop').forEach(d => d.classList.add('hidden')); return true; }
   if (vis('#modal')) { $('#mclose').click(); return true; }
   if (mobClose()) return true;
+  if (S.view === 'time' && S.plot.sel) { S.plot.clearSelection(); return true; }
+  { const P = curPlot(); if (['time', 'spec', 'xy'].includes(S.view) && P && P.axes.length && P.mode !== 'pan') { setMode('pan'); renderCursorPanel(P); return true; } }
   if (S.fullscreen && window.mvFullscreen) { S.fullscreen = false; window.mvFullscreen(false); return true; }
   if (S.view !== 'time' && S.files && S.files.length) { switchView('time'); return true; }
   return false;
@@ -41,14 +43,65 @@ window.addEventListener('DOMContentLoaded', () => {
   // çizime götüren işlemden sonra çekmece kapanır; + düğmeleri art arda kanal eklemek için açık bırakır
   $('#left').addEventListener('click', e => { if (MOB.on && e.target.closest('#btnStack,#btnOverlay')) setTimeout(() => S.selCh.size && mobClose(), 0); });
   $('#left').addEventListener('dblclick', e => { if (MOB.on && e.target.closest('.trow')) setTimeout(mobClose, 0); });
-  const sw = switchView; switchView = function (v) { const r = sw(v); if (MOB.on) { mobClose(); const b = $('#viewtabs').querySelector('.on'); if (b) b.scrollIntoView({block: 'nearest', inline: 'center'}); } return r; };
+  const sw = switchView; switchView = function (v) { const r = sw(v); if (MOB.on) { mobClose(); const b = $('#viewtabs').querySelector('.on'); if (b) b.scrollIntoView({block: 'nearest', inline: 'center'}); } if (MVUI.coarse) mobNoKeys($('#v-' + v)); return r; };
   if (MVUI.coarse) {
+    { const r = $('#right'); let q = 0; const go = () => { q = 0; mobNoKeys(r); }; new MutationObserver(() => { if (!q) q = requestAnimationFrame(go); }).observe(r, {childList: true, subtree: true}); go(); }
+    $('#btnSelMore').onclick = e => { const c = chsFromSel()[0]; if (!c) return toast('Önce kanal seçin'); const r = e.currentTarget.getBoundingClientRect(); chMenu(c, r.left, r.top); };
     const wp = $('#welcome p.muted'); if (wp) wp.textContent = 'Başlamak için bir veri dosyası açın. Grafikte iki parmakla yakınlaştırın, çift dokunuşla sığdırın, basılı tutarak imleç koyun.';
     MOB.mq = matchMedia('(max-width:820px), (max-height:520px)'); mobSet(MOB.mq.matches); MOB.mq.addEventListener('change', () => mobSet(MOB.mq.matches));
     document.addEventListener('dragstart', e => { if (e.isTrusted) e.preventDefault(); }, true);   // basılı tutma sürüklemeyi değil sağ tık menüsünü açar
   }
   if (window.MVAndroid) androidInit();
 });
+
+/* ---------- işlem çubuğu (dokunmatik) ----------
+   Klavye kısayollarının yerini tutar: o anki araca ya da seçime uygun işlemler grafiğin altında düğme olarak durur.
+   Seçim → sil / geri getir / yakınlaş · imleç → ekle / sil / adlandır · yakınlaştır → uzaklaş / önceki · izleme → çizgileri kaldır */
+function actItems() {
+  if (!['time', 'spec', 'xy'].includes(S.view)) return null; const P = curPlot(); if (!P || !P.axes.length) return null;
+  const fit = {t: 'Sığdır', ic: 'fit', fn: () => P.fitAll()}, done = {t: 'Bitti', ic: 'check', fn: () => setMode('pan')};
+  if (P === S.plot && P.sel) {
+    const s = P.sel, n = selCount(), nd = (s.delHits || []).reduce((a, x) => a + x.idx.length, 0), xs = s.type === 'box' ? [s.x0, s.x1] : (s.poly || []).map(q => q[0]);
+    const it = [];
+    if (n) it.push({t: 'Sil', ic: 'del', cls: 'danger', fn: deleteSelection});
+    if (nd) it.push({t: 'Geri getir', ic: 'undo', fn: restoreSelection});
+    if (xs.length > 1) it.push({t: 'Buraya yakınlaş', ic: 'zin', fn: () => { P.pushView(); P.setXlim(s.axes, Math.min(...xs), Math.max(...xs)); P.clearSelection(); P.onChange('view'); P.invalidate(); }});
+    it.push({t: 'Seçimi kaldır', ic: 'close', fn: () => P.clearSelection()});
+    return {txt: n || nd ? [n ? fmtCnt(n) + ' nokta seçili' : '', nd ? fmtCnt(nd) + ' silinmiş nokta' : ''].filter(Boolean).join(' · ') : 'Seçimde nokta yok', it};
+  }
+  if (P === S.plot && ['box', 'lasso'].includes(P.mode)) {
+    const it = [{t: 'Kutu', ic: 'box', on: P.mode === 'box', fn: () => setMode('box')}, {t: 'Kement', ic: 'lasso', on: P.mode === 'lasso', fn: () => setMode('lasso')}];
+    if (S.undo.length) it.push({t: 'Geri al', ic: 'undo', fn: undo}); if (S.redo.length) it.push({t: 'Yinele', ic: 'redo', fn: redo});
+    it.push({t: 'Silinenler', ic: 'eye', on: !!P.showDel, fn: () => { toggleShowDel(); actBar(); }}, done);
+    return {txt: P.mode === 'box' ? 'Seçmek için noktaların üzerinde kutu çizin' : 'Seçmek için noktaların çevresini çizin', it};
+  }
+  if (P.mode === 'cursor' || P.cursors.length) {
+    const n = P.cursors.length, k = Math.max(0, Math.min(P.curSel | 0, n - 1)), it = [], upd = () => renderCursorPanel(P);
+    if (n) it.push({t: 'İmleç ekle', ic: 'plus', on: !!P.addCur, fn: () => { P.addCur = !P.addCur; if (P.addCur && P.mode !== 'cursor') { setMode('cursor'); P.addCur = true; } actBar(); }});
+    if (n) it.push({t: P.cursorName(k) + ' sil', ic: 'del', cls: 'danger', fn: () => { P.deleteCursor(k); upd(); }}, {t: 'Adlandır', ic: 'expr', fn: () => cpanRename(P, k)});
+    if (n > 1) it.push({t: 'Araya yakınlaş', ic: 'zin', fn: () => { const x = P.cursors.map(c => c.x), a = Math.min(...x), b = Math.max(...x), m = (b - a) * .05; if (!(b > a)) return; P.pushView(); P.setXlim(P.cursors[0].axes, a - m, b + m); P.onChange('view'); P.invalidate(); }}, {t: 'Hepsini sil', ic: 'clear', fn: () => { P.cursors = []; P.invalidate(); P.onChange('cursor'); upd(); }});
+    if (P.mode === 'cursor') it.push(done);
+    return {txt: !n ? 'İmleç koymak için grafiğe dokunun' : P.addCur ? 'Yeni imleç için grafiğe dokunun' : n + ' imleç · taşımak için tutup sürükleyin', it};
+  }
+  if (P.mode === 'zoom') return {txt: 'Kutu çizin ya da dokunun: yakınlaşır', it: [{t: 'Yaklaş', ic: 'zin', fn: () => P.zoomIn()}, {t: 'Uzaklaş', ic: 'zout', fn: () => P.zoomOut()}, {t: 'Önceki', ic: 'back', fn: () => viewHist(-1)}, fit, done]};
+  if (P.crosshair) return {txt: 'İzleme: çizgi sabitlemek için grafiğe dokunun', it: [...(P.xpins.length ? [{t: 'Çizgileri kaldır', ic: 'clear', fn: () => { P.xpins = []; P.invalidate(); actBar(); }}] : []), {t: 'İzlemeyi kapat', ic: 'xhair', fn: () => toggleCrosshair(false)}]};
+  return null;
+}
+function actBar() {
+  if (!MVUI.coarse || actBar._r) return;
+  actBar._r = requestAnimationFrame(() => {
+    actBar._r = 0; const el = $('#actbar'); if (!el || !S.plot || !S.specPlot) return; const a = actItems();
+    el.classList.toggle('hidden', !a); const lift = () => document.documentElement.style.setProperty('--acth', a ? innerHeight - el.getBoundingClientRect().top + 'px' : '0px');   // bildirim çubuğun üstünde durur
+    if (!a) { lift(); el._sig = ''; el.replaceChildren(); return; }
+    el._it = a.it; const sig = a.txt + '|' + a.it.map(x => x.t + (x.on ? '*' : '')).join('|'); if (sig === el._sig) return;   // aynı düğmeler: yalnız işlevler yenilenir
+    el._sig = sig; const old = el.querySelector('.abb'), sx = old ? old.scrollLeft : 0;
+    const row = h('div', {class: 'abb'}, ...a.it.map((x, i) => h('button', {class: 'noic' + (x.cls ? ' ' + x.cls : '') + (x.on ? ' on' : ''), 'aria-pressed': x.on == null ? null : String(!!x.on), onclick: () => el._it[i].fn()}, actIcon(x.ic), x.t)));
+    el.replaceChildren(h('div', {class: 'abt', 'aria-live': 'polite'}, a.txt), row); row.scrollLeft = sx; lift();
+  });
+}
+function actIcon(n) { if (!ICON[n]) return icEl(n, 16); const s = document.createElement('span'); s.className = 'ico'; s.innerHTML = ICON[n]; return s; }
+// düğme ve notlardaki klavye kısayolu ekleri dokunmatik ekranda gösterilmez
+function mobNoKeys(root) { if (!root) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const t = w.currentNode, p = t.parentElement; if (p && p.closest('textarea,pre,.codehl,.codeout')) continue; const v = noKeys(t.nodeValue); if (v !== t.nodeValue) t.nodeValue = v; } }
 
 /* ---------- Android kabuğu ---------- */
 const AND = {info: null, seq: 0, wait: new Map(), dir: null};

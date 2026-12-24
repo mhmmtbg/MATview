@@ -636,7 +636,7 @@ class Plot {
       // var olan imlece yakın tık: o imleç sürüklenir; Shift: yeni imleç eklenir; aksi hâlde tek imleç
       let ci = -1, bd = e.pointerType === 'touch' ? 24 : 9;
       this.cursors.forEach((c, k) => { if (c.axes !== ax) return; const d = Math.abs(this.xPx(ax, c.x) - px); if (d < bd) { bd = d; ci = k; } });
-      if (ci < 0) ci = e.shiftKey && this.cursors.length ? Math.min(this.cursors.length, (this.cursorOpt.max || 12) - 1) : -1;
+      if (ci < 0) ci = (e.shiftKey || this.addCur) && this.cursors.length ? Math.min(this.cursors.length, (this.cursorOpt.max || 12) - 1) : -1;
       this.drag.ci = ci; this._noSnap = e.altKey; this.placeCursor(ax, px, py, ci);
     }
   }

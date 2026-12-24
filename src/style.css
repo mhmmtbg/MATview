@@ -508,6 +508,7 @@ body.dragging,body.dragging *{cursor:col-resize!important;user-select:none!impor
 body:not(.mob) .mobb,body:not(.mob) #mobScrim{display:none!important}#mobScrim{display:none}
 html.touch{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 html.touch body{overscroll-behavior:none}
+html.touch body{touch-action:manipulation}
 html.touch button,html.touch .trow,html.touch .tfile,html.touch .tdev,html.touch .wsrow,html.touch .chip,html.touch .lrow{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html.touch [draggable]{-webkit-user-drag:none}
 html.touch .trow,html.touch .tdev{min-height:38px}
@@ -521,6 +522,16 @@ html.touch .axbar{opacity:.4}html.touch .axbar.act,html.touch .axbar.show{opacit
 html.touch .ddm button,html.touch .ctxm button,html.touch .mvov-pop button{min-height:42px}
 html.touch input[type=checkbox],html.touch input[type=radio]{width:18px;height:18px}
 html.touch .hsep{height:16px;margin-top:-4px}
+
+/* işlem çubuğu */
+html.touch #toast{bottom:calc(2px + var(--acth,0px))}
+html:not(.touch) #actbar,html:not(.touch) #btnSelMore{display:none}
+#actbar{flex:none;border-top:1px solid var(--border);background:var(--panel);padding:4px 0 6px}
+#actbar .abt{padding:0 10px 4px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#actbar .abb{display:flex;gap:6px;overflow-x:auto;padding:0 8px;scrollbar-width:none}#actbar .abb::-webkit-scrollbar{display:none}
+#actbar button{flex:1 0 auto;min-height:44px;padding:4px 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+html.touch .curpanel .cpk1{display:none}
+#selbar #btnSelMore{flex:0 0 44px}
 
 body.mob{font-size:14px}
 body.mob #app,body.mob.tlm-on #app:not(.wide),body.mob #app.wide{grid-template-columns:0 minmax(0,1fr) 0!important;grid-template-rows:50px minmax(0,1fr);height:100dvh}
@@ -557,7 +568,7 @@ body.mob #btnOut{flex:none;min-height:36px;font-size:0;gap:0;padding:4px 10px}
 body.mob #toolbar{padding:4px 6px}body.mob #toolbar button{min-width:38px;min-height:36px;justify-content:center}
 body.mob #status{display:none}
 body.mob #statsbar{overflow-x:auto;padding:5px 8px}
-body.mob #toast{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));max-width:none;padding:8px 12px}
+body.mob #toast{left:8px;right:8px;bottom:calc(8px + var(--acth,0px));max-width:none;padding:8px 12px}
 body.mob #modal .mbox{width:100vw;max-width:none;max-height:100dvh;height:auto;border-radius:0;border-left:none;border-right:none}
 body.mob #modal.mx-modal .mbox{width:100vw;height:100dvh}
 body.mob #mbody{overflow:auto;padding:10px}body.mob #mbody>*{min-width:0!important;max-width:100%}
@@ -573,4 +584,4 @@ body.mob .codeed,body.mob .codegut,body.mob .codehl,body.mob .codemk{font-size:1
 body.mob .codegut{width:34px;padding-left:2px;padding-right:4px}
 body.mob .repBar{flex-wrap:wrap}body.mob .repBar .muted{display:none}
 body.mob .la-win,body.mob .cv-win{max-width:calc(100vw - 8px)}
-@media (max-height:520px){body.mob #app{grid-template-rows:42px minmax(0,1fr)!important}body.mob #top button{min-height:34px}body.mob #left,body.mob #right{top:42px}body.mob #mobScrim{inset:42px 0 0!important}body.mob .rtabs button{min-height:38px}body.mob #statsbar{display:none!important}body.mob #viewbar{padding:2px 6px}body.mob #toolbar{padding:2px 6px}}
+@media (max-height:520px){body.mob #app{grid-template-rows:42px minmax(0,1fr)!important}body.mob #top button{min-height:34px}body.mob #left,body.mob #right{top:42px}body.mob #mobScrim{inset:42px 0 0!important}body.mob .rtabs button{min-height:38px}body.mob #statsbar,body.mob #actbar .abt{display:none!important}body.mob #viewbar{padding:2px 6px}body.mob #toolbar{padding:2px 6px}}

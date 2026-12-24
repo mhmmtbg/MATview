@@ -10,7 +10,7 @@ function toggleCrosshair(on) {
   const v = on == null ? !S.plot.crosshair : !!on;
   for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; if (!v) { P.hoverX = null; P.xpins = []; } P.invalidate(); }
   try { localStorage.setItem('mv.xhair', v ? '1' : '0'); } catch (_) {}
-  const b = $('#tb-xhair'); if (b) b.classList.toggle('on', v);
+  const b = $('#tb-xhair'); if (b) b.classList.toggle('on', v); actBar();
   if (on == null) toast(v ? 'Senkron dikey izleme açık (X) — grafiğe tıklayınca o konuma çizgi sabitlenir; sabit çizgiler dışa aktarmada görünür' : 'Senkron dikey izleme kapalı (X)', v ? 3500 : 1500);
 }
 const SNAP_MODES = [['off', 'Yakalama yok'], ['peak', 'Tepe'], ['valley', 'Çukur'], ['auto', 'Tepe/çukur (otomatik)']];
@@ -58,6 +58,7 @@ function cpanDrag(pn, hd) {
 }
 function renderCursorPanel(P) {
   P = P || S.plot; let pn = P._cpanel;
+  actBar();
   const show = (P.cursors.length > 0 || (P.mode === 'cursor' && P.axes.length)) && P === curPlot() && S.view !== 'sgram';
   if (!show) { if (pn) pn.classList.add('hidden'); return; }
   if (!pn) {
@@ -73,15 +74,15 @@ function renderCursorPanel(P) {
   const ed = nC ? h('span', {class: 'cpe'},
     h('button', {class: 'ib noic', title: 'Seçili imleci yukarı taşı (sıra)', disabled: ks <= 0 ? '' : null, onclick: () => { P.moveCursor(ks, -1); renderCursorPanel(P); }}, '↑'),
     h('button', {class: 'ib noic', title: 'Seçili imleci aşağı taşı (sıra)', disabled: ks >= nC - 1 ? '' : null, onclick: () => { P.moveCursor(ks, 1); renderCursorPanel(P); }}, '↓'),
-    h('button', {class: 'ib noic', title: 'Seçili imleci yeniden adlandır (ya da ada çift tıklayın)', onclick: () => cpanRename(P, ks)}, '✎'),
-    h('button', {class: 'ib noic', title: 'Seçili imleci sil (Delete)', onclick: () => { P.deleteCursor(ks); renderCursorPanel(P); }}, '🗑')) : null;
+    h('button', {class: 'ib noic cpk1', title: 'Seçili imleci yeniden adlandır (ya da ada çift tıklayın)', onclick: () => cpanRename(P, ks)}, '✎'),
+    h('button', {class: 'ib noic cpk1', title: 'Seçili imleci sil (Delete)', onclick: () => { P.deleteCursor(ks); renderCursorPanel(P); }}, '🗑')) : null;
   const head = h('div', {class: 'cph', title: fl ? 'Başlıktan tutup taşıyın' : ''}, h('b', {}, 'İmleçler' + (nC ? ' (' + nC + ')' : '')), sel, ed,
     h('button', {class: 'ib noic', title: CPAN.min ? 'Ölçümleri göster' : 'Yalnız başlık (küçült)', onclick: () => { CPAN.min = !CPAN.min; CPAN.save(); cpanAll(); }}, CPAN.min ? '▸' : '▾'),
     h('button', {class: 'ib noic', title: fl ? 'Grafiğin altına yerleştir' : 'Ayrı pencere yap (taşınabilir)', onclick: () => { CPAN.mode = fl ? 'dock' : 'float'; CPAN.save(); cpanAll(); }}, fl ? '⬓' : '⧉'),
-    h('button', {class: 'ib noic', title: 'Tüm imleçleri temizle (Esc)', onclick: () => { P.cursors = []; P.invalidate(); P.onChange('cursor'); renderCursorPanel(P); }}, '✕'));
+    h('button', {class: 'ib noic cpk1', title: 'Tüm imleçleri temizle (Esc)', onclick: () => { P.cursors = []; P.invalidate(); P.onChange('cursor'); renderCursorPanel(P); }}, '✕'));
   cpanDrag(pn, head);
   const body = h('div', {class: 'cpb'});
-  if (!st.rows.length) body.append(h('div', {class: 'note'}, 'Tıkla: imleç · Shift+tıkla: imleç ekle · imlece yakın tık: taşı'));
+  if (!st.rows.length) body.append(h('div', {class: 'note'}, MVUI.coarse ? 'Grafiğe dokunun: imleç · imleci tutup sürükleyin: taşı' : 'Tıkla: imleç · Shift+tıkla: imleç ekle · imlece yakın tık: taşı'));
   else {
     const t = h('table', {class: 'cpt nofilter'});
     t.append(h('tr', {}, ...['İmleç', xn, 'y', st.rows.length > 1 ? xn + '/' + xn + '₁' : ''].map(x => h('th', {}, x))));

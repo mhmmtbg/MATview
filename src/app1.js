@@ -12,7 +12,9 @@ const S = {
   colorIdx: 0, noise: null, audio: null, pref: {dbl: 'new'}, fopen: new Set(), seenF: new Set(), collapsed: new Set(), rowOrder: []
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function toast(msg, ms = 3500, act) { const t = $('#toast'); t.replaceChildren(msg); if (act) t.append(' ', h('button', {class: 'tact', onclick: () => { t.classList.add('hidden'); act.fn(); }}, act.t)); t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms); }
+// klavyesi olmayan ekranda kısayol notları gösterilmez: “(Ctrl+Z ile geri alınır)”, “(Delete)”, “(F5)” …
+const noKeys = s => MVUI.coarse && typeof s === 'string' ? s.replace(/\s*\((?:F\d{1,2}|(?:Ctrl|Shift|Alt)[+/][^)]*|Delete|Esc|X)\)/g, '') : s;
+function toast(msg, ms = 3500, act) { msg = noKeys(msg); const t = $('#toast'); t.replaceChildren(msg); if (act) t.append(' ', h('button', {class: 'tact', onclick: () => { t.classList.add('hidden'); act.fn(); }}, act.t)); t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms); }
 function errHint(m) { m = String(m || ''); if (/memory|bellek|allocation|array length/i.test(m)) return ' — Bellek yetmedi: Ayarlar ▸ Belleği boşalt ile kullanılmayan kanalları atıp tekrar deneyin.'; if (/not a valid|geçersiz|unsupported|desteklen/i.test(m)) return ' — Dosya biçimi tanınmadı: .mat (v5/v7.3), .unv ya da Excel çerçeveli binary olmalı.'; return ' — Sorun sürerse dosyayı yeniden açın.'; }
 /* Uzun işler: ilerleme penceresi ve İptal. İptal düğmesi her işte (yarım saniyeden uzun sürerse) görünür; Esc de iptal eder.
    İptal edilince: ilerleme bildirimi (prog) Cancelled fırlatır, DSP işçisi ve kayıtlı iptal kancaları (onCancel) durdurulur.
@@ -316,7 +318,7 @@ function chRow(c, label, sub) {
   row._uid = c.uid; return row;
 }
 function chsFromSel() { const out = []; for (const f of allFiles()) for (const c of f.channels) if (S.selCh.has(c.uid)) out.push(c); return out; }
-function updateSelInfo() { let a = ''; if (S.plot && S.plot.axes.length) { const i = S.plot.axes.indexOf(activeAxes()); a = ' · aktif: ' + (i + 1) + '. grafik'; } $('#selinfo').textContent = 'Seçili: ' + S.selCh.size + a; }
+function updateSelInfo() { let a = ''; if (S.plot && S.plot.axes.length) { const i = S.plot.axes.indexOf(activeAxes()); a = ' · aktif: ' + (i + 1) + '. grafik'; } $('#selinfo').textContent = 'Seçili: ' + S.selCh.size + a; $('#btnSelMore').disabled = !S.selCh.size; }
 function dragStart(e, list) { e.dataTransfer.setData('text/matview', JSON.stringify(list.map(c => c.uid))); e.dataTransfer.effectAllowed = 'copy'; }
 function chByUid(u) { for (const f of allFiles()) for (const c of f.channels) if (c.uid === u) return c; return null; }
 
@@ -425,8 +427,9 @@ function deleteSelection() {
   const group = [];
   for (const hh of hits) { const done = hh.tr.ch.applyDelete(hh.idx); if (done.length) { group.push({ch: hh.tr.ch, idx: done}); logOp('delete', {ch: hh.tr.ch.name, n: done.length}); } }
   S.plot.clearSelection(); if (group.length) { S.undo.push(group); S.redo = []; }
-  toast(fmtCnt(group.reduce((a, g) => a + g.idx.length, 0)) + ' nokta silindi (Ctrl+Z ile geri alınır)'); afterEdit();
+  toast(fmtCnt(group.reduce((a, g) => a + g.idx.length, 0)) + ' nokta silindi (Ctrl+Z ile geri alınır)', 3500, undoAct()); afterEdit();
 }
+const undoAct = () => MVUI.coarse && S.undo.length ? {t: 'Geri al', fn: undo} : null;
 function undo() { const g = S.undo.pop(); if (!g) return toast('Geri alınacak işlem yok'); for (const e of g) e.inverse ? e.ch.applyDelete(e.idx) : e.ch.restore(e.idx); S.redo.push(g); afterEdit(); }
 function redo() { const g = S.redo.pop(); if (!g) return toast('Yinelenecek işlem yok'); for (const e of g) e.inverse ? e.ch.restore(e.idx) : e.ch.applyDelete(e.idx); S.undo.push(g); afterEdit(); }
 // Geri getirme: maskelenen noktaların maskesi kaldırılır; her işlem tek adımda Ctrl+Z ile yeniden silinir (inverse kayıt)
@@ -436,7 +439,7 @@ function restoreGroup(parts, what) {
   for (const {ch, idx} of parts) { const done = ch.restore(idx); if (done.length) { group.push({ch, idx: done, inverse: true}); logOp('restore', {ch: ch.name, n: done.length, what}); } }
   const n = group.reduce((a, g) => a + g.idx.length, 0);
   if (group.length) { S.undo.push(group); S.redo = []; }
-  toast(n ? fmtCnt(n) + ' silinmiş nokta geri getirildi (Ctrl+Z ile yeniden silinir)' : 'Geri getirilecek silinmiş nokta yok'); afterEdit(); return n;
+  toast(n ? fmtCnt(n) + ' silinmiş nokta geri getirildi (Ctrl+Z ile yeniden silinir)' : 'Geri getirilecek silinmiş nokta yok', 3500, n ? undoAct() : null); afterEdit(); return n;
 }
 function restoreSelection() {
   const hits = S.plot.sel && S.plot.sel.delHits || []; if (!hits.length) return toast('Seçimde silinmiş nokta yok — “Silinenleri göster”i açıp silinen noktaları kutu / kement ile seçin');
@@ -503,11 +506,13 @@ function setMode(m) {
   S.plot.mode = m; S.specPlot.mode = ['box', 'lasso'].includes(m) ? 'pan' : m; if (S.xyPlot) S.xyPlot.mode = ['box', 'lasso'].includes(m) ? 'pan' : m;
   for (const [k] of TOOLS) { const b = $('#tool-' + k); if (b) b.classList.toggle('on', k === m); }
   if (m !== 'box' && m !== 'lasso') { /* seçim kalsın */ }
+  if (m !== 'cursor') for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) P.addCur = false;
+  actBar();
 }
 function switchView(v) {
   S.view = v; for (const b of $('#viewtabs').children) b.classList.toggle('on', b.dataset.v === v);
   for (const id of ['time', 'spec', 'sgram', 'xy', 'code', 'fig', 'gui', 'tlm']) $('#v-' + id).classList.toggle('hidden', id !== v);
   $('#toolbar').style.display = (v === 'sgram' || v === 'code' || v === 'fig' || v === 'gui' || v === 'tlm') ? 'none' : '';
   document.body.classList.toggle('tlm-on', v === 'tlm'); if (v === 'tlm' && typeof tlmShown === 'function') tlmShown();
-  S.plot.resize(); S.specPlot.resize(); S.specView.resize(); if (S.xyPlot) S.xyPlot.resize(); if (v === 'fig' && typeof figShown === 'function') figShown(); if (v === 'code' && typeof codeShown === 'function') codeShown(); if (v === 'gui' && typeof guiShown === 'function') guiShown(); if (typeof syncWelcome === 'function') syncWelcome(); updateStats();
+  S.plot.resize(); S.specPlot.resize(); S.specView.resize(); if (S.xyPlot) S.xyPlot.resize(); if (v === 'fig' && typeof figShown === 'function') figShown(); if (v === 'code' && typeof codeShown === 'function') codeShown(); if (v === 'gui' && typeof guiShown === 'function') guiShown(); if (typeof syncWelcome === 'function') syncWelcome(); updateStats(); actBar();
 }

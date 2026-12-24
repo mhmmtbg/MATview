@@ -97,6 +97,10 @@ r = P.ev("""(async () => {
   for (let i = 0; i < 150 && S.files.length === n0; i++) await new Promise(r => setTimeout(r, 200)); const f = S.files[S.files.length - 1], c = f.channels.find(c => /n$/.test(c.name)); if (!c) return [f.name, f.channels.map(c => c.name)]; await ensureLoaded(c); return [f.channels.length, c.data.length, c.data[1999]]; })()""")
 chk(r[1:] == [2000, 1999], 'telemetri binary telefonda çözüldü', r); shot('6_telemetri')
 P.ev("switchView('time'); addToNewAxes(S.files[S.files.length - 1].channels.slice(0, 2)); 1"); time.sleep(1.5); shot('7_telemetri_grafik')
+# işlem çubuğu: kutu seçimi → Sil → Geri al (klavyesiz)
+r = P.ev("""(async () => { const w = ms => new Promise(r => setTimeout(r, ms)), bt = t => [...document.querySelectorAll('#actbar button')].find(b => b.textContent === t); setMode('box'); const ax = S.plot.axes[0]; S.plot.makeSelection({axes: ax, type: 'box', x0: ax.xlim[0], x1: (ax.xlim[0] + ax.xlim[1]) / 2, y0: ax.ylim[0], y1: ax.ylim[1]}); await w(300);
+  const n = selCount(), d = () => S.files.reduce((a, f) => a + f.channels.reduce((b, c) => b + (c.delCount || 0), 0), 0); window.__n = [n, bt('Sil') ? 1 : 0]; bt('Sil').click(); await w(400); __n.push(d()); bt('Geri al').click(); await w(400); __n.push(d()); setMode('pan'); return __n; })()""")
+chk(r[0] > 0 and r == [r[0], 1, r[0], 0], 'işlem çubuğundan sil / geri al', r)
 # kod + UDP + spektrum
 P.ev("switchView('code'); codeSetText('x = 0:0.1:1; y = sum(x)'); 1"); time.sleep(1); P.ev("codeRunText('y = sum(0:10)', 0, 'komut', 'komut'); 1"); chk(P.wait("/55/.test($('#codeCon').innerText)", 30), 'kod çalıştı', P.ev("$('#codeCon').innerText.slice(-300)")); shot('8_kod')
 r = P.ev("""(async () => { const i = await mvLiveInfo(), ws = new WebSocket(`ws://127.0.0.1:${i.port}/udp?t=${i.token}&port=50555&local=&src=&mcast=`); return await new Promise(res => { ws.onmessage = e => res(e.data); ws.onerror = () => res('hata'); setTimeout(() => res('süre'), 6000); }); })()"""); chk('UDP dinleniyor' in str(r), 'canlı UDP kaynağı', r)

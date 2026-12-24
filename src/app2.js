@@ -161,14 +161,14 @@ function refreshCleanInfo() {
   const el = $('#delInfo'); if (!el) return; const list = [];
   for (const f of allFiles()) for (const c of f.channels) if (c.delCount) list.push(`${c.name}: ${fmtCnt(c.delCount)}`);
   el.textContent = list.length ? list.join('\n') : 'Silinen nokta yok'; el.style.whiteSpace = 'pre-line';
-  $('#tb-undo').disabled = !S.undo.length; $('#tb-redo').disabled = !S.redo.length;
+  $('#tb-undo').disabled = !S.undo.length; $('#tb-redo').disabled = !S.redo.length; actBar();
 }
 function onSelect(sel) {
   const n = selCount(), el = $('#selInfo');
   const nd = sel && sel.delHits ? sel.delHits.reduce((a, h) => a + h.idx.length, 0) : 0;
   if (el) el.textContent = sel ? `Seçili: ${fmtCnt(n)} nokta (${selectionHits().length} iz)` + (nd ? ` · ${fmtCnt(nd)} silinmiş nokta (geri getirilebilir)` : '') : 'Seçim yok';
   const br = $('#btnRst'); if (br) br.disabled = !nd;
-  $('#st3').textContent = sel ? `Seçili: ${fmtCnt(n)} nokta` : ''; $('#tb-del').disabled = !n;
+  $('#st3').textContent = sel ? `Seçili: ${fmtCnt(n)} nokta` : ''; $('#tb-del').disabled = !n; actBar();
 }
 async function findOutliers(kind) {
   const ax = activeAxes(), tr = activeTrace(); if (!tr) return toast('Önce bir iz seçin');
@@ -218,7 +218,7 @@ async function autoSpikeClean(apply) {
   for (const hh of hits) { const done = hh.tr.ch.applyDelete(hh.idx); if (done.length) { group.push({ch: hh.tr.ch, idx: done}); logOp('autoclean', {ch: hh.tr.ch.name, n: done.length}); } }
   S.plot.clearSelection(); if (group.length) { S.undo.push(group); S.redo = []; }
   for (const [, ax] of list) { ax.yAuto = true; ax.yAuto2 = true; }
-  toast(fmtCnt(group.reduce((s, g) => s + g.idx.length, 0)) + ' gürültülü nokta silindi (Ctrl+Z ile geri alınır)'); afterEdit();
+  toast(fmtCnt(group.reduce((s, g) => s + g.idx.length, 0)) + ' gürültülü nokta silindi (Ctrl+Z ile geri alınır)', 3500, undoAct()); afterEdit();
 }
 
 /* ---------- Analiz ---------- */

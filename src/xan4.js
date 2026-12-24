@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.94', d: 'Telefonda klavye kısayollarının yerine grafiğin altında işlem çubuğu', items: [
+    'Kutu / kement ile nokta seçince altta düğmeler çıkar: Sil, Geri getir (silinmiş nokta seçildiyse), Buraya yakınlaş, Seçimi kaldır; seçim yokken Kutu / Kement, Geri al, Yinele, Silinenler',
+    'İmleç: İmleç ekle, seçili imleci sil, Adlandır, Araya yakınlaş, Hepsini sil · Yakınlaştırma: Yaklaş, Uzaklaş, Önceki, Sığdır · İzleme: Çizgileri kaldır, Kapat. Zaman, Spektrum ve Dağılım görünümlerinde ve telemetri şekillerinde',
+    'Silme bildiriminde “Ctrl+Z” yerine Geri al düğmesi var; dokunmatik ekranda düğme ve notlardaki klavye kısayolları gösterilmez',
+    'Kanal listesinin altındaki ⋯ düğmesi, seçili kanalların diğer işlemlerini (yeniden adlandır, dışa aktar …) açar; geri tuşu önce seçimi kaldırır, sonra araçtan çıkar']},
   {v: '2.93', d: 'Android sürümü (APK), telefon düzeni ve dokunmatik grafik', items: [
     'Android sürümü (APK): aynı MATView telefonda ve tablette çalışır; internet bağlantısı gerekmez, veriler telefondan çıkmaz',
     'Telefon düzeni: kanallar ve araç paneli çekmece olarak açılır, grafik tüm ekranı kaplar; masaüstü görünümü değişmedi',

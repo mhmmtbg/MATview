@@ -647,11 +647,13 @@ main.tl-main > #lvRawCard { flex: none; }
 .oor{color:#c62828;font-weight:600}.oor::before{content:'⚠ ';font-weight:400}
 td:has(> .cmulti){position:relative}td:has(> .cmulti:focus){overflow:visible;z-index:20}tr:has(.cmulti:focus){position:relative;z-index:20}.lv-table .ci.cmulti{resize:none;overflow:hidden;white-space:pre;display:block;padding:3px 5px;line-height:16px}.lv-table .ci.cmulti:focus{position:absolute;left:0;top:0;width:max(100%,340px);height:10em;z-index:20;overflow:auto;white-space:pre-wrap;background:var(--panel);border-color:var(--line2)}
 /* dokunmatik ekran / telefon */
-html.touch .btn { min-height: 34px; } html.touch .btn.sm { min-height: 34px; padding: 4px 10px; } html.touch .inp, html.touch select { min-height: 34px; }
+html.touch body { touch-action: manipulation; } html.touch .btn { min-height: 34px; } html.touch .btn.sm { min-height: 34px; padding: 4px 10px; } html.touch .inp, html.touch select { min-height: 34px; }
 html.touch input[type=checkbox] { min-width: 18px; min-height: 18px; }
 html.phone .tl-row2 { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 html.phone .tl-row2 .sim-nav { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; } html.phone .tl-row2 input[type=range] { flex: 1 1 60px; min-width: 40px; } html.phone .tl-row2 .inp { width: 74px; height: 32px; } html.phone .tl-row2 .fi, html.phone #lvPause { white-space: nowrap; } html.phone .tl-row2 .fi { display: none; }
 html.phone #tlDrawerBtn { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+#tlAct { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--panel); border-top: 1px solid var(--line); padding: 4px 8px 8px; }
+#tlAct .t { font-size: 12.5px; color: var(--muted); padding: 0 2px 4px; } #tlAct .b { display: flex; gap: 6px; } #tlAct .btn { flex: 1; min-height: 44px; }
 html.phone .tl-srcrow { flex-wrap: wrap; } html.phone #lvSource { flex-wrap: nowrap; } html.phone #lvSource button { padding: 6px 8px; font-size: 12.5px; }
 </style>
 </head>
@@ -8361,6 +8363,7 @@ function removeSeries(c, key) {
 }
 function closeChart(c) {
   closePop(c);
+  if (tBarC === c) { var ab = $('#tlAct'); if (ab) ab.remove(); tBarC = null; }
   c.series.forEach(function (s) { seriesRef(c, s, -1); });
   c.fs.list.splice(c.fs.list.indexOf(c), 1);
   chartsChanged(c.fs);
@@ -8520,7 +8523,20 @@ function updateChartTools(c) {
   c.limBtn.classList.toggle('on', !!(c.view && c.view.y0 != null));
   c.canvas.dataset.mode = m;
 }
-function refreshChart(c) { updateChartTools(c); drawChart(c, Date.now()); }
+function refreshChart(c) { updateChartTools(c); drawChart(c, Date.now()); touchBar(c); }
+/* dokunmatik ekran: seçili noktalar / imleçler için klavye yerine altta işlem çubuğu */
+var tBarC = null, addTip = false; TP.touchBar = touchBar;
+function touchBar(c) {
+  if (!window.MVUI || !MVUI.coarse || c.type === 'video') return;
+  var el = $('#tlAct'), n = selCount(c), tips = (c.tips || []).length, it = [], txt = '';
+  if (n) { txt = figName(c) + ' · ' + n + ' nokta seçili'; it = [['Sil', function () { deleteSelected(c); }, 'danger'], ['Seçimi kaldır', function () { c.sel = {}; refreshChart(c); }]]; }
+  else if (c.mode === 'cursor') { txt = tips ? figName(c) + ' · ' + tips + ' imleç' : 'İmleç koymak için şekle dokunun'; if (tips) it = [['İmleç ekle', function () { addTip = !addTip; refreshChart(c); }, addTip ? 'primary' : ''], ['İmleçleri sil', function () { c.tips = []; refreshChart(c); }, 'danger']]; it.push(['Bitti', function () { c.mode = ''; addTip = false; refreshChart(c); }]); }
+  else if (c.mode === 'zoom') { txt = 'Kutu çizin ya da dokunun: yakınlaşır'; it = [['Uzaklaş', function () { zoomAt(c, { x: c.L.padL + c.L.pw / 2, y: c.L.padT + c.L.ph / 2 }, 2, 2); refreshChart(c); }], ['Sığdır', function () { resetView(c); refreshChart(c); }], ['Bitti', function () { c.mode = ''; refreshChart(c); }]]; }
+  if (!it.length) { if (el && tBarC === c) { el.remove(); tBarC = null; } return; }
+  if (!el) { el = document.createElement('div'); el.id = 'tlAct'; document.body.appendChild(el); }
+  tBarC = c; el.innerHTML = '<div class="t"></div><div class="b"></div>'; el.firstChild.textContent = txt;
+  it.forEach(function (x) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (x[2] || ''); b.textContent = x[0]; b.onclick = x[1]; el.lastChild.appendChild(b); });
+}
 function chartOf(el) {
   var ch = el && el.closest && el.closest('.chart[data-uid]'); if (!ch) return null;
   var uid = +ch.dataset.uid, l = allFigs();
@@ -9235,7 +9251,7 @@ function bindChartCanvas(c) {
     if (c.mode === 'cursor') {
       if (!dr.moved) {
         var np = nearestPoint(c, p);
-        if (!e.shiftKey) c.tips = [];
+        if (!e.shiftKey && !addTip) c.tips = [];
         if (np) c.tips.push({ key: np.s.key, t: np.t, v: np.v });
       }
     } else if (c.mode === 'zoom') {
