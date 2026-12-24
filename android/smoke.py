@@ -61,6 +61,7 @@ def son():
 csv = 't,a,b\n' + ''.join(f'{i/100:.2f},{i%50},{(i*7)%31}\n' for i in range(3000)); open('/tmp/mvtest.csv', 'w').write(csv)
 sh('mkdir -p /sdcard/Download/mv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mvtest.csv'); adb('push', '/tmp/mvtest.csv', '/sdcard/Download/mv/ic.csv')
 sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/mvtest.csv')
+time.sleep(45)   # yeni açılan emülatörde Google hizmetlerinin güncellenip süreçleri yeniden başlatması beklenir
 sh('setprop debug.matview.cdp 1; settings put global stay_on_while_plugged_in 7'); sh(f'am start -W -n {PKG}/.MainActivity'); P = Page()
 print('WebView', P.ev('navigator.userAgent')); chk(P.wait("typeof androidInit === 'function' && !!AND.info && document.body.classList.contains('mob')"), 'uygulama açıldı, telefon düzeni'); shot('1_acilis')
 print('SharedArrayBuffer', P.ev('typeof SharedArrayBuffer'), 'isolated', P.ev('window.crossOriginIsolated'), 'bellek', P.ev('navigator.deviceMemory'))
@@ -72,7 +73,7 @@ ok = P.wait("S.files.length > 0 || !$('#modal').classList.contains('hidden')", 3
 chk(ok and P.wait('S.files.length === 1', 20), 'sistem seçicisinden dosya açıldı'); chk(P.ev('S.files.length && S.files[0].name') == 'mvtest.csv', 'dosya adı doğru', P.ev('S.files.length && S.files[0].name')); time.sleep(1); shot('3_grafik')
 # kaydet
 P.ev("window.__r = null; saveBlob(new Blob([new Uint8Array(40 << 20).fill(65)]), 'cikti.mat').then(r => __r = r, e => __r = 'hata ' + e.message); 1"); time.sleep(3); shot('4_kaydet'); chk(tap('text="(SAVE|Save|KAYDET|Kaydet)"'), 'kaydetme penceresi')
-chk(P.wait('__r === true', 60), 'kaydedildi', P.ev('String(__r)')); s = sh('find /sdcard -name "cikti.mat*" -exec ls -l {} \\; 2>/dev/null'); chk(' 41943040 ' in s and 'cikti.mat' in s, 'dosya telefonda tam', s)
+chk(P.wait('__r === true', 60), 'kaydedildi', P.ev('String(__r)')); s = sh('find /sdcard/ -name "cikti.mat*" -exec ls -l {} \\; 2>/dev/null'); chk(' 41943040 ' in s and 'cikti.mat' in s, 'dosya telefonda tam', s)
 # klasör
 P.ev("window.__d = null; mvPickFolder().then(p => __d = p); 1"); time.sleep(3)
 if not tap('text="mv"', 10): tap('content-desc="Show roots"', 6); tap('text="Downloads?"', 6); tap('text="mv"', 10)
@@ -95,6 +96,12 @@ P.ev("switchView('time'); addToNewAxes(S.files[S.files.length - 1].channels.slic
 P.ev("switchView('code'); codeSetText('x = 0:0.1:1; y = sum(x)'); 1"); time.sleep(1); P.ev("codeRunText('y = sum(0:10)', 0, 'komut', 'komut'); 1"); chk(P.wait("/55/.test($('#codeCon').innerText)", 30), 'kod çalıştı', P.ev("$('#codeCon').innerText.slice(-300)")); shot('8_kod')
 r = P.ev("""(async () => { const i = await mvLiveInfo(), ws = new WebSocket(`ws://127.0.0.1:${i.port}/udp?t=${i.token}&port=50555&local=&src=&mcast=`); return await new Promise(res => { ws.onmessage = e => res(e.data); ws.onerror = () => res('hata'); setTimeout(() => res('süre'), 6000); }); })()"""); chk('UDP dinleniyor' in str(r), 'canlı UDP kaynağı', r)
 r = P.ev("(async () => (await fetch('/list?p=/&t=yanlis')).status)()"); chk(r == 403, 'anahtarsız istek reddedilir', r)
+# “MATView ile aç”: başka uygulamadan content:// adresiyle
+m = re.search(r'_id=(\d+)', sh('content query --uri content://media/external/file --projection _id --where "_display_name=\\'mvtest.csv\\'"')); n0 = P.ev('S.files.length')
+if m:
+    P.ev("document.querySelectorAll('#modal').forEach(m => m.classList.add('hidden')); 1"); a = sh(f'am start -a android.intent.action.VIEW -t text/csv -d content://media/external/file/{m.group(1)} --grant-read-uri-permission -n {PKG}/.MainActivity')
+    ok = P.wait(f"S.files.length > {n0} || !$('#modal').classList.contains('hidden')", 20); P.ev("$('#modal').classList.contains('hidden') || $('#mfoot button.primary').click(); 1"); chk(ok and P.wait(f'S.files.length > {n0}', 20), 'MATView ile aç', a + sh('logcat -d | grep -i "permission denial" | tail -3') + str(P.ev("$('#toast').innerText"))); shot('8b_ile_ac')
+else: print('atlandı: medya kaydı yok')
 # döndürme: sayfa yeniden yüklenmez
 P.ev('window.__canli = 1'); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); chk(P.ev('window.__canli') == 1 and P.ev('innerWidth > innerHeight'), 'döndürmede veriler duruyor'); P.ev("switchView('time'); 1"); time.sleep(1); shot('9_yatay'); sh('settings put system user_rotation 0'); time.sleep(2)
 # geri: önce çekmece, sonra arkaya alma (uygulama ölmez)

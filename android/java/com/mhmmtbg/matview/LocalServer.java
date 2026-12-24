@@ -68,8 +68,7 @@ final class LocalServer {
                 Req r = new Req(); r.method = a[0]; int qi = a[1].indexOf('?'); r.path = qi < 0 ? a[1] : a[1].substring(0, qi);
                 if (qi >= 0) for (String kv : a[1].substring(qi + 1).split("&")) { int e = kv.indexOf('='); if (e > 0) r.q.put(kv.substring(0, e), URLDecoder.decode(kv.substring(e + 1), "UTF-8")); }
                 while ((l = line(in)) != null && !l.isEmpty()) { int c = l.indexOf(':'); if (c > 0) r.h.put(l.substring(0, c).trim().toLowerCase(Locale.ROOT), l.substring(c + 1).trim()); }
-                if (!handle(r, in, out, x)) return;
-                out.flush();
+                boolean keep = handle(r, in, out, x); out.flush(); if (!keep) return;
             }
         } catch (IOException e) { /* bağlantı kapandı */ }
     }
@@ -116,7 +115,7 @@ final class LocalServer {
     private void page(OutputStream out) throws IOException {
         java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(4 << 20); byte[] b = new byte[1 << 16]; int n;
         try (InputStream a = ctx.getAssets().open("matview.html")) { while ((n = a.read(b)) > 0) bo.write(b, 0, n); }
-        head(out, 200, "text/html; charset=utf-8", bo.size(), "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"); bo.writeTo(out);
+        head(out, 200, "text/html; charset=utf-8", bo.size(), ""); bo.writeTo(out);
     }
     /** uzunluk önceden kesin bilinmeyebilir: parçalı aktarım; yarıda kesilirse son parça yazılmaz ve sayfa hata görür */
     private static boolean stream(InputStream src, OutputStream out) throws IOException {
