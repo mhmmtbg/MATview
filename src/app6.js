@@ -179,7 +179,7 @@ function editDerivedFormula(c) {
         msg.textContent = 'Hesaplanıyor…'; const res = await evalFormulaFor(src, ta); msg.textContent = '';
         if (typeof res === 'number') { msg.textContent = 'Sonuç skaler (' + res + '); kanal için dizi gerekir'; return; }
         const s0 = res.ch; c.data = res.v; c.n = res.v.length; c.pyr = null; c._mm = null; c.del = null; c.delCount = 0;
-        if (s0 && s0.n === c.n) c.copyTiming(s0); else if (s0) { c.g = null; c.t0 = s0.t(0); if (res.fs) c.setFs(res.fs); }
+        if (s0 && s0.n === c.n) c.copyTiming(s0); else if (s0) { c.g = null; c.tmap = null; c.offRef = null; c.srcOff = s0.offRef || offRefOf(s0.file) || s0.srcOff; c.t0 = s0.t(0); if (res.fs) c.setFs(res.fs); }
         c.formula = src; c.formulaPicks = ta.dataset.picks || '{}'; c.desc = 'Formül: ' + src; const nn = cleanName(nm.value || c.name); if (nn !== c.name) { for (const u of derivedTraces([c])) if (u.t.label === c.name) u.t.label = nn; c.name = c.rest = c.base = c.label = nn; }
         logOp('derived-update', {name: c.name, formula: src});
         $('#modal').classList.add('hidden'); renderTree(); refreshAll(); for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) P.invalidate(); toast(c.name + ' güncellendi');

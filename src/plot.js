@@ -244,8 +244,7 @@ class Plot {
     t._grms = {key, txt: this._grmsTxt(ch, a, b)}; return t._grms.txt;
   }
   _grmsTxt(ch, a, b) {
-    const d = ch.data, del = ch.del; let s = 0, s2 = 0, n = 0;
-    for (let i = a; i < b; i++) { const v = d[i]; if ((del && del[i]) || !isFinite(v)) continue; s += v; s2 += v * v; n++; }
+    const [s, s2, n] = ch.sums(a, b);
     if (!n) return '';
     const mean = s / n, ms = this.grms.dc ? Math.max(0, s2 / n - mean * mean) : s2 / n;
     return ' — ' + Math.sqrt(ms).toPrecision(4) + ' Grms';
@@ -288,6 +287,7 @@ class Plot {
     return this._render(ctx, W, H, T, false);
   }
   _render(ctx, W, H, T, forExport) {
+    this._exp = !!forExport;
     ctx.fillStyle = forExport ? T.bg : (T.fig || T.bg); ctx.fillRect(0, 0, W, H);
     if (!this.axes.length) { ctx.fillStyle = T.muted; ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(this.opts.emptyText || 'Soldaki listeden bir kanalı çift tıklayın veya buraya sürükleyin', W / 2, H / 2); return; }
     this.layout(W, H);
@@ -847,6 +847,51 @@ function drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y) {
   else { const dt = (x1 - x0) / W; for (let c = 0; c < W; c++) { const a = Math.max(0, Math.ceil(ch.timeIdx(x0 + c * dt))), b = Math.min(ch.n, Math.ceil(ch.timeIdx(x0 + (c + 1) * dt))); if (b <= a || !ch.minmax(a, b)) continue; if (ch._mn < lo) dot(r.x + c + 0.5, Y(ch._mn)); if (ch._mx > hi) dot(r.x + c + 0.5, Y(ch._mx)); } }
   ctx.restore();
 }
+/* Yoğun (gürültülü) çizgilerin ekrana boyanması. Binlerce kez üst üste binen tek parça bir çizgiyi tarayıcı 1'den büyük ekran
+   ölçeğinde (%125, %150, telefon) alt grafik başına 100+ ms'de boyar. Ekranda: LinePen çizgiyi dik ve sık yerlerde kısa
+   parçalara böler; ColPen piksel sütunlarını dikdörtgen olarak boyar. Dışa aktarma (SVG / PNG) her zaman tek parça çizgidir. */
+const fastPen = (ctx, P, tr) => !(ctx instanceof SvgCtx) && !P._exp && !(tr.dash && tr.dash.length) && ctx.globalAlpha === 1;
+class LinePen {
+  constructor(ctx, on) { this.c = ctx; this.on = on; this.n = 0; this.ink = 0; this.x = this.y = this.px = this.py = 0; }
+  moveTo(x, y) { this.c.moveTo(x, y); this.x = x; this.y = y; }
+  lineTo(x, y) {
+    const c = this.c; c.lineTo(x, y); if (!this.on) return;
+    this.ink += Math.abs(y - this.y); this.px = this.x; this.py = this.y; this.x = x; this.y = y;
+    if (++this.n >= 16 && this.ink > 400) { c.stroke(); c.beginPath(); c.moveTo(this.px, this.py); c.lineTo(x, y); this.n = 0; this.ink = 0; }
+  }
+}
+class ColPen {   // sütunlar soldan sağa: col(px, y uçları); cut(): çizgiyi keser; from / to: görünüm dışındaki komşu örneğe bağlantı
+  constructor(ctx, P, tr) { this.c = ctx; this.P = P; this.fast = fastPen(ctx, P, tr); this.a = []; this.last = null; this.ink = 0; this.n = 0; }
+  from(x, y) { this.a.push(0, x, y, 0); this.last = y; }
+  cut() { this.last = null; }
+  col(px, ya, yb) {
+    const l = this.last, up = l === null || Math.abs(l - ya) <= Math.abs(l - yb);   // çizgi sütuna yakın ucundan girer
+    this.a.push(l === null ? 1 : 2, px, up ? ya : yb, up ? yb : ya); this.ink += Math.abs(ya - yb); this.n++; this.last = up ? yb : ya;
+  }
+  to(x, y) { this.a.push(4, x, y, 0); }
+  end() {
+    const a = this.a, c = this.c, N = a.length;
+    if (!this.fast || this.ink < 6 * this.n) {
+      const p = new LinePen(c, this.fast); c.beginPath();
+      for (let i = 0; i < N; i += 4) { const k = a[i], x = a[i + 1], y = a[i + 2], z = a[i + 3]; if (k === 0) p.moveTo(x, y); else if (k === 4) p.lineTo(x, y); else { if (k === 1) p.moveTo(x, y); p.lineTo(x, y); p.lineTo(x, z); } }
+      c.stroke(); return;
+    }
+    const d = this.P.dpr || 1, lw = c.lineWidth, h2 = lw / 2; let ly = null, lx = 0;
+    c.beginPath();
+    for (let i = 0; i < N; i += 4) {
+      const k = a[i], x = a[i + 1], y = a[i + 2], z = a[i + 3];
+      if (k === 0) { ly = y; lx = x; continue; }
+      if (k === 4) { if (ly !== null) { c.moveTo(lx, ly); c.lineTo(x, y); } continue; }
+      if (k === 1) ly = null;
+      let t = Math.min(y, z), b = Math.max(y, z);
+      if (ly !== null) { if (x - lx > 1.5) { c.moveTo(lx, ly); c.lineTo(x, y); } else { if (ly < t) t = ly; if (ly > b) b = ly; } }   // yan sütuna dikey bağlantı; boş sütunlar çizgiyle geçilir
+      if (b - t < lw) { const m = (t + b) / 2; t = m - h2; b = m + h2; }
+      const L = Math.round((x - h2) * d), R = Math.max(L + 1, Math.round((x + h2) * d));
+      c.fillRect(L / d, t, (R - L) / d, b - t); ly = z; lx = x;
+    }
+    c.stroke();
+  }
+}
 function drawTrace(ctx, tr, ax, P, T) {
   const r = ax.rect; ctx.lineWidth = tr.width || 1; ctx.strokeStyle = tr.color; ctx.fillStyle = tr.color; ctx.lineJoin = 'round';
   if (tr.paint) { ctx.save(); tr.paint(ctx, ax, P, T); ctx.restore(); return; }
@@ -861,13 +906,13 @@ function drawTrace(ctx, tr, ax, P, T) {
     const Y = v => ax.ylog ? P.yPx(ax, v) : r.y + r.h - (v - y0) * ys, xs = r.w / (x1 - x0);
     const data = ch.data, del = ch.del;
     if (count <= 2 * W) {
-      ctx.beginPath(); let pen = false, dRun = 0;   // silinen kısa boşluklar (≤20 örnek) çizgiyle köprülenir; NaN ve uzun silinmiş aralıklar çizgiyi keser
+      const lp = new LinePen(ctx, count > 64 && fastPen(ctx, P, tr)); ctx.beginPath(); let pen = false, dRun = 0;   // silinen kısa boşluklar (≤20 örnek) çizgiyle köprülenir; NaN ve uzun silinmiş aralıklar çizgiyi keser
       for (let i = i0; i <= i1; i++) {
         const v = data[i];
         if (del && del[i]) { dRun++; continue; }
         if (!isFinite(v) || (ax.ylog && v <= 0)) { pen = false; dRun = 0; continue; }
         const x = r.x + (ch.t(i) - x0) * xs, y = Y(v);
-        if (!pen || dRun > 20) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+        if (!pen || dRun > 20) { lp.moveTo(x, y); pen = true; } else lp.lineTo(x, y);
         dRun = 0;
       }
       ctx.stroke();
@@ -880,20 +925,19 @@ function drawTrace(ctx, tr, ax, P, T) {
       // Görünümün hemen dışındaki komşu örneğe de bağlanılır (kenarlarda çizgi kopmasın).
       const cols = Math.floor(W), dt = (x1 - x0) / cols;
       const ok = i => i >= 0 && i < ch.n && !(del && del[i]) && isFinite(data[i]) && !(ax.ylog && data[i] <= 0);
-      ctx.beginPath(); let lastY = null, lastB = -1;
+      const cp = new ColPen(ctx, P, tr); let lastB = -1;
       const a0 = Math.ceil(ch.timeIdx(x0));
-      if (a0 > 0 && ok(a0 - 1)) { const px = r.x + (ch.t(a0 - 1) - x0) * xs; lastY = Y(data[a0 - 1]); ctx.moveTo(px, lastY); }
+      if (a0 > 0 && ok(a0 - 1)) { const px = r.x + (ch.t(a0 - 1) - x0) * xs; cp.from(px, Y(data[a0 - 1])); }
       for (let c = 0; c < cols; c++) {
         const a = Math.ceil(ch.timeIdx(x0 + c * dt)), b = Math.ceil(ch.timeIdx(x0 + (c + 1) * dt));
         const aa = Math.max(0, a), bb = Math.min(ch.n, b); if (bb <= aa) continue;
         lastB = bb;
-        if (!ch.minmax(aa, bb) || (ax.ylog && ch._mx <= 0)) { lastY = null; continue; }
+        if (!ch.minmax(aa, bb) || (ax.ylog && ch._mx <= 0)) { cp.cut(); continue; }
         const px = r.x + c + 0.5, ya = Y(ax.ylog && ch._mn <= 0 ? ch._mx : ch._mn), yb = Y(ch._mx);
-        if (lastY === null) { ctx.moveTo(px, ya); lastY = ya; }
-        if (Math.abs(lastY - ya) <= Math.abs(lastY - yb)) { ctx.lineTo(px, ya); ctx.lineTo(px, yb); lastY = yb; } else { ctx.lineTo(px, yb); ctx.lineTo(px, ya); lastY = ya; }
+        cp.col(px, ya, yb);
       }
-      if (lastY !== null && lastB >= 0 && ok(lastB)) ctx.lineTo(r.x + (ch.t(lastB) - x0) * xs, Y(data[lastB]));
-      ctx.stroke();
+      if (cp.last !== null && lastB >= 0 && ok(lastB)) cp.to(r.x + (ch.t(lastB) - x0) * xs, Y(data[lastB]));
+      cp.end();
     }
     if (ch.ref && P.refShow !== false) drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y);
   } else if (tr.bars) { // histogram çubukları
@@ -924,9 +968,11 @@ function drawTrace(ctx, tr, ax, P, T) {
       const yb = P.yPx(ax, 0); ctx.globalAlpha = 0.3; let run = null; const fillRun = () => { if (run && run.length > 1) { ctx.beginPath(); ctx.moveTo(run[0][0], yb); for (const [px, py] of run) ctx.lineTo(px, py); ctx.lineTo(run[run.length - 1][0], yb); ctx.closePath(); ctx.fill(); } run = null; };
       const st = Math.max(1, Math.floor(count / (2 * W))); for (let i = i0; i <= i1; i += st) { const v = y[i]; if (!isFinite(v) || (ax.xlog && x[i] <= 0)) { fillRun(); continue; } (run || (run = [])).push([P.xPx(ax, x[i]), P.yPx(ax, v)]); } fillRun(); ctx.globalAlpha = 1; ctx.beginPath();
     }
+    if (tr.dash) ctx.setLineDash(tr.dash);
     if (count <= 3 * W) {
-      let pen = false;
-      for (let i = i0; i <= i1; i++) { const v = y[i]; if (!isFinite(v) || (ax.ylog && v <= 0) || (ax.xlog && x[i] <= 0)) { pen = false; continue; } const px = P.xPx(ax, x[i]), py = P.yPx(ax, v); if (!pen) { ctx.moveTo(px, py); pen = true; } else ctx.lineTo(px, py); }
+      const lp = new LinePen(ctx, count > 64 && fastPen(ctx, P, tr)); let pen = false;
+      for (let i = i0; i <= i1; i++) { const v = y[i]; if (!isFinite(v) || (ax.ylog && v <= 0) || (ax.xlog && x[i] <= 0)) { pen = false; continue; } const px = P.xPx(ax, x[i]), py = P.yPx(ax, v); if (!pen) { lp.moveTo(px, py); pen = true; } else lp.lineTo(px, py); }
+      ctx.stroke();
     } else {
       // sütun başına min/max; örneği olmayan sütunlar çizgiyi kesmez (inceltmesiz çizimle aynı), NaN keser (brk).
       // Görünüm dışındaki komşu örneklere de bağlanılır.
@@ -940,13 +986,13 @@ function drawTrace(ctx, tr, ax, P, T) {
         if (gap) { brk[c] = 1; gap = false; }
         if (v < mn[c]) mn[c] = v; if (v > mx[c]) mx[c] = v;
       }
-      let lastY = null;
-      if (left >= 0) { lastY = P.yPx(ax, y[left]); ctx.moveTo(P.xPx(ax, x[left]), lastY); }
-      for (let c = 0; c < cols; c++) { if (mn[c] === Infinity) continue; const px = r.x + c + .5, ya = P.yPx(ax, mn[c]), yb = P.yPx(ax, mx[c]); if (lastY === null || brk[c]) { ctx.moveTo(px, ya); lastY = ya; } if (Math.abs(lastY - ya) <= Math.abs(lastY - yb)) { ctx.lineTo(px, ya); ctx.lineTo(px, yb); lastY = yb; } else { ctx.lineTo(px, yb); ctx.lineTo(px, ya); lastY = ya; } }
-      if (lastY !== null && right >= 0 && !rightGap) ctx.lineTo(P.xPx(ax, x[right]), P.yPx(ax, y[right]));
+      const cp = new ColPen(ctx, P, tr);
+      if (left >= 0) cp.from(P.xPx(ax, x[left]), P.yPx(ax, y[left]));
+      for (let c = 0; c < cols; c++) { if (mn[c] === Infinity) continue; const px = r.x + c + .5, ya = P.yPx(ax, mn[c]), yb = P.yPx(ax, mx[c]); if (brk[c]) cp.cut(); cp.col(px, ya, yb); }
+      if (cp.last !== null && right >= 0 && !rightGap) cp.to(P.xPx(ax, x[right]), P.yPx(ax, y[right]));
+      cp.end();
     }
-    if (tr.dash) ctx.setLineDash(tr.dash);
-    ctx.stroke(); ctx.setLineDash([]);
+    ctx.setLineDash([]);
     if (tr.peaks) { ctx.fillStyle = T.fg; ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; for (const p of tr.peaks) { const px = P.xPx(ax, p.x), py = P.yPx(ax, p.y); if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) continue; ctx.beginPath(); ctx.arc(px, py, 3, 0, 6.283); ctx.stroke(); const txt = fmtNum(p.x, 5) + ' Hz', w = ctx.measureText(txt).width; let ly = py - 7; const box = () => [px - w / 2, ly - 12, px + w / 2, ly + 2]; let b = box(), tries = 0; while (ax._lab.some(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])) && tries++ < 6) { ly -= 13; b = box(); } if (b[1] < r.y) continue; ax._lab.push(b); ctx.fillStyle = tr.color; ctx.fillText(txt, px, ly); } }
   }
 }

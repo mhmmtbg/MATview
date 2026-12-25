@@ -516,7 +516,7 @@ async function codeGather(src) {
     if (/\.mat$/.test(low)) continue;
     if (chans[lit]) continue; let c = null; try { c = resolveChannel(lit); } catch (_) { continue; }
     await ensureLoaded(c); const d = new Float64Array(c.data); if (c.del) for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN;
-    let time = null; if (c.g) { time = new Float64Array(d.length); for (let i = 0; i < d.length; i++) time[i] = c.t(i); }
+    let time = null; if (c.g || (c.offRef || (c.file && c.file.offRef) || {}).s) { time = new Float64Array(d.length); for (let i = 0; i < d.length; i++) time[i] = c.t(i); }
     chans[lit] = {data: d, fs: c.fs, time}; srcFor.push(c);
   }
   return {chans, names, mats, srcFor};

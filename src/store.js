@@ -326,23 +326,27 @@ function makeTimeMap(xs0, ys0, info) {
   const lerp = (A, B, v) => { const k = v <= A[0] ? 0 : v >= A[N - 1] ? N - 2 : seg(A, v), d = A[k + 1] - A[k]; return d > 0 ? B[k] + (B[k + 1] - B[k]) * (v - A[k]) / d : B[k]; };
   return Object.assign({xs: Xa, ys: Ya, yr: Float64Array.from(Y0), yc: Yc, kept: cc.ok, zoff: info.zero ? info.off : 0, unit: s0, n: N, drop: bad + cc.glitch, outliers: cc.glitch, resets: cc.resets, bitJumps: cc.bitJumps, lost: cc.lost, slope: m, fwd: x => lerp(Xa, Ya, x), inv: y => lerp(Ya, Xa, y)}, info);
 }
+// Dosyanın zaman ofseti (s): dosyanın ve ondan aynı zamanla türetilen kanalların paylaştığı küçük nesne {s}
+function offRefOf(f) { return f && !f.derived ? f.offRef || (f.offRef = {s: 0}) : null; }
+const fileOff = f => f && f.offRef ? f.offRef.s : 0;
 class Channel {
   constructor(o) {
     Object.assign(this, {t0: 0, data: null, del: null, delCount: 0, pyr: null, derived: false, g: null, spp: 1, Tpkt: 1, dtS: 1, loading: null, uid: Channel.seq++}, o);
   }
   get fs() { return this.g ? this.spp / this.Tpkt : 1 / this.dtS; }
   setFs(fs) { if (this.g) this.Tpkt = this.spp / fs; else this.dtS = 1 / fs; }
-  copyTiming(o) { this.t0 = o.t0; this.g = o.g; this.spp = o.spp; this.Tpkt = o.Tpkt; this.dtS = o.dtS; this.tmap = o.tmapOf(); }
+  copyTiming(o) { this.t0 = o.t0; this.g = o.g; this.spp = o.spp; this.Tpkt = o.Tpkt; this.dtS = o.dtS; this.tmap = o.tmapOf(); this.offRef = o.offRef || offRefOf(o.file); }
   tmapOf() { return this.tmap || (this.file && this.file.tmap) || null; }
   // dosyaya "zaman ekseni olarak kullan" ile bir parametrenin zamanı verildiyse (file.tmap): eski zaman → yeni zaman
-  t(i) { const M = this.tmap || (this.file && this.file.tmap); return M ? M.fwd(this.tRaw(i)) : this.tRaw(i); }
+  // zaman = (eşleme varsa) fwd(ham) + dosyanın ofseti; ofset eşlemeyi değiştirmez (bkz. timeOffsetSet)
+  t(i) { const F = this.file, M = this.tmap || (F && F.tmap), R = this.offRef || (F && F.offRef), t = M ? M.fwd(this.tRaw(i)) : this.tRaw(i); return R ? t + R.s : t; }
   tRaw(i) {
     if (!this.g) return this.t0 + i * this.dtS;
     let k = Math.floor(i / this.spp); const L = this.g.length; if (k >= L) k = L - 1; if (k < 0) k = 0;
     return this.t0 + (this.g[k] + (i - k * this.spp) / this.spp) * this.Tpkt;
   }
   timeIdx(t) {
-    const M = this.tmap || (this.file && this.file.tmap); if (M) t = M.inv(t);
+    const F = this.file, R = this.offRef || (F && F.offRef), M = this.tmap || (F && F.tmap); if (R) t -= R.s; if (M) t = M.inv(t);
     t -= this.t0; if (!this.g) return t / this.dtS;
     const g = this.g, pp = t / this.Tpkt; if (pp <= g[0]) return (pp - g[0]) * this.spp;   // ilk örnekten önce: tRaw'ın tersi (g[0] ≠ 0 olabilir)
     let lo = 0, hi = g.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (g[m] <= pp) lo = m; else hi = m - 1; }
@@ -390,6 +394,15 @@ class Channel {
     }
     this._mn = lo; this._mx = hi; return lo <= hi;
   }
+  // [a, b) toplamı, kareler toplamı ve sayısı (silinen / NaN hariç): 4096'lık blokların toplamları saklanır (Grms her kaydırmada yeniden hesaplanır)
+  sums(a, b) {
+    const d = this.data, del = this.del, B = 4096; let s = 0, s2 = 0, c = 0;
+    const run = (i, e) => { for (; i < e; i++) { const v = d[i]; if ((del && del[i]) || !isFinite(v)) continue; s += v; s2 += v * v; c++; } };
+    const ba = Math.ceil(a / B), bb = Math.floor(b / B); if (bb - ba < 4) { run(a, b); return [s, s2, c]; }
+    if (!this.pyr) this.buildPyr(); const P = this.pyr;
+    if (!P.sm) { const nb = Math.floor(this.n / B), m = P.sm = new Float64Array(nb * 3); for (let k = 0; k < nb; k++) { s = s2 = c = 0; run(k * B, k * B + B); m[k * 3] = s; m[k * 3 + 1] = s2; m[k * 3 + 2] = c; } s = s2 = c = 0; }
+    run(a, ba * B); const m = P.sm; for (let k = ba; k < bb; k++) { s += m[k * 3]; s2 += m[k * 3 + 1]; c += m[k * 3 + 2]; } run(bb * B, b); return [s, s2, c];
+  }
   // silinen indeksleri maskele; gerçekten yeni silinenleri döndürür
   applyDelete(idx) {
     if (!this.del) this.del = new Uint8Array(this.n);
@@ -403,7 +416,7 @@ class Channel {
     for (let k = 0; k < idx.length; k++) { const i = idx[k]; if (del[i]) { del[i] = 0; out.push(i); blocks.add((i / PYR_B) | 0); } }
     this.delCount -= out.length; this._fixBlocks(blocks); return Uint32Array.from(out);
   }
-  _fixBlocks(blocks) { if (!this.pyr) return; const qs = new Set(); for (const b of blocks) { this._blk(b, this.pyr.mn, this.pyr.mx); qs.add((b / PYR_B) | 0); } for (const q of qs) this._blk2(q); }
+  _fixBlocks(blocks) { if (!this.pyr) return; this.pyr.sm = null; const qs = new Set(); for (const b of blocks) { this._blk(b, this.pyr.mn, this.pyr.mx); qs.add((b / PYR_B) | 0); } for (const q of qs) this._blk2(q); }
 }
 Channel.seq = 1;
 

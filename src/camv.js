@@ -33,8 +33,9 @@ const CAMV = (() => {
     let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (xs[m] <= x) a = m; else b = m; }
     const d = xs[b] - xs[a]; return d > 0 ? ys[a] + (ys[b] - ys[a]) * (x - xs[a]) / d : ys[a];
   }
-  const vToT = (v, x) => v.sync ? interp(v.sync.vid, v.sync.tel, x) : x + (v.t0 || 0);
-  const tToV = (v, t) => v.sync ? interp(v.sync.tel, v.sync.vid, t) : t - (v.t0 || 0);
+  const off = () => cur ? fileOff(cur.f) : 0;   // dosyanın zaman ofseti kamerasını da kaydırır
+  const vToT = (v, x) => (v.sync ? interp(v.sync.vid, v.sync.tel, x) : x + (v.t0 || 0)) + off();
+  const tToV = (v, t) => v.sync ? interp(v.sync.tel, v.sync.vid, t - off()) : t - off() - (v.t0 || 0);
   const audioOn = () => !!(S.audio && S.audio.buf && !S.audio.stopped);
   function clearHead() { if (mine && !audioOn()) { S.plot.playhead = null; S.plot.invalidate(); } mine = false; }
   function tick() {

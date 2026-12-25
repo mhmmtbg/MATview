@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.95', d: 'Titreşim gibi yoğun verilerde akıcı gezinme ve zamana ofset ekleme', items: [
+    'Yoğun (titreşim) kanallar çok daha hızlı çizilir: ekran ölçeği %125 / %150 olan bilgisayarlarda ve telefonlarda kaydırma, yakınlaştırma ve arayüz takılmaz. Çizilen veri ve SVG / PNG çıktıları aynıdır; telemetri şekillerinde de geçerli',
+    'Lejanttaki Grms (görünen aralık) büyük kanallarda her kaydırmada baştan hesaplanmaz',
+    'Zamana ofset ekle: dosyaya ya da kanala sağ tık (telefonda basılı tutma) → dosyanın tüm kanallarının zamanına sabit saniye eklenir. Zaman ekseni eşlemesi varsa korunur, ofset üstüne eklenir; iki imleç arasındaki fark tek düğmeyle ofset yapılabilir',
+    '“Bu kanalı dosyanın zaman ekseni yap” penceresine de Ofset alanı eklendi. Ofset türetilmiş kanallara, kameraya, dışa aktarmaya ve oturum dosyasına da yansır']},
   {v: '2.94', d: 'Telefonda klavye kısayollarının yerine grafiğin altında işlem çubuğu', items: [
     'Kutu / kement ile nokta seçince altta düğmeler çıkar: Sil, Geri getir (silinmiş nokta seçildiyse), Buraya yakınlaş, Seçimi kaldır; seçim yokken Kutu / Kement, Geri al, Yinele, Silinenler',
     'İmleç: İmleç ekle, seçili imleci sil, Adlandır, Araya yakınlaş, Hepsini sil · Yakınlaştırma: Yaklaş, Uzaklaş, Önceki, Sığdır · İzleme: Çizgileri kaldır, Kapat. Zaman, Spektrum ve Dağılım görünümlerinde ve telemetri şekillerinde',

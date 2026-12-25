@@ -49,7 +49,7 @@ async function timeDiagReport(f, opt) {
     'Biçim: ' + (m.h5 ? 'MAT v7.3 (HDF5)' : 'MAT v5') + (m.lazy ? ' · büyük dosya (parça parça okunuyor)' : '') + (vars.some(v => v.compressed) ? ' · sıkıştırılmış öğeler var' : ''),
     'Değişken: ' + vars.length + ' (sayısal ' + vars.filter(v => v.numeric).length + ', yapı/hücre ' + vars.filter(v => !v.numeric && v.top == null).length + ', yapı içi alan ' + vars.filter(v => v.top != null).length + ')',
     'Kanal: ' + f.channels.length + ' · varsayılan hız ' + fmtNum(f.baseFs, 6) + ' Hz · temel uzunluk ' + (f.baseN || '—'),
-    f.tmap ? 'ZAMAN EKSENİ: kanal ' + an(f.tmap.src) + ' × ' + f.tmap.scale + (f.tmap.off ? ' (ilk değer 0)' : '') + ' · ' + f.tmap.n + ' eşleme noktası, ' + f.tmap.drop + ' atlanan değer, ' + (f.tmap.wraps || 0) + ' taşma açıldı, ' + (f.tmap.resets || 0) + ' sıfırlanma / sıçrama köprülendi, eğim ' + fmtNum(f.tmap.slope, 6) + ' s/s' : 'Zaman ekseni: dosyanın kendi zamanı', '');
+    f.tmap ? 'ZAMAN EKSENİ: kanal ' + an(f.tmap.src) + ' × ' + f.tmap.scale + (f.tmap.off ? ' (ilk değer 0)' : '') + ' · ' + f.tmap.n + ' eşleme noktası, ' + f.tmap.drop + ' atlanan değer, ' + (f.tmap.wraps || 0) + ' taşma açıldı, ' + (f.tmap.resets || 0) + ' sıfırlanma / sıçrama köprülendi, eğim ' + fmtNum(f.tmap.slope, 6) + ' s/s' : 'Zaman ekseni: dosyanın kendi zamanı', ...(fileOff(f) ? ['Zaman ofseti: ' + offTxt(fileOff(f))] : []), '');
   // zaman vektörleri: ada göre zaman olan ya da bir kanala bağlanan
   const used = new Map(); for (const c of f.channels) if (c.tvi != null) { const k = String(c.tvi).split('*')[0]; used.set(+k, (used.get(+k) || 0) + 1); }
   const leaf = v => v.top ? v.name.slice(v.top.length + 1) : v.name;
@@ -389,7 +389,7 @@ async function tlmDiagReport(f, opt) {
     'Birim ve parametre adları gizlidir (A1, A2 …). Ölçüm değeri yoktur' + (opt.cursors ? '; imleç noktalarında yalnız çerçeve no / sayaç / zaman değerleri vardır.' : '.'), '');
   const rowT = ui => { let p = f.tlm.rowT.get(ui); if (!p) { p = cl.request('rowt', {sid: ss.id, u: ui}).then(r => r.v); f.tlm.rowT.set(ui, p); } return p; };
   L.push('== Kayıt ==', 'Çözülen çerçeve: ' + fmtCnt(ss.frames) + ' · zaman aralığı (kayıplar dahil): ' + fmtCnt(ss.span) + ' çerçeve = ' + sec(ss.span * T),
-    (f.tmap ? '' : 'ZAMAN EKSENİ: yok — MATView zamanı çözücü zamanıdır (“Bu kanalı dosyanın zaman ekseni yap” bu oturumda uygulanmamış)\n') +
+    (f.tmap ? '' : 'ZAMAN EKSENİ: yok — MATView zamanı çözücü zamanıdır (“Bu kanalı dosyanın zaman ekseni yap” bu oturumda uygulanmamış)\n') + (fileOff(f) ? 'Zaman ofseti: ' + offTxt(fileOff(f)) + ' (MATView zamanına eklenir)\n' : '') +
     (D.cntFixOn != null ? 'Çözücü ayarları: bozuk sayaç değerlerini kayıp sayma ' + (D.cntFixOn ? 'AÇIK' : 'KAPALI') + ' · uzun bozuk / donmuş kesimlere dayanıklı ayıklama ' + (D.cntRobustOn ? 'AÇIK' : 'KAPALI') + (D.cntUnreliable ? ' — SAYAÇ ÇOK BOZUK (~%' + D.cntUnreliable + ' tutarsız): ayıklama uygulanmadı, ham sayaç kuralı kullanıldı' : '') + '\n' : '') +
     (f.tmap ? 'ZAMAN EKSENİ: parametre ' + an(f.tmap.src) + ' × ' + f.tmap.scale + (f.tmap.off ? ' (ilk değer 0)' : '') + ' · ' + f.tmap.n + ' eşleme noktası, ' + f.tmap.drop + ' atlanan değer' + (f.tmap.resets != null ? ' · ' + f.tmap.resets + ' geri gitme (süreklilik), ' + (f.tmap.bitJumps || 0) + ' bit hatası sıçraması (2^b, zaman sayılmadı), ileri boşluk toplamı ' + sec((f.tmap.lost || 0) * (f.tmap.unit || 1) / (f.tmap.scale || 1)) : '') + ' (aşağıdaki süre / zamanlar sayaç zamanıdır; imleç noktalarındaki MATView zamanı eşlenmiş zamandır)\n' : '') +
     'Çerçeve periyodu: ' + num(T * 1000) + ' ms (' + hz(1 / T) + ')' + (D.periodSet === false ? ' — Ayarlar’da tanımlı değil, VARSAYILAN 10 ms kullanıldı' : ''),
@@ -556,19 +556,53 @@ function timeAxisDlg(ch) {
     for (let i = st; i < n; i += st) { const dx = ch.tRaw(i) - ch.tRaw(i - st), dy = Number(d[i]) - Number(d[i - st]); if (dx > 0 && isFinite(dy)) sl.push(dy / dx); }
     sl.sort((a, b) => a - b); const m = sl.length ? sl[sl.length >> 1] : NaN;
     const sug = Number(mxSuggestScale(m).toPrecision(10)), clk = m > 0 ? (1 / sug >= 1e6 ? fmtNum(1 / sug / 1e6, 6) + ' MHz' : 1 / sug >= 1e3 ? fmtNum(1 / sug / 1e3, 6) + ' kHz' : fmtNum(1 / sug, 6) + ' Hz') : '';
-    const sc = h('input', {type: 'number', step: 'any', value: sug, style: 'width:10em'}), om = selIn('taOff', [['raw', 'Değerin kendisi (ör. açılıştan beri geçen süre)'], ['zero', 'İlk değer 0 olsun']], 'raw');
+    const sc = h('input', {type: 'number', step: 'any', value: sug, style: 'width:10em'}), of = h('input', {type: 'number', step: 'any', value: fileOff(f), id: 'taAdd', style: 'width:10em'}), om = selIn('taOff', [['raw', 'Değerin kendisi (ör. açılıştan beri geçen süre)'], ['zero', 'İlk değer 0 olsun']], 'raw');
     const body = h('div', null,
       h('div', {class: 'note'}, `“${ch.name}” dosyanın zaman ekseni olur: ${f.name} içindeki tüm kanallar bu parametrenin aynı andaki değerine göre zamanlanır (MATLAB’de bu parametreyle çizmek gibi).`),
       h('div', {class: 'note'}, isFinite(m) ? `Değer, şimdiki zamana göre saniyede ${fmtNum(m, 6)} artıyor (≈ ${clk} saat); önerilen ölçek ${sug} s (zaman = değer × ölçek). İşaretsiz sayaç taşmaları (ör. 32 bit) kendiliğinden açılır.` : 'Parametrenin değeri artmıyor; zaman olarak kullanılamayabilir.'),
-      fr('Ölçek (s / birim)', sc), fr('Başlangıç', om));
+      fr('Ölçek (s / birim)', sc), fr('Başlangıç', om), fr('Ofset (s)', of),
+      h('div', {class: 'note'}, 'Ofset, eşleme kurulduktan sonra zamana eklenir (+ sağa, − sola kaydırır); eşlemeyi değiştirmez. Sonradan “Zamana ofset ekle…” ile de değiştirilebilir.'));
     modal('Zaman ekseni olarak kullan', body, [{t: 'Uygula', primary: true, fn: () => {
       const k = parseFloat(String(sc.value).replace(',', '.')); if (!(k > 0)) { toast('Ölçek pozitif olmalı'); return false; }
+      const add = offParse(of.value); if (add == null) { toast('Ofset sayı olmalı'); return false; }
       busy('Zaman ekseni kuruluyor…', async () => {
-        const M = await timeFromChannel(ch, k, sv('taOff')); f.tmap = M;
+        const M = await timeFromChannel(ch, k, sv('taOff')); f.tmap = M; timeOffsetSet(f, add, true);
         S.plot.fitAll(true); refreshAll(); renderTree();
-        toast(`${f.name}: zaman ekseni “${ch.name}” × ${k} (${fmtCnt(M.n)} nokta${M.drop ? ', ' + fmtCnt(M.drop) + ' bozuk değer atlandı' : ''}${M.wraps ? ', ' + M.wraps + ' taşma açıldı' : ''}${M.resets ? ', ' + M.resets + ' sıfırlanma / sıçrama köprülendi' : ''})`, 9000, {t: 'Geri al', fn: () => timeAxisReset(f)});
+        toast(`${f.name}: zaman ekseni “${ch.name}” × ${k} (${fmtCnt(M.n)} nokta${M.drop ? ', ' + fmtCnt(M.drop) + ' bozuk değer atlandı' : ''}${M.wraps ? ', ' + M.wraps + ' taşma açıldı' : ''}${M.resets ? ', ' + M.resets + ' sıfırlanma / sıçrama köprülendi' : ''}${add ? ', ofset ' + offTxt(add) : ''})`, 9000, {t: 'Geri al', fn: () => timeAxisReset(f)});
       });
     }}, {t: 'Vazgeç'}]);
   });
+}
+/* ---------- Zamana ofset ekleme ----------
+   Dosyanın tüm kanallarının zamanına sabit saniye eklenir. Zaman ekseni eşlemesi varsa ona dokunulmaz: ofset eşlenmiş zamanın
+   üstüne eklenir. Değer mutlaktır (0 = ofset yok). Aynı dosyadan türetilen kanallar ve kamera kaydı birlikte kayar. */
+const offTxt = s => (s > 0 ? '+' : '') + fmtNum(s, 9) + ' s';
+function offParse(v) { v = String(v).trim().replace(',', '.'); if (v === '') return 0; const x = Number(v); return isFinite(x) ? x : null; }
+function timeOffsetSet(f, s, quiet) {
+  const R = offRefOf(f); if (!R) return 0; const d = s - R.s; R.s = s; if (!d) return 0;
+  // penceresi / hızı farklı türetilmiş kanallar başlangıç zamanını kopyalamıştır: onlar da aynı kadar kayar
+  for (const c of (S.derived && S.derived.channels) || []) if (!c.offRef && c.srcOff === R) c.t0 += d;
+  const mine = ch => ch && (ch.file === f || ch.offRef === R || ch.srcOff === R);
+  for (const c of S.plot.cursors) if (c.tr && mine(c.tr.ch)) c.x += d;
+  if (S.plot.sel) S.plot.clearSelection();
+  if (quiet) return d;
+  // görünüm korunur; kayan veri ekranın dışında kaldıysa sığdırılır
+  const seen = S.plot.axes.some(ax => ax.traces.some(t => t.ch && t.ch.data && t.ch.t(0) < ax.xlim[1] && t.ch.t(t.ch.n - 1) > ax.xlim[0]));
+  if (!seen) S.plot.fitAll(true); S.plot.invalidate(); refreshAll(); renderCursorPanel(S.plot); return d;
+}
+function timeOffsetDlg(f) {
+  if (!f || f.derived || !f.channels.length) return; const old = fileOff(f), c0 = f.channels.find(c => c.data) || f.channels[0];
+  const inp = h('input', {type: 'number', step: 'any', value: old, id: 'toVal', style: 'width:11em'}), set = v => { inp.value = +v.toPrecision(12); }, cur = () => offParse(inp.value) || 0;
+  const cs = S.plot.cursors, q = [btn('İlk örnek 0 s olsun', () => set(old - c0.t(0))), btn('Ofseti kaldır', () => set(0))];
+  if (cs.length > 1) q.unshift(btn(`${S.plot.cursorName(0)} → ${S.plot.cursorName(1)} (${offTxt(cs[1].x - cs[0].x)})`, () => set(old + cs[1].x - cs[0].x)));
+  const step = v => btn((v > 0 ? '+' : '−') + String(Math.abs(v)).replace('.', ','), () => set(cur() + v));
+  modal('Zamana ofset ekle', h('div', null,
+    h('div', {class: 'note'}, `${f.name}: tüm kanalların zamanına bu kadar saniye eklenir (+ sağa, − sola kaydırır). Veri değerleri değişmez.` + (f.tmap ? ` Zaman ekseni eşlemesi (“${f.tmap.src}”) korunur, ofset onun üstüne eklenir.` : '')),
+    fr('Ofset (s)', inp), h('div', {class: 'btns'}, ...[-1, -0.1, -0.01, 0.01, 0.1, 1].map(step)), h('div', {class: 'btns'}, ...q),
+    h('div', {class: 'note'}, cs.length > 1 ? 'İmleç düğmesi: bu dosyadaki olay birinci imleçte, eşleşmesi gereken an ikinci imleçteyse ikisini çakıştırır.' : 'İpucu: başka bir kayıtla çakıştırmak için birinci imleci bu dosyadaki olaya, ikinci imleci diğer kayıttaki aynı olaya koyup bu pencereyi açın; farkı tek düğmeyle ekler.')),
+  [{t: 'Uygula', primary: true, fn: () => {
+    const v = offParse(inp.value); if (v == null) { toast('Ofset sayı olmalı'); return false; }
+    timeOffsetSet(f, v); renderTree(); toast(f.name + (v ? ': zaman ofseti ' + offTxt(v) : ': zaman ofseti yok'), 7000, v === old ? null : {t: 'Geri al', fn: () => { timeOffsetSet(f, old); renderTree(); }});
+  }}, {t: 'Vazgeç'}]);
 }
 function timeAxisReset(f) { if (!f || !f.tmap) return; f.tmap = null; S.plot.fitAll(true); refreshAll(); renderTree(); toast(f.name + ': dosyanın kendi zamanına dönüldü'); }

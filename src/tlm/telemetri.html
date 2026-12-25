@@ -9112,11 +9112,13 @@ function drawChart(c, now) {
   data.forEach(function (h, j) {
     var col = seriesColor(j);
     g.strokeStyle = col; g.lineWidth = 1.6; g.lineJoin = 'round'; g.beginPath();
+    // yoğun, dik çizgi kısa parçalarla boyanır: tek parça çizgi %100'den büyük ekran ölçeğinde çok yavaş boyanıyor (plot.js LinePen)
+    var ln = 0, ink = 0, lx = 0, ly = null, lineTo = function (x, y) { g.lineTo(x, y); if (ly !== null) ink += Math.abs(y - ly); if (++ln >= 16 && ink > 400) { g.stroke(); g.beginPath(); g.moveTo(lx, ly); g.lineTo(x, y); ln = 0; ink = 0; } lx = x; ly = y; }, moveTo = function (x, y) { g.moveTo(x, y); lx = x; ly = y; };
     // görünür aralık ve kenardaki birer nokta; piksel başına çok nokta varsa her piksel sütununda ilk/en küçük/en büyük/son çizilir
     var q0 = Math.max(0, rng[j][0] - 1), q1 = Math.min(h.t.length, rng[j][1] + 1), started = false, q;
     if (q1 - q0 > pw * 3) {
       var cx = null, f = 0, l = 0, lo2 = 0, hi2 = 0;
-      var flush = function () { if (cx === null) return; var yf = Y(f); if (!started) { g.moveTo(cx, yf); started = true; } else g.lineTo(cx, yf); if (lo2 !== f) g.lineTo(cx, Y(lo2)); if (hi2 !== lo2) g.lineTo(cx, Y(hi2)); g.lineTo(cx, Y(l)); };
+      var flush = function () { if (cx === null) return; var yf = Y(f); if (!started) { moveTo(cx, yf); started = true; } else lineTo(cx, yf); if (lo2 !== f) lineTo(cx, Y(lo2)); if (hi2 !== lo2) lineTo(cx, Y(hi2)); lineTo(cx, Y(l)); };
       for (q = q0; q < q1; q++) {
         var v2 = h.v[q];
         if (!isNum(v2)) { flush(); cx = null; started = false; continue; }
@@ -9130,7 +9132,7 @@ function drawChart(c, now) {
         var v = h.v[q];
         if (!isNum(v)) { started = false; continue; }
         var px = X(h.t[q]), py = Y(v);
-        if (!started) { g.moveTo(px, py); started = true; } else g.lineTo(px, py);
+        if (!started) { moveTo(px, py); started = true; } else lineTo(px, py);
       }
     }
     g.stroke();
