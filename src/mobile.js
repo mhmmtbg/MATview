@@ -84,7 +84,9 @@ function actItems() {
     return {txt: !n ? 'İmleç koymak için grafiğe dokunun' : P.addCur ? 'Yeni imleç için grafiğe dokunun' : n + ' imleç · taşımak için tutup sürükleyin', it};
   }
   if (P.mode === 'zoom') return {txt: 'Kutu çizin ya da dokunun: yakınlaşır', it: [{t: 'Yaklaş', ic: 'zin', fn: () => P.zoomIn()}, {t: 'Uzaklaş', ic: 'zout', fn: () => P.zoomOut()}, {t: 'Önceki', ic: 'back', fn: () => viewHist(-1)}, fit, done]};
-  if (P.crosshair) return {txt: 'İzleme: çizgi sabitlemek için grafiğe dokunun', it: [...(P.xpins.length ? [{t: 'Çizgileri kaldır', ic: 'clear', fn: () => { P.xpins = []; P.invalidate(); actBar(); }}] : []), {t: 'İzlemeyi kapat', ic: 'xhair', fn: () => toggleCrosshair(false)}]};
+  if (P.crosshair && P.pinSel) { const q = P.pinSel; return {txt: 'İzleme kutusu · taşımak için sürükleyin', it: [{t: 'Bu kutuyu sil', ic: 'del', cls: 'danger', fn: () => P.hidePinBox(q.ax, q.xp)},
+    {t: 'Çizgiyi kaldır', ic: 'clear', fn: () => { P.xpins = P.xpins.filter(x => x !== q.xp); P._pinDrop(q.xp); P.invalidate(); actBar(); }}, {t: 'Bitti', ic: 'check', fn: () => { P.pinSel = null; P.invalidate(); actBar(); }}]}; }
+  if (P.crosshair) return {txt: 'İzleme: çizgi sabitlemek için grafiğe dokunun', it: [...(P.xpins.length ? [{t: 'Çizgileri kaldır', ic: 'clear', fn: () => { pinsClear(P); actBar(); }}, ...(P.axes.some(a => a.pins && a.pins.size) ? [{t: 'Kutuları sıfırla', ic: 'undo', fn: () => P.resetPinBoxes()}] : [])] : []), {t: 'İzlemeyi kapat', ic: 'xhair', fn: () => toggleCrosshair(false)}]};
   return null;
 }
 function actBar() {

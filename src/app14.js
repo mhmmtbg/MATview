@@ -6,9 +6,10 @@ function viewHist(dir) {
   updHistBtns();
 }
 function updHistBtns() { const P = curPlot(); const b = $('#tb-back'), f = $('#tb-fwd'); if (b) b.disabled = !P || !P.hist.back.length; if (f) f.disabled = !P || !P.hist.fwd.length; }
+function pinsClear(P) { P.xpins = []; P.pinSel = P._pinHot = P.pinUndo = null; for (const a of P.axes) a.pins = null; P.invalidate(); }
 function toggleCrosshair(on) {
   const v = on == null ? !S.plot.crosshair : !!on;
-  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; if (!v) { P.hoverX = null; P.xpins = []; } P.invalidate(); }
+  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; if (!v) { P.hoverX = null; pinsClear(P); } P.invalidate(); }
   try { localStorage.setItem('mv.xhair', v ? '1' : '0'); } catch (_) {}
   const b = $('#tb-xhair'); if (b) b.classList.toggle('on', v); actBar();
   if (on == null) toast(v ? 'Senkron dikey izleme açık (X) — grafiğe tıklayınca o konuma çizgi sabitlenir; sabit çizgiler dışa aktarmada görünür' : 'Senkron dikey izleme kapalı (X)', v ? 3500 : 1500);
@@ -129,7 +130,7 @@ function cpanRename(P, k) {
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
     try { const sn = localStorage.getItem('mv.snap'); if (sn) setSnap(sn); if (localStorage.getItem('mv.xhair') === '1') toggleCrosshair(true); } catch (_) {}
     if (typeof switchView === 'function') { const sw = switchView; switchView = function (v) { const r = sw.apply(this, arguments); try { cpanAll(); } catch (_) {} return r; }; }
-    for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { const oc = P.onChange; P.onChange = k => { oc(k); if (k === 'view') updHistBtns(); if (k === 'pin') toast(P.xpins.length ? `İzleme çizgisi: ${P.xpins.length} sabit (dışa aktarmada görünür · çizgiye tıklayınca kalkar · İzleme kapanınca hepsi kalkar)` : 'Sabit izleme çizgisi kaldırıldı', 2500); if (k === 'cursor' && P !== S.plot) renderCursorPanel(P); }; }
+    for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { const oc = P.onChange; P.onChange = k => { oc(k); if (k === 'view') updHistBtns(); if (k === 'pin') toast(P.xpins.length ? `İzleme çizgisi: ${P.xpins.length} sabit (dışa aktarmada görünür · kutular sürüklenir, ✕ yalnız o grafikteki kutuyu siler · çizgiye tıklayınca kalkar)` : 'Sabit izleme çizgisi kaldırıldı', 2500); if (/^pin/.test(k || '')) { actBar(); if (k === 'pinbox' || k === 'pinline') toast(k === 'pinbox' ? 'Bu alt grafikteki izleme kutusu silindi' : 'İzleme çizgisi kaldırıldı', 5000, {t: 'Geri al', fn: () => P.undoPinBox()}); } if (k === 'cursor' && P !== S.plot) renderCursorPanel(P); }; }
     updHistBtns();
   }, 0));
 })();
@@ -278,6 +279,27 @@ function legendMenu(anchor) {
       h('div', {class: 'pmnote'}, 'Lejantın üzerine gelince üstünde beliren ▾ katlar, ⋯ ile sürüklenir. Kısa ad kanal yolunun son parçasıdır (çakışırsa gerektiği kadar uzatılır); tam ad satırın üzerinde görünür. Katlı lejant PNG / SVG çıktısına girmez.')];
   });
 }
+/* Yazı boyutu: eksen adı, eksen değerleri, başlık, kutular. Zaman, Spektrum, Dağılım, Spektrogram ve kod figürlerinde; ekranda ve çıktıda */
+const FZ_PRE = [['Normal', {lab: 11, tick: 11, title: 12, box: 11}], ['Rapor', {lab: 18, tick: 16, title: 18, box: 15}], ['Çok büyük', {lab: 26, tick: 22, title: 26, box: 20}]];
+function fzApply() {
+  try { localStorage.setItem('mv.fz', JSON.stringify(FZ)); } catch (_) {}
+  for (const P of [S.plot, S.specPlot, S.xyPlot, S.specView]) if (P) { if (P._ov) P._ov._sig = ''; P.invalidate(); }
+  if (S.view === 'fig' && CODE.figs.length) renderFigure();
+}
+function fzLoad() { try { const o = JSON.parse(localStorage.getItem('mv.fz') || 'null'); if (o) { for (const k of ['lab', 'tick', 'title', 'box']) if (o[k] >= 8 && o[k] <= 40) FZ[k] = +o[k]; FZ.bold = !!o.bold; } } catch (_) {} }
+function fontMenu(anchor) {
+  popOpen(anchor, 'Grafik yazı boyutu', render => {
+    const set = o => { Object.assign(FZ, o); fzApply(); render(); };
+    const row = (label, k, L) => { if (!L.includes(FZ[k])) L = L.concat(FZ[k]).sort((a, b) => a - b); return pmRow(label, pmSeg(L.map(v => [v, String(v)]), FZ[k], v => set({[k]: +v}))); };
+    const pre = FZ_PRE.find(([, o]) => Object.keys(o).every(k => o[k] === FZ[k])), T = S.view === 'sgram' ? S.specView : curPlot(), W = T && T.W || 0;
+    const pt = v => (v / W * 160 / 0.3528).toFixed(1).replace('.', ',');
+    return [
+      pmRow('Hazır', pmSeg(FZ_PRE.map(([n]) => [n, n]), pre ? pre[0] : '', v => set(FZ_PRE.find(q => q[0] === v)[1]))),
+      row('Eksen adı', 'lab', [11, 14, 18, 22, 26]), row('Eksen sayıları', 'tick', [11, 13, 16, 19, 22]), row('Başlık', 'title', [12, 15, 18, 22, 26]), row('İmleç / izleme', 'box', [11, 13, 15, 18, 20]),
+      h('label', {class: 'pmchk'}, h('input', {type: 'checkbox', checked: FZ.bold, onchange: e => set({bold: e.target.checked})}), 'Eksen adları kalın'),
+      h('div', {class: 'pmnote'}, (W ? `Bu grafik 16 cm genişlikte bir rapora konunca eksen adı yaklaşık ${pt(FZ.lab)}, sayılar ${pt(FZ.tick)} punto olur. ` : '') + 'Ekranda ve PNG / SVG / pano / rapor çıktısında geçerlidir. Lejant boyutu “Lejant” menüsündedir.')];
+  });
+}
 function layoutSave(P) { try { localStorage.setItem('mv.layout', JSON.stringify({cols: P.cols || 'auto', cellW: P.cellW || null, cellH: P.cellH || null, sync: !!P.syncSize})); } catch (_) {} }
 function sizeUISync(P) { const m = $('#popm'); if (m && m._size && m._render) m._render(); }
 function sizeMenu(anchor) {
@@ -306,6 +328,7 @@ function fitBar(el) {
 (function () {
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
     try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; P.lgFull = !!o.full; P.dtStyle = o.dt || 'mat'; P.curLine = !!o.cl; } } catch (_) {}
+    fzLoad(); for (const P of [S.plot, S.specPlot, S.xyPlot, S.specView]) if (P) P.invalidate();
     try { const o = JSON.parse(localStorage.getItem('mv.layout') || 'null'); if (o && S.plot) { S.plot.cols = o.cols || 'auto'; S.plot.cellW = o.cellW || null; S.plot.cellH = o.cellH || null; S.plot.syncSize = !!o.sync; S.plot.invalidate(); } } catch (_) {}
     // araç satırları tek satır: önce yazılar gizlenir (compact), yetmezse sondan başlayarak "⋯" menüsüne; sayfa yakınlaştırması kapalı
     MVUI.noZoom(window); MVUI.touch(window);
@@ -333,7 +356,7 @@ function cpanExportModel(P) {
 }
 // ctx: CanvasRenderingContext2D ya da SvgCtx; (0,0) tablonun sol üstü; dönen: kullanılan yükseklik
 function cpanDrawTable(ctx, W, T, m) {
-  const pad = 10, rh = 16, F = '11px system-ui,sans-serif', FB = '600 11px system-ui,sans-serif';
+  const pad = 10, rh = Math.round(16 * FZ.box / 11), F = fzBox(), FB = fzBox(true);
   ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   ctx.strokeStyle = T.grid; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, .5); ctx.lineTo(W - pad, .5); ctx.stroke();
   let y = 6 + rh / 2; ctx.font = FB; ctx.fillStyle = T.fg; ctx.fillText('İmleçler', pad, y); y += rh + 2;

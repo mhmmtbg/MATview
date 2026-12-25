@@ -46,7 +46,7 @@ function buildTraces() {
 }
 function applyXlim() { const ax = activeAxes(); if (!ax) return; S.plot.setXlim(ax, num('xmin'), num('xmax')); S.plot.invalidate(); syncLimits(); }
 function clearPlot() {
-  S.plot.axes.slice().forEach(a => S.plot.removeAxes(a)); S.plot.active = null; S.colorIdx = 0; S.plot.xpins = []; if (S.specPlot) S.specPlot.xpins = [];
+  S.plot.axes.slice().forEach(a => S.plot.removeAxes(a)); S.plot.active = null; S.colorIdx = 0; pinsClear(S.plot); if (S.specPlot) pinsClear(S.specPlot);
   if (S.specPlot) { S.specPlot.axes.slice().forEach(a => S.specPlot.removeAxes(a)); S.specPlot.active = null; S.specPlot.harm = null; S.specPlot.invalidate(); }   // spektrum görünümü de temizlenir
   if (S.specView && S.specView.spec) { S.specView.spec = null; S.specView.rebuild && S.specView.rebuild(); S.specView.dirty = true; }
   for (const id of ['spInfo', 'ocInfo', 'srInfo', 'frInfo']) { const e = $('#' + id); if (e && e.textContent) e.textContent = ''; }
@@ -548,7 +548,7 @@ function acBarSync(P, ov) {
   }
   if (!bar.isConnected || bar.parentElement !== ov) ov.append(bar);
   const r = A.ax.rect, last = A.ax.row === P.axes[P.axes.length - 1].row;
-  bar.style.left = r.x + 'px'; bar.style.width = r.w + 'px'; bar.style.top = (r.y + r.h + (last ? 38 : 20)) + 'px';
+  bar.style.left = r.x + 'px'; bar.style.width = r.w + 'px'; bar.style.top = (r.y + r.h + (last ? fzM().B - 2 : 9 + FZ.tick)) + 'px';
   acTrUI();
 }
 // konum (sinyal saniyesi): offset + (şimdi − başlangıç) × hız; döngüde süreye göre sarılır
@@ -782,7 +782,7 @@ async function acWav(clean, calib) {
 /* ---------- Çıktı ---------- */
 function buildOutput() {
   const r = h('div');
-  r.append(card('Görüntü (açık olan görünüm)', h('div', {class: 'note'}, 'Zaman, Spektrum ve Spektrogram görünümlerinin hepsi PNG veya SVG (vektör) olarak kaydedilir.'), fr('PNG ölçeği', selIn('pngScale', [[1, '1×'], [2, '2×'], [3, '3×'], [4, '4×']], 2)), chkIn('pngLight', 'Açık tema ile (baskı için)', true), h('div', {class: 'btns'}, btn('PNG kaydet', savePng, 'primary'), btn('SVG kaydet', saveSvg), btn('Panoya kopyala', copyPng))));
+  r.append(card('Görüntü (açık olan görünüm)', h('div', {class: 'note'}, 'Zaman, Spektrum ve Spektrogram görünümlerinin hepsi PNG veya SVG (vektör) olarak kaydedilir.'), fr('PNG ölçeği', selIn('pngScale', [[1, '1×'], [2, '2×'], [3, '3×'], [4, '4×']], 2)), chkIn('pngLight', 'Açık tema ile (baskı için)', true), h('div', {class: 'btns'}, btn('PNG kaydet', savePng, 'primary'), btn('SVG kaydet', saveSvg), btn('Panoya kopyala', copyPng), btn('Yazı boyutu…', e => fontMenu(e.currentTarget)))));
   r.append(buildMatCard()); r.append(buildReportCard()); r.append(methodCard()); r.append(historyCard()); setTimeout(repRefreshList);
   r.append(card('Veri (CSV / MAT)',
     h('div', {class: 'note'}, 'Grafikteki izlerin verisi aktarılır.'),
@@ -1035,6 +1035,7 @@ function init() {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); } else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (e.shiftKey && k === 'z'))) { e.preventDefault(); redo(); }
     else if ((k === 'delete' || k === 'backspace') && e.shiftKey) { if (S.plot.sel && S.plot.sel.delHits && S.plot.sel.delHits.length) { e.preventDefault(); restoreSelection(); } }
+    else if ((k === 'delete' || k === 'backspace') && curPlot() && curPlot().pinSel && ['time', 'spec', 'xy'].includes(S.view)) { e.preventDefault(); const P = curPlot(), q = P.pinSel; P.hidePinBox(q.ax, q.xp); }
     else if (k === 'delete' || k === 'backspace') { if (selCount()) { e.preventDefault(); deleteSelection(); } }
     else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); viewHist(e.key === 'ArrowLeft' ? -1 : 1); }
     else if (k === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey) toggleCrosshair();

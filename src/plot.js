@@ -121,6 +121,11 @@ class SvgCtx {
 }
 
 const fmtHz = f => (f >= 1000 ? (f / 1000).toPrecision(4).replace(/\.?0+$/, '') + ' kHz' : (+f.toPrecision(5)) + ' Hz');
+/* Grafik yazı boyutları (px; lejant hariç, onun kendi ayarı var): eksen adı, eksen değerleri, başlık, imleç / izleme kutuları ve
+   grafik içi notlar. Ekranda ve PNG / SVG / rapor çıktısında aynıdır; kenar boşlukları yazıyla birlikte büyür (varsayılanda eski ölçüler). */
+const FZ0 = {lab: 11, tick: 11, title: 12, box: 11, bold: false}, FZ = Object.assign({}, FZ0);
+const FF = 'px system-ui,sans-serif', fzLab = () => (FZ.bold ? '600 ' : '') + FZ.lab + FF, fzTick = () => FZ.tick + FF, fzTitle = () => '600 ' + FZ.title + FF, fzBox = b => (b ? '600 ' : '') + FZ.box + FF, fzNote = p => Math.round(p * FZ.box / 11 * 10) / 10 + FF;
+const fzM = () => { const t = FZ.tick / 11, l = FZ.lab / 11; return {L: Math.round(7 + 47 * t + 20 * l), LX: Math.round(13 * l), R2: Math.round(7 + 47 * t + 18 * l), RX: Math.round(10 * l), R: Math.max(18, Math.round(18 * t)), T: 10, TT: 14 + FZ.title, B: 18 + FZ.tick + FZ.lab, XL: 10 + FZ.tick, gx: 15 + FZ.tick, gl: 5 + FZ.lab, gt: 4 + FZ.title, dx: 90 * t, dy: 40 * t, e: Math.round(FZ.tick * .55)}; };
 class Plot {
   constructor(canvas, opts = {}) {
     this.cv = canvas; this.opts = opts; this.mode = 'pan';
@@ -181,7 +186,7 @@ class Plot {
   xLabelOf(ax) { return ax.xlabel || this.opts.xlabel || 'Zaman (s)'; }
   xShared() { const A = this.axes; if (!this.linkX || A.length < 2) return false; const l = this.xLabelOf(A[0]), g = !!A[0].xlog; return A.every(a => this.xLabelOf(a) === l && !!a.xlog === g); }
   xLabelsDiffer() { return new Set(this.axes.map(a => this.xLabelOf(a))).size > 1; }
-  margins() { const t = this.axes.some(a => a.title), sh = this.xShared(), xg = sh ? 8 : 26 + (this.xLabelsDiffer() ? 16 : 0); return {L: 74, R: this.axes.some(a => this.hasRight(a)) ? 72 : 18, T: t ? 26 : 10, B: 40, gap: xg + (t ? 16 : 0)}; }
+  margins() { const t = this.axes.some(a => a.title), sh = this.xShared(), m = fzM(), xg = sh ? 8 : m.gx + (this.xLabelsDiffer() ? m.gl : 0); return {L: m.L, R: this.axes.some(a => this.hasRight(a)) ? m.R2 : m.R, T: t ? m.TT : m.T, B: m.B, gap: xg + (t ? m.gt : 0)}; }
   // ---- ızgara: cols = 'auto' | 1..4; cellW / cellH: tüm alt grafiklerin çizim alanı boyutu (px, boş = otomatik) ----
   gridCols(W) {
     const n = this.axes.length; if (!n) return 1; const {L, R} = this.margins(), w = W || this.W || 800;
@@ -293,7 +298,7 @@ class Plot {
     this.layout(W, H);
     for (const ax of this.axes) { this.autoY(ax); this.drawAxes(ctx, ax, T, forExport); }
     // sabitlenen izleme çizgileri: dışa aktarmada da çizilir
-    this._cbx = []; for (const xp of this.xpins) this.drawCrosshair(ctx, T, xp, true);
+    this._cbx = []; if (!forExport) this._pbx = []; for (const xp of this.xpins) this.drawCrosshair(ctx, T, xp, true);
     if (!forExport && this.crosshair && this.hoverX != null && !this.xpins.some(xp => this.axes.some(ax => Math.abs(this.xPx(ax, xp) - this.xPx(ax, this.hoverX)) < 2))) this.drawCrosshair(ctx, T);
     else if (!forExport && this.hoverX != null && this.axes.length > 1 && this.linkX) { ctx.save(); ctx.strokeStyle = T.muted; ctx.setLineDash([2, 3]); for (const ax of this.axes) { const x = this.xPx(ax, this.hoverX), r = ax.rect; if (x >= r.x && x <= r.x + r.w) { ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, r.y); ctx.lineTo(Math.round(x) + .5, r.y + r.h); ctx.stroke(); } } ctx.restore(); }
     this.drawOverlay(ctx, T, forExport);
@@ -315,14 +320,14 @@ class Plot {
     const p = (hi - lo) * 0.05; ax.ylim = [lo - p, hi + p];
   }
   drawAxes(ctx, ax, T, forExport) {
-    const r = ax.rect; ctx.save(); if (forExport || !this.domLegend || !this.legend) ax._lgBox = null;
+    const r = ax.rect, fm = fzM(); ctx.save(); if (forExport || !this.domLegend || !this.legend) ax._lgBox = null;
     ctx.fillStyle = T.bg; ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.font = '11px system-ui,sans-serif'; ctx.textBaseline = 'middle';
+    ctx.font = fzTick(); ctx.textBaseline = 'middle';
     // ızgara + eksen etiketleri
     if (ax.eq && !ax.xlog && !ax.ylog) figEqual(ax, r);
     const ct = (v, l) => ({ticks: v, minor: [], step: v.length > 1 ? Math.abs(v[1] - v[0]) || 1 : 1, lab: l});
-    const xt = ax.xtv || ax.xtl ? ct(ax.xtv || niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / 90))).ticks, ax.xtl) : ax.xlog ? logTicks(ax.xlim[0], ax.xlim[1]) : niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / 90)));
-    const yt = ax.ytv || ax.ytl ? ct(ax.ytv || niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / 40))).ticks, ax.ytl) : ax.ylog ? logTicks(ax.ylim[0], ax.ylim[1]) : niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / 40)));
+    const xt = ax.xtv || ax.xtl ? ct(ax.xtv || niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / fm.dx))).ticks, ax.xtl) : ax.xlog ? logTicks(ax.xlim[0], ax.xlim[1]) : niceTicks(ax.xlim[0], ax.xlim[1], Math.max(3, Math.floor(r.w / fm.dx)));
+    const yt = ax.ytv || ax.ytl ? ct(ax.ytv || niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / fm.dy))).ticks, ax.ytl) : ax.ylog ? logTicks(ax.ylim[0], ax.ylim[1]) : niceTicks(ax.ylim[0], ax.ylim[1], Math.max(3, Math.floor(r.h / fm.dy)));
     ctx.lineWidth = 1;
     if (this.grid) {
       if (ax.xlog) { ctx.strokeStyle = T.minor; ctx.beginPath(); for (const v of xt.minor) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; const x = Math.round(this.xPx(ax, v)) + .5; ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + r.h); } ctx.stroke(); }
@@ -339,11 +344,11 @@ class Plot {
     for (let k = 0; k < ax.traces.length; k++) { const tr = ax.traces[k]; if (!tr.visible) continue; ctx.setLineDash(tr.dash || []); if (tr.yr) this._r(ax, () => drawTrace(ctx, tr, ax, this, T)); else drawTrace(ctx, tr, ax, this, T); ctx.setLineDash([]); }
     if (this.showDel) for (const tr of ax.traces) { if (!tr.visible || tr.kind !== 'ts' || !tr.ch || !tr.ch.del || !tr.ch.delCount || !tr.ch.data) continue; if (tr.yr) this._r(ax, () => drawDeleted(ctx, tr, ax, this, T)); else drawDeleted(ctx, tr, ax, this, T); }
     ctx.restore(); ctx.save();
-    if (ax.noBox) { if (ax.title) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); } ctx.restore(); return; }
+    if (ax.noBox) { if (ax.title) { ctx.font = fzTitle(); ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); } ctx.restore(); return; }
     // çerçeve ve tikler
     ctx.strokeStyle = T.axis; ctx.strokeRect(r.x + .5, r.y + .5, r.w, r.h);
     if (this.active === ax && this.axes.length > 1 && !forExport) { ctx.strokeStyle = T.acc; ctx.lineWidth = 2; ctx.strokeRect(r.x + 1, r.y + 1.5, r.w - 1, r.h - 1); ctx.lineWidth = 1; }
-    ctx.fillStyle = T.fg; ctx.strokeStyle = T.axis;
+    ctx.fillStyle = T.fg; ctx.strokeStyle = T.axis; ctx.font = fzTick();
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.beginPath();
     // MATLAB gibi: kutu açık, tikler içe dönük ve dört kenarda
@@ -356,23 +361,23 @@ class Plot {
     if (ax._xt !== false) for (const v of xt.ticks) { if (v < ax.xlim[0] || v > ax.xlim[1]) continue; ctx.fillText(xt.lab ? xt.lab[xt.ticks.indexOf(v) % xt.lab.length] : ax.xlog ? fmtLog(v) : fmtTick(v, xt.step), this.xPx(ax, v), r.y + r.h + 6); }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     // uçtaki etiket kutunun içine kaydırılır: alt alta grafiklerde üsttekinin alt etiketiyle çakışmaz
-    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; ctx.fillText(yt.lab ? yt.lab[yt.ticks.indexOf(v) % yt.lab.length] : ax.ylog ? fmtLog(v) : fmtTick(v, yt.step), r.x - 7, Math.max(r.y + 6, Math.min(r.y + r.h - 6, this.yPx(ax, v)))); }
+    for (const v of yt.ticks) { if (v < ax.ylim[0] || v > ax.ylim[1]) continue; ctx.fillText(yt.lab ? yt.lab[yt.ticks.indexOf(v) % yt.lab.length] : ax.ylog ? fmtLog(v) : fmtTick(v, yt.step), r.x - 7, Math.max(r.y + fm.e, Math.min(r.y + r.h - fm.e, this.yPx(ax, v)))); }
     // başlık / eksen adı
     ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    if (ax.title) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); ctx.font = '11px system-ui,sans-serif'; }
+    if (ax.title) { ctx.font = fzTitle(); ctx.fillText(ax.title, r.x + r.w / 2, r.y - 1); ctx.font = fzTick(); }
     if (this.hasRight(ax)) {   // sağ Y ekseni
-      const yt2 = niceTicks(ax.ylim2[0], ax.ylim2[1], Math.max(3, Math.floor(r.h / 40))), Y2 = v => r.y + r.h - (v - ax.ylim2[0]) / (ax.ylim2[1] - ax.ylim2[0]) * r.h;
+      const yt2 = niceTicks(ax.ylim2[0], ax.ylim2[1], Math.max(3, Math.floor(r.h / fm.dy))), Y2 = v => r.y + r.h - (v - ax.ylim2[0]) / (ax.ylim2[1] - ax.ylim2[0]) * r.h;
       ctx.strokeStyle = T.axis; ctx.beginPath();
       for (const v of yt2.ticks) { if (v < ax.ylim2[0] || v > ax.ylim2[1]) continue; const y = Math.round(Y2(v)) + .5; ctx.moveTo(r.x + r.w, y); ctx.lineTo(r.x + r.w + 4, y); }
       ctx.stroke(); ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      for (const v of yt2.ticks) { if (v < ax.ylim2[0] || v > ax.ylim2[1]) continue; ctx.fillText(fmtTick(v, yt2.step), r.x + r.w + 7, Math.max(r.y + 6, Math.min(r.y + r.h - 6, Y2(v)))); }
+      for (const v of yt2.ticks) { if (v < ax.ylim2[0] || v > ax.ylim2[1]) continue; ctx.fillText(fmtTick(v, yt2.step), r.x + r.w + 7, Math.max(r.y + fm.e, Math.min(r.y + r.h - fm.e, Y2(v)))); }
       const rc = ax.traces.find(t => t.yr && t.visible); if (rc) { ctx.fillStyle = rc.color; ctx.fillRect(r.x + r.w + 1, r.y, 2, r.h); }
-      if (ax.ylabel2) { ctx.save(); ctx.fillStyle = T.muted; ctx.translate(r.x + r.w + 62, r.y + r.h / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ax.ylabel2, 0, 0); ctx.restore(); }
+      if (ax.ylabel2) { ctx.save(); ctx.fillStyle = T.muted; ctx.font = fzLab(); ctx.translate(r.x + r.w + fm.R2 - fm.RX, r.y + r.h / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ax.ylabel2, 0, 0); ctx.restore(); }
     }
-    ctx.fillStyle = T.muted; ctx.textBaseline = 'top';
+    ctx.fillStyle = T.muted; ctx.textBaseline = 'top'; ctx.font = fzLab();
     const xl = this.xLabelOf(ax);
-    if (ax._xl !== false) ctx.fillText(xl, r.x + r.w / 2, r.y + r.h + 21);
-    if (ax.ylabel) { ctx.save(); ctx.translate(13, r.y + r.h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ax.ylabel, 0, 0); ctx.restore(); }
+    if (ax._xl !== false) ctx.fillText(xl, r.x + r.w / 2, r.y + r.h + fm.XL);
+    if (ax.ylabel) { ctx.save(); ctx.translate(ax.col ? r.x - fm.L + fm.LX : fm.LX, r.y + r.h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ax.ylabel, 0, 0); ctx.restore(); }
     // gösterge
     if (this.legend && !ax.lgMin && (forExport || !this.domLegend)) {
       const vis = ax.traces.filter(t => t.visible && !t.noLegend); if (vis.length) {
@@ -393,12 +398,30 @@ class Plot {
     let i = lowerBound(tr.x, x); if (i >= tr.x.length) i = tr.x.length - 1; if (i > 0 && Math.abs(tr.x[i - 1] - x) < Math.abs(tr.x[i] - x)) i--;
     return isFinite(tr.y[i]) ? {x: tr.x[i], y: tr.y[i]} : null;
   }
+  // ---- sabit izleme kutuları: her çizginin her alt grafikteki kutusu ayrı taşınır / silinir (ax.pins: x → {dx, fy, off}) ----
+  pinState(ax, x) { return (ax.pins && ax.pins.get(x)) || null; }
+  _pinSet(ax, x, o) { if (!ax.pins) ax.pins = new Map(); ax.pins.set(x, Object.assign({}, ax.pins.get(x), o)); }
+  _pinDrop(x) { for (const a of this.axes) if (a.pins) a.pins.delete(x); if (this.pinSel && this.pinSel.xp === x) this.pinSel = null; if (this._pinHot && this._pinHot.xp === x) this._pinHot = null; }
+  _inDel(b, px, py) { return !!b.del && px >= b.del[0] && px <= b.del[0] + b.del[2] && py >= b.del[1] && py <= b.del[1] + b.del[2]; }
+  _pinAt(px, py) { const L = this._pbx || []; for (let i = L.length - 1; i >= 0; i--) { const b = L[i]; if (this.axes.includes(b.ax) && ((px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) || this._inDel(b, px, py))) return b; } return null; }
+  // yalnız bu alt grafikteki kutuyu siler; çizgi kalır. Hiçbir alt grafikte kutusu kalmayan çizgi de kalkar
+  hidePinBox(ax, x) {
+    const i = this.xpins.indexOf(x); if (i < 0 || (this.pinState(ax, x) || {}).off) return; this._pbx = (this._pbx || []).filter(b => b.ax !== ax || b.xp !== x); const undo = {i, x, st: this.axes.map(a => [a, this.pinState(a, x)])};
+    this._pinSet(ax, x, {off: true}); this.pinSel = null; this._pinHot = null; let gone = false;
+    if (this.axes.every(a => (this.pinState(a, x) || {}).off)) { this.xpins.splice(i, 1); this._pinDrop(x); gone = true; }
+    this.pinUndo = undo; this.invalidate(); this.onChange(gone ? 'pinline' : 'pinbox');
+  }
+  undoPinBox() { const u = this.pinUndo; if (!u) return; this.pinUndo = null; if (!this.xpins.includes(u.x)) this.xpins.splice(u.i, 0, u.x); for (const [a, st] of u.st) { if (!a.pins) a.pins = new Map(); if (st) a.pins.set(u.x, st); else a.pins.delete(u.x); } this.invalidate(); this.onChange('pinback'); }
+  resetPinBoxes() { for (const a of this.axes) a.pins = null; this.pinSel = null; this.invalidate(); this.onChange('pinback'); }
+  pinBoxesHidden() { return this.xpins.some(x => this.axes.some(a => (this.pinState(a, x) || {}).off)); }
   drawCrosshair(ctx, T, xAt, pinned) {
     const x0 = xAt != null ? xAt : this.hoverX, full = this.dtStyle === 'full';
     for (const ax of this.axes) {
       const r = ax.rect, X = this.xPx(ax, x0); if (!(X >= r.x && X <= r.x + r.w)) continue;
+      const st = pinned ? this.pinState(ax, x0) : null;
       ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
       ctx.strokeStyle = pinned ? T.fg : T.muted; ctx.setLineDash(pinned ? [5, 3] : [2, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(X) + .5, r.y); ctx.lineTo(Math.round(X) + .5, r.y + r.h); ctx.stroke(); ctx.setLineDash([]);
+      if (st && st.off) { ctx.restore(); continue; }   // bu alt grafikteki kutu silinmiş: yalnız çizgi
       const rows = [];
       for (const tr of ax.traces) {
         if (!tr.visible || tr.noLegend) continue; const v = this.valueAt(tr, ax, x0); if (!v) continue;
@@ -408,14 +431,26 @@ class Plot {
       }
       if (rows.length) {
         // MATLAB datatip düzeni: üstte "X değer", altta her iz için renk çizgisi · kısa ad · kalın mavi değer (tek izde yalnız "Y değer")
-        const f0 = '11px system-ui,sans-serif', f1 = '600 11px system-ui,sans-serif', one = rows.length === 1 && !full, lh = 14;
+        const f0 = fzBox(), f1 = fzBox(true), one = rows.length === 1 && !full, lh = Math.round(FZ.box * 14 / 11);
         const head = full ? [(this.opts.xName || 't') + ' = ', fmtNum(x0, 7)] : ['X ', fmtNum(x0, 7)];
         ctx.font = f0; const nw = one ? ctx.measureText('Y ').width : Math.max(0, ...rows.map(q => ctx.measureText(q.n + '  ').width)) + 14; ctx.font = f1; const vw = Math.max(...rows.map(q => ctx.measureText(q.v).width));
         ctx.font = f0; const hw = ctx.measureText(head[0]).width; ctx.font = f1; const hw2 = hw + ctx.measureText(head[1]).width;
         const bw = Math.max(hw2, nw + vw) + 12, bh = (rows.length + 1) * lh + 6;
         const ty = r.y + Math.min(34, Math.max(6, r.h - bh - 6)), cand = [[X + 10, ty], [X - bw - 10, ty], [X + 10, r.y + r.h - bh - 6], [X - bw - 10, r.y + r.h - bh - 6]];
-        const [bx, by] = placeBox(cand, bw, bh, r, ax._lgBox, (this._cbx || []).filter(q => q.ax === ax));
-        ctx.globalAlpha = .88; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1; ctx.strokeStyle = T.dtb || T.grid; ctx.strokeRect(bx + .5, by + .5, bw, bh); this._cbx.push({ax, x: bx, y: by, w: bw, h: bh});
+        let bx, by; const moved = st && st.dx != null;
+        // elle taşınan kutu: çizgiye göre yatay, alt grafik yüksekliğine göre dikey yer saklanır (kaydırma / yakınlaştırmada çizgiyle gider)
+        if (moved) { bx = Math.max(r.x + 1, Math.min(r.x + r.w - bw - 1, X + st.dx)); by = r.y + 1 + st.fy * Math.max(0, r.h - bh - 2); }
+        else [bx, by] = placeBox(cand, bw, bh, r, ax._lgBox, (this._cbx || []).filter(q => q.ax === ax));
+        if (moved && (bx > X + 14 || bx + bw < X - 14)) { ctx.strokeStyle = T.dtb || T.muted; ctx.beginPath(); ctx.moveTo(X, by + bh / 2); ctx.lineTo(bx > X ? bx : bx + bw, by + bh / 2); ctx.stroke(); }
+        const same = p => !!p && p.ax === ax && p.xp === x0, act = pinned && !this._exp && (same(this._pinHot) || same(this.pinSel) || (this.drag && this.drag.kind === 'pinbox' && same(this.drag.b)));
+        ctx.globalAlpha = .88; ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1; ctx.strokeStyle = act ? T.acc : T.dtb || T.grid; ctx.strokeRect(bx + .5, by + .5, bw, bh); this._cbx.push({ax, x: bx, y: by, w: bw, h: bh});
+        if (pinned && !this._exp) {
+          const b = {ax, xp: x0, X, x: bx, y: by, w: bw, h: bh, del: null}; this._pbx.push(b);
+          if (act) {   // üzerine gelince / seçilince: kutunun yanında ✕
+            const k = typeof MVUI !== 'undefined' && MVUI.coarse ? 28 : 17, dx = bx + bw + k <= r.x + r.w ? bx + bw : bx - k, dy = Math.min(by, r.y + r.h - k), m = k * .32; b.del = [dx, dy, k];
+            ctx.fillStyle = T.box; ctx.fillRect(dx, dy, k, k); ctx.strokeRect(dx + .5, dy + .5, k, k); ctx.strokeStyle = T.fg; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(dx + m, dy + m); ctx.lineTo(dx + k - m, dy + k - m); ctx.moveTo(dx + k - m, dy + m); ctx.lineTo(dx + m, dy + k - m); ctx.stroke(); ctx.lineWidth = 1;
+          }
+        }
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         const put = (lab, val, x, y, col) => { ctx.font = f0; ctx.fillStyle = col || T.fg; ctx.fillText(lab, x, y); ctx.font = f1; ctx.fillStyle = T.val || T.acc; ctx.fillText(val, x + ctx.measureText(lab).width + (lab ? 0 : 0), y); };
         put(head[0], head[1], bx + 6, by + 3 + lh / 2);
@@ -460,13 +495,13 @@ class Plot {
     for (const b of this.bands || []) for (const ax of this.axes) { const r = ax.rect; const x0 = Math.max(r.x, this.xPx(ax, b.x0)), x1 = Math.min(r.x + r.w, this.xPx(ax, b.x1)); if (x1 > x0) { ctx.save(); ctx.globalAlpha = .13; ctx.fillStyle = b.color || '#2aa198'; ctx.fillRect(x0, r.y, x1 - x0, r.h); ctx.restore(); } }
     for (const nt of this.notes || []) this.axes.forEach((ax, ai) => { const r = ax.rect, x0 = this.xPx(ax, nt.t0); if (!(x0 >= r.x - 1 && x0 <= r.x + r.w + 1)) return; ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip(); ctx.strokeStyle = nt.color || '#b45309'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.moveTo(x0, r.y); ctx.lineTo(x0, r.y + r.h); ctx.stroke(); if (nt.t1 > nt.t0) { const x1 = Math.min(r.x + r.w, this.xPx(ax, nt.t1)); ctx.setLineDash([]); ctx.globalAlpha = .1; ctx.fillStyle = nt.color || '#b45309'; ctx.fillRect(x0, r.y, Math.max(1, x1 - x0), r.h); ctx.globalAlpha = 1; }
-      if (ai === 0) { ctx.setLineDash([]); ctx.font = '10px sans-serif'; ctx.fillStyle = nt.color || '#b45309'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(nt.text, x0 + 3, r.y + 2); } ctx.restore(); });
+      if (ai === 0) { ctx.setLineDash([]); ctx.font = fzNote(10); ctx.fillStyle = nt.color || '#b45309'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(nt.text, x0 + 3, r.y + 2); } ctx.restore(); });
     if (this.harm && this.harm.f0 > 0) for (const ax of this.axes) {   // harmonik ve yan-band imleçleri
-      const r = ax.rect, hm = this.harm; ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip(); ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      const r = ax.rect, hm = this.harm; ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip(); ctx.font = fzNote(10); ctx.textAlign = 'center';
       for (let k = 1; k <= hm.n; k++) {
         const f = k * hm.f0, x = this.xPx(ax, f); if (f > ax.xlim[1]) break;
         if (f >= ax.xlim[0]) { ctx.strokeStyle = T.acc || '#2b6cb0'; ctx.setLineDash([]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.fillStyle = T.acc || '#2b6cb0'; ctx.save(); ctx.translate(x - 3, r.y + 4); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText(k + '× ' + fmtHz(f), 0, 0); ctx.restore(); }
-        if (hm.fm > 0) for (let m = 1; m <= hm.nsb; m++) for (const sg of [-1, 1]) { const fs_ = f + sg * m * hm.fm; if (fs_ <= 0 || fs_ < ax.xlim[0] || fs_ > ax.xlim[1]) continue; const xs = this.xPx(ax, fs_); ctx.strokeStyle = T.muted; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(xs + .5, r.y); ctx.lineTo(xs + .5, r.y + r.h); ctx.stroke(); ctx.save(); ctx.setLineDash([]); ctx.fillStyle = T.muted; ctx.font = '9px sans-serif'; ctx.translate(xs - 2, r.y + 4); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText(fmtHz(fs_), 0, 0); ctx.restore(); }
+        if (hm.fm > 0) for (let m = 1; m <= hm.nsb; m++) for (const sg of [-1, 1]) { const fs_ = f + sg * m * hm.fm; if (fs_ <= 0 || fs_ < ax.xlim[0] || fs_ > ax.xlim[1]) continue; const xs = this.xPx(ax, fs_); ctx.strokeStyle = T.muted; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(xs + .5, r.y); ctx.lineTo(xs + .5, r.y + r.h); ctx.stroke(); ctx.save(); ctx.setLineDash([]); ctx.fillStyle = T.muted; ctx.font = fzNote(9); ctx.translate(xs - 2, r.y + 4); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText(fmtHz(fs_), 0, 0); ctx.restore(); }
       }
       ctx.restore();
     }
@@ -482,8 +517,8 @@ class Plot {
     ctx.save(); ctx.beginPath(); ctx.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2); ctx.clip();
     if (full || this.curLine) { ctx.strokeStyle = full ? c.tr.color : T.muted; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x + .5, r.y); ctx.lineTo(x + .5, r.y + r.h); ctx.stroke(); ctx.setLineDash([]); }
     // MATLAB datatip: içi dolu nokta + yalnız "X değer / Y değer"; ayrıntılı biçimde eski uzun kutu
-    let rows, bw, bh, lh = 15;
-    ctx.font = '11px system-ui,sans-serif';
+    let rows, bw, bh, kz = FZ.box / 11, lh = Math.round(15 * kz);
+    ctx.font = fzBox();
     if (full) {
       ctx.strokeStyle = c.tr.color; ctx.fillStyle = T.bg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.283); ctx.fill(); ctx.stroke();
       const xl = this.opts.xName || 't', lines = [(this.cursors.length > 1 || (c.name && !/^C\d+$/.test(c.name)) ? this.cursorName(k) + ' · ' : '') + c.tr.label, `${xl} = ${fmtNum(c.x, 7)}`, `y = ${fmtNum(c.y, 6)}`];
@@ -493,8 +528,8 @@ class Plot {
     } else {
       ctx.fillStyle = T.fg; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 6.283); ctx.fill(); ctx.strokeStyle = T.bg; ctx.lineWidth = 1; ctx.stroke();
       rows = []; if (c.name && !/^C\d+$/.test(c.name)) rows.push([null, c.name]);
-      rows.push(['X', fmtNum(c.x, 7)], ['Y', fmtNum(c.y, 6)]); lh = 14;
-      let w = 0; for (const [l, v] of rows) { ctx.font = '11px system-ui,sans-serif'; let ww = l ? ctx.measureText(l + ' ').width : 0; ctx.font = (l ? '600 ' : '') + '11px system-ui,sans-serif'; ww += ctx.measureText(v).width; w = Math.max(w, ww); }
+      rows.push(['X', fmtNum(c.x, 7)], ['Y', fmtNum(c.y, 6)]); lh = Math.round(14 * kz);
+      let w = 0; for (const [l, v] of rows) { ctx.font = fzBox(); let ww = l ? ctx.measureText(l + ' ').width : 0; ctx.font = fzBox(!!l); ww += ctx.measureText(v).width; w = Math.max(w, ww); }
       bw = w + 12; bh = rows.length * lh + 6;
     }
     // varsayılan yer: sağ üst; lejanta veya önceki imleç etiketlerine çakışıyorsa diğer köşeler denenir
@@ -512,9 +547,9 @@ class Plot {
     const hot = this._lblHot === c || (this.drag && this.drag.kind === 'curlbl' && this.drag.c === c);
     ctx.globalAlpha = hot ? .92 : (full ? .62 : .8); ctx.fillStyle = T.box; ctx.fillRect(bx, by, bw, bh); ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = full ? c.tr.color : (hot ? T.fg : T.dtb); ctx.strokeRect(bx + .5, by + .5, bw, bh);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    rows.forEach(([l, v], i) => { const ty = by + (full ? 12 : 3 + lh / 2) + i * lh; let tx = bx + (full ? 7 : 6);
-      if (l) { ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = T.fg; ctx.fillText(l, tx, ty); tx += ctx.measureText(l + ' ').width; ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = T.val || T.acc; }
-      else { ctx.font = '11px system-ui,sans-serif'; ctx.fillStyle = full ? T.fg : T.muted; }
+    rows.forEach(([l, v], i) => { const ty = by + (full ? 4 + lh / 2 + .5 : 3 + lh / 2) + i * lh; let tx = bx + (full ? 7 : 6);
+      if (l) { ctx.font = fzBox(); ctx.fillStyle = T.fg; ctx.fillText(l, tx, ty); tx += ctx.measureText(l + ' ').width; ctx.font = fzBox(true); ctx.fillStyle = T.val || T.acc; }
+      else { ctx.font = fzBox(); ctx.fillStyle = full ? T.fg : T.muted; }
       ctx.fillText(v, tx, ty); });
     ctx.restore();
   }
@@ -526,9 +561,9 @@ class Plot {
     cv.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' || !this._tMove(e)) this._move(e); });
     cv.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' || !this._tUp(e)) this._up(e); });
     cv.addEventListener('pointercancel', e => { if (e.pointerType !== 'touch' || !this._tUp(e)) this._up(e); });
-    cv.addEventListener('pointerleave', () => { if (this._lblHot) { this._lblHot = null; this.invalidate(); } this.hover = null; this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } });
+    cv.addEventListener('pointerleave', () => { if (this._lblHot || this._pinHot) { this._lblHot = null; this._pinHot = null; this.invalidate(); } this.hover = null; this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } });
     cv.addEventListener('wheel', e => this._wheel(e), {passive: false});
-    cv.addEventListener('dblclick', e => { const [px, py] = this.pos(e), lc = this._lblAt(px, py); if (lc) { lc.lbl = null; this.invalidate(); return; } const h = this.hit(e); if (h && this.mode !== 'cursor') this.fitAll(false); });
+    cv.addEventListener('dblclick', e => { const [px, py] = this.pos(e), lc = this._lblAt(px, py); if (lc) { lc.lbl = null; this.invalidate(); return; } if (performance.now() - (this._pinDelT || -1e9) < 600) return; const pb = this._pinAt(px, py); if (pb) { if (pb.ax.pins) pb.ax.pins.delete(pb.xp); this.invalidate(); return; } const h = this.hit(e); if (h && this.mode !== 'cursor') this.fitAll(false); });
     cv.addEventListener('contextmenu', e => e.preventDefault());
   }
   // ---- dokunmatik: iki parmak yakınlaştırır / taşır; tek parmak ağırlıklı yöne kilitlenir; basılı tutma imleç koyar ----
@@ -543,7 +578,7 @@ class Plot {
       this.invalidate(); return true;
     }
     if (T.size > 2) return true;
-    if (this.mode === 'pan' && !this._lblAt(px, py)) this._lp = setTimeout(() => {
+    if (this.mode === 'pan' && !this._lblAt(px, py) && !this._pinAt(px, py)) this._lp = setTimeout(() => {
       const d = this.drag; if (!d || d.moved || d.kind !== 'pan' || d.zone !== 'plot') return;
       let ci = -1, bd = 24; this.cursors.forEach((c, k) => { if (c.axes !== d.ax) return; const q = Math.abs(this.xPx(d.ax, c.x) - d.x0); if (q < bd) { bd = q; ci = k; } });
       if (ci < 0) ci = Math.min(this.cursors.length, (this.cursorOpt.max || 12) - 1);
@@ -587,8 +622,8 @@ class Plot {
       const r = ax.rect; if (!r) continue;
       if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return {ax, zone: 'plot', px, py};
       if (px < r.x && py >= r.y && py <= r.y + r.h) return {ax, zone: 'y', px, py};
-      if (px >= r.x && px <= r.x + r.w && py > r.y + r.h && py < r.y + r.h + 34) return {ax, zone: 'x', px, py};
-      if (px > r.x + r.w && px < r.x + r.w + 70 && py >= r.y && py <= r.y + r.h && this.hasRight(ax)) return {ax, zone: 'y2', px, py};
+      if (px >= r.x && px <= r.x + r.w && py > r.y + r.h && py < r.y + r.h + fzM().B - 6) return {ax, zone: 'x', px, py};
+      if (px > r.x + r.w && px < r.x + r.w + fzM().R2 - 2 && py >= r.y && py <= r.y + r.h && this.hasRight(ax)) return {ax, zone: 'y2', px, py};
     }
     return null;
   }
@@ -623,6 +658,9 @@ class Plot {
   _down(e) {
     { const [px0, py0] = this.pos(e), lc = e.button === 0 ? this._lblAt(px0, py0) : null;
       if (lc) { this.cv.setPointerCapture(e.pointerId); const o = lc.lbl || {dx: 0, dy: 0}; this.drag = {kind: 'curlbl', c: lc, ax: lc.axes, x0: px0, y0: py0, ox: o.dx || 0, oy: o.dy || 0, moved: false}; this.invalidate(); return; } }
+    { const [px0, py0] = this.pos(e), b = e.button === 0 ? this._pinAt(px0, py0) : null, had = this.pinSel;
+      if (b) { this.cv.setPointerCapture(e.pointerId); if (this.active !== b.ax) { this.active = b.ax; this.onChange('active'); } this.drag = {kind: 'pinbox', b, ax: b.ax, x0: px0, y0: py0, bx: b.x, by: b.y, del: this._inDel(b, px0, py0), moved: false}; this.invalidate(); return; }
+      if (had) { this.pinSel = null; this.invalidate(); this.onChange('pinsel'); } }
     const h = this.hit(e); if (!h) return; this.cv.setPointerCapture(e.pointerId);
     const {ax, px, py} = h; const rb = e.button === 2; if (this.active !== ax) { this.active = ax; this.onChange('active'); this.invalidate(); }
     this.drag = {ax, zone: h.zone, x0: px, y0: py, x1: px, y1: py, xl: ax.xlim.slice(), yl: ax.ylim.slice(), yl2: (ax.ylim2 || [0, 1]).slice(), moved: false, btn: e.button, shift: e.shiftKey};
@@ -643,7 +681,9 @@ class Plot {
   _move(e) {
     const d = this.drag;
     if (!d) {
-      { const [px0, py0] = this.pos(e), lc = this._lblAt(px0, py0); if (lc !== (this._lblHot || null)) { this._lblHot = lc; this.invalidate(); } if (lc) { this.cv.style.cursor = 'move'; this.onHover(null); return; } }
+      { const [px0, py0] = this.pos(e), lc = this._lblAt(px0, py0); if (lc !== (this._lblHot || null)) { this._lblHot = lc; this.invalidate(); } if (lc) { this.cv.style.cursor = 'move'; this.onHover(null); return; }
+        const pb = this._pinAt(px0, py0), ph = this._pinHot; if (pb ? !ph || ph.ax !== pb.ax || ph.xp !== pb.xp : ph) { this._pinHot = pb ? {ax: pb.ax, xp: pb.xp} : null; this.invalidate(); }
+        if (pb) { this.cv.style.cursor = this._inDel(pb, px0, py0) ? 'pointer' : 'move'; this.onHover(null); if (this.hoverX != null) { this.hoverX = null; this.invalidate(); } return; } }
       const h = this.hit(e);
       if (h && h.zone === 'plot') { const x = this.pxX(h.ax, h.px), y = this.pxY(h.ax, h.py); this.onHover({x, y, ax: h.ax}); if (this.crosshair && this.hoverX !== x) { this.hoverX = x; this.invalidate(); } } else { this.onHover(null); if (this.crosshair && this.hoverX != null) { this.hoverX = null; this.invalidate(); } }
       this.cv.style.cursor = !h ? 'default' : h.zone === 'y' || h.zone === 'y2' ? 'ns-resize' : h.zone === 'x' ? 'ew-resize' : ({pan: 'grab', zoom: 'zoom-in', cursor: 'crosshair', box: 'crosshair', lasso: 'crosshair'}[this.mode] || 'default');
@@ -652,6 +692,8 @@ class Plot {
     const [px, py] = this.pos(e); d.x1 = px; d.y1 = py;
     if (Math.abs(px - d.x0) + Math.abs(py - d.y0) > 3) d.moved = true;
     if (d.kind === 'curlbl') { d.c.lbl = {dx: d.ox + px - d.x0, dy: d.oy + py - d.y0}; this.invalidate(); return; }
+    if (d.kind === 'pinbox') { if (!d.moved || d.del) return; const b = d.b, r = b.ax.rect, bx = Math.max(r.x + 1, Math.min(r.x + r.w - b.w - 1, d.bx + px - d.x0)), by = Math.max(r.y + 1, Math.min(r.y + r.h - b.h - 1, d.by + py - d.y0)), fh = r.h - b.h - 2;
+      this._pinSet(b.ax, b.xp, {dx: bx - this.xPx(b.ax, b.xp), fy: fh > 0 ? (by - r.y - 1) / fh : 0}); this.invalidate(); return; }
     const ax = d.ax, r = ax.rect;
     if (d.kind === 'pan') {
       const dx = px - d.x0, dy = py - d.y0;
@@ -677,6 +719,7 @@ class Plot {
     try { this.cv.releasePointerCapture(e.pointerId); } catch (_) {}
     const ax = d.ax;
     if (d.kind === 'curlbl') { this.invalidate(); return; }
+    if (d.kind === 'pinbox') { const [px, py] = this.pos(e); if (e.type === 'pointercancel') { this.invalidate(); return; } if (d.del) { if (this._inDel(d.b, px, py)) { this._pinDelT = performance.now(); this.hidePinBox(d.b.ax, d.b.xp); } return; } this.pinSel = {ax: d.b.ax, xp: d.b.xp}; this.invalidate(); this.onChange('pinsel'); return; }
     if (d.kind === 'rubber') {
       const w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
       if (d.mode === 'zoom') {
@@ -698,12 +741,17 @@ class Plot {
     this.invalidate();
   }
   togglePin(ax, px) {
+    if (performance.now() - (this._pinDelT || -1e9) < 350) return false;   // ✕ üzerinde çift tık yeni çizgi koymasın
     const k = this.xpins.findIndex(x => Math.abs(this.xPx(ax, x) - px) <= 5);
-    if (k >= 0) this.xpins.splice(k, 1);
+    if (k >= 0) {
+      const xk = this.xpins[k];   // kutusu silinmiş alt grafikte çizgiye tık: kutu geri gelir; aksi hâlde çizgi kalkar
+      if ((this.pinState(ax, xk) || {}).off) { ax.pins.delete(xk); this.invalidate(); this.onChange('pinback'); return true; }
+      this.xpins.splice(k, 1); this._pinDrop(xk);
+    }
     else {   // en yakın örneğin zamanına oturtulur (değer kutusundaki konum yuvarlak çıkar)
       let x = this.pxX(ax, px); const tr = ax.traces.find(t => t.visible && !t.noLegend); const v = tr && this.valueAt(tr, ax, x);
       if (v && Math.abs(this.xPx(ax, v.x) - px) <= 4) x = v.x;
-      this.xpins.push(x); if (this.xpins.length > 8) this.xpins.shift();
+      this._pinDrop(x); this.xpins.push(x); if (this.xpins.length > 8) this._pinDrop(this.xpins.shift());
     }
     this.invalidate(); this.onChange('pin');
     return k < 0;
@@ -838,8 +886,8 @@ function robustYRange(ax, right, lo = 0.005, hi = 0.995) {
 // (yoğun görünümde piksel sütunu başına: sütunun en küçüğü / en büyüğü sınırı aşıyorsa o uçta)
 function drawRefMarks(ctx, ch, ax, P, i0, i1, x0, x1, xs, Y) {
   const r = ax.rect, [lo, hi] = ch.ref, RED = '#d62728';
-  ctx.save(); ctx.strokeStyle = RED; ctx.fillStyle = RED; ctx.globalAlpha = 0.85; ctx.lineWidth = 1; ctx.setLineDash([6, 4]); ctx.font = '10px system-ui,sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-  for (const [v, nm] of [[lo, 'ref min'], [hi, 'ref max']]) { if (!isFinite(v) || (ax.ylog && v <= 0)) continue; const y = Math.round(Y(v)) + 0.5; if (y < r.y || y > r.y + r.h) continue; ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); ctx.fillText(nm + ' ' + fmtNum(v, 5), r.x + r.w - 4, nm === 'ref max' ? y - 2 : y + 12); }
+  ctx.save(); ctx.strokeStyle = RED; ctx.fillStyle = RED; ctx.globalAlpha = 0.85; ctx.lineWidth = 1; ctx.setLineDash([6, 4]); ctx.font = fzNote(10); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  for (const [v, nm] of [[lo, 'ref min'], [hi, 'ref max']]) { if (!isFinite(v) || (ax.ylog && v <= 0)) continue; const y = Math.round(Y(v)) + 0.5; if (y < r.y || y > r.y + r.h) continue; ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); ctx.fillText(nm + ' ' + fmtNum(v, 5), r.x + r.w - 4, nm === 'ref max' ? y - 2 : y + 2 + Math.round(FZ.box * 10 / 11)); }
   ctx.setLineDash([]); ctx.globalAlpha = 1;
   const data = ch.data, del = ch.del, out = v => v < lo || v > hi, dot = (x, y) => { if (y >= r.y - 3 && y <= r.y + r.h + 3) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 6.283); ctx.fill(); } };
   const count = i1 - i0 + 1, W = Math.floor(r.w);
@@ -993,7 +1041,7 @@ function drawTrace(ctx, tr, ax, P, T) {
       cp.end();
     }
     ctx.setLineDash([]);
-    if (tr.peaks) { ctx.fillStyle = T.fg; ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; for (const p of tr.peaks) { const px = P.xPx(ax, p.x), py = P.yPx(ax, p.y); if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) continue; ctx.beginPath(); ctx.arc(px, py, 3, 0, 6.283); ctx.stroke(); const txt = fmtNum(p.x, 5) + ' Hz', w = ctx.measureText(txt).width; let ly = py - 7; const box = () => [px - w / 2, ly - 12, px + w / 2, ly + 2]; let b = box(), tries = 0; while (ax._lab.some(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])) && tries++ < 6) { ly -= 13; b = box(); } if (b[1] < r.y) continue; ax._lab.push(b); ctx.fillStyle = tr.color; ctx.fillText(txt, px, ly); } }
+    if (tr.peaks) { ctx.fillStyle = T.fg; ctx.font = fzBox(); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; for (const p of tr.peaks) { const px = P.xPx(ax, p.x), py = P.yPx(ax, p.y); if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) continue; ctx.beginPath(); ctx.arc(px, py, 3, 0, 6.283); ctx.stroke(); const txt = fmtNum(p.x, 5) + ' Hz', w = ctx.measureText(txt).width; let ly = py - 7; const box = () => [px - w / 2, ly - 12, px + w / 2, ly + 2]; let b = box(), tries = 0; while (ax._lab.some(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])) && tries++ < 6) { ly -= 13; b = box(); } if (b[1] < r.y) continue; ax._lab.push(b); ctx.fillStyle = tr.color; ctx.fillText(txt, px, ly); } }
   }
 }
 function nearest(P, ax, tr, px, py) {
@@ -1085,7 +1133,8 @@ class SpecView {
   }
   resize() { const p = this.cv.parentElement; this.W = p.clientWidth; this.H = p.clientHeight; if (!this.W) return; this.dpr = devicePixelRatio || 1; this.cv.width = this.W * this.dpr; this.cv.height = this.H * this.dpr; this.cv.style.width = this.W + 'px'; this.cv.style.height = this.H + 'px'; this.invalidate(); }
   pos(e) { const b = this.cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
-  rect() { const sl = this.slices && this.W > 520 && this.H > 320; return {x: 74, y: 12, w: this.W - 74 - 86 - (sl ? 160 : 0), h: this.H - 12 - 40 - (sl ? 120 : 0)}; }
+  rect() { const sl = this.slices && this.W > 520 && this.H > 320, m = fzM(), y = 1 + FZ.tick; return {x: m.L, y, w: this.W - m.L - this.mr() - (sl ? 160 : 0), h: this.H - y - m.B - (sl ? 120 : 0)}; }
+  mr() { return Math.round(37 + 49 * FZ.tick / 11); }
   fMin() { return this.spec ? this.spec.df : 1; }
   // frekans ↔ eksen koordinatı (u) ↔ piksel
   u(f) { return this.logF ? Math.log10(Math.max(f, this.fMin() * 0.5)) : f; }
@@ -1134,7 +1183,7 @@ class SpecView {
   render(ctx, W, H, T) {
     ctx.fillStyle = T.bg; ctx.fillRect(0, 0, W, H);
     if (!this.spec) { ctx.fillStyle = T.muted; ctx.textAlign = 'center'; ctx.font = '14px system-ui'; ctx.fillText('Spektrogram için bir iz seçip "Hesapla"ya basın', W / 2, H / 2); return; }
-    const r = this.rect(), s = this.spec;
+    const r = this.rect(), s = this.spec, fm = fzM();
     const tx = t => r.x + (t - this.xlim[0]) / (this.xlim[1] - this.xlim[0]) * r.w, fy = f => this.fy(f, r);
     ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
     // görüntü koordinatları: x → kare, y → satır (üstte yüksek frekans, satırlar u ekseninde eşit)
@@ -1151,28 +1200,28 @@ class SpecView {
     if (c) {   // imleç artı işareti
       const X = Math.round(tx(c.t)) + .5, Y = Math.round(fy(c.f)) + .5;
       ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = .9; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X, r.y); ctx.lineTo(X, r.y + r.h); ctx.moveTo(r.x, Y); ctx.lineTo(r.x + r.w, Y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-      const lab = `t = ${fmtNum(c.t, 6)} s  f = ${fmtNum(c.f, 6)} Hz  ${c.v.toFixed(1)} dB`; ctx.font = '11px system-ui'; const w = ctx.measureText(lab).width + 10;
-      let bx = X + 8, by = Y - 22; if (bx + w > r.x + r.w) bx = X - w - 8; if (by < r.y) by = Y + 6;
-      ctx.globalAlpha = .85; ctx.fillStyle = '#000'; ctx.fillRect(bx, by, w, 17); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(lab, bx + 5, by + 9);
+      const lab = `t = ${fmtNum(c.t, 6)} s  f = ${fmtNum(c.f, 6)} Hz  ${c.v.toFixed(1)} dB`; ctx.font = fzBox(); const w = ctx.measureText(lab).width + 10, bh = 6 + FZ.box;
+      let bx = X + 8, by = Y - 5 - bh; if (bx + w > r.x + r.w) bx = X - w - 8; if (by < r.y) by = Y + 6;
+      ctx.globalAlpha = .85; ctx.fillStyle = '#000'; bx = Math.max(r.x + 2, bx); ctx.fillRect(bx, by, w, bh); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(lab, bx + 5, by + bh / 2 + .5);
     }
     ctx.restore();
-    ctx.strokeStyle = T.axis; ctx.strokeRect(r.x + .5, r.y + .5, r.w, r.h); ctx.fillStyle = T.fg; ctx.font = '11px system-ui';
-    const xt = niceTicks(this.xlim[0], this.xlim[1], Math.max(3, r.w / 90));
+    ctx.strokeStyle = T.axis; ctx.strokeRect(r.x + .5, r.y + .5, r.w, r.h); ctx.fillStyle = T.fg; ctx.font = fzTick();
+    const xt = niceTicks(this.xlim[0], this.xlim[1], Math.max(3, r.w / fm.dx));
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'; for (const v of xt.ticks) ctx.fillText(fmtTick(v, xt.step), tx(v), r.y + r.h + 6);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (const v of this.fTicks(r.h)) { const y = fy(v.v); if (y < r.y - 1 || y > r.y + r.h + 1) continue; ctx.fillText(v.t, r.x - 6, y); }
-    ctx.fillStyle = T.muted; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('Zaman (s)', r.x + r.w / 2, r.y + r.h + 22);
-    ctx.save(); ctx.translate(14, r.y + r.h / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText('Frekans (Hz)' + (this.logF ? ' — log' : ''), 0, 0); ctx.restore();
+    ctx.fillStyle = T.muted; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.font = fzLab(); ctx.fillText('Zaman (s)', r.x + r.w / 2, r.y + r.h + fm.XL + 1);
+    ctx.save(); ctx.translate(fm.LX + 1, r.y + r.h / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText('Frekans (Hz)' + (this.logF ? ' — log' : ''), 0, 0); ctx.restore();
     // renk çubuğu
-    const bx = this.W - 86 + 18, bw = 14, lut = cmapLUT(this.cmap);
+    ctx.font = fzTick(); const bx = this.W - this.mr() + 18, bw = 14, lut = cmapLUT(this.cmap);
     for (let i = 0; i < r.h; i++) { const v = Math.round((1 - i / r.h) * 255); ctx.fillStyle = `rgb(${lut[v * 3]},${lut[v * 3 + 1]},${lut[v * 3 + 2]})`; ctx.fillRect(bx, r.y + i, bw, 1.5); }
     ctx.strokeStyle = T.axis; ctx.strokeRect(bx + .5, r.y + .5, bw, r.h); ctx.fillStyle = T.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const ct = niceTicks(this.clim[0], this.clim[1], 6); for (const v of ct.ticks) { const y = r.y + r.h - (v - this.clim[0]) / (this.clim[1] - this.clim[0]) * r.h; ctx.fillText(fmtTick(v, ct.step), bx + bw + 5, y); }
-    ctx.fillStyle = T.muted; ctx.textAlign = 'left'; ctx.fillText('dB', bx, r.y - 1 + 0);
-    if (r.w < this.W - 160) this.renderSlices(ctx, r, T, tx, fy);
+    ctx.fillStyle = T.muted; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText('dB', bx, r.y);
+    if (this.slices && this.W > 520 && this.H > 320) this.renderSlices(ctx, r, T, tx, fy);
   }
   fTicks(h) {
-    if (!this.logF) { const yt = niceTicks(this.ylim[0], this.ylim[1], Math.max(3, h / 40)); return yt.ticks.map(v => ({v, t: fmtTick(v, yt.step)})); }
+    if (!this.logF) { const yt = niceTicks(this.ylim[0], this.ylim[1], Math.max(3, h / fzM().dy)); return yt.ticks.map(v => ({v, t: fmtTick(v, yt.step)})); }
     const lo = Math.max(this.ylim[0], this.fMin()), hi = this.ylim[1], out = [];
     for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of (hi / lo > 300 ? [1] : [1, 2, 5])) { const v = m * Math.pow(10, e); if (v >= lo * 0.999 && v <= hi * 1.001) out.push({v, t: fmtNum(v, 3)}); }
     return out;
@@ -1180,9 +1229,9 @@ class SpecView {
   renderSlices(ctx, r, T, tx, fy) {
     const s = this.spec, c = this.cur, [lo, hi] = this.clim, rng = (hi - lo) || 1;
     // sağ: spektrum kesiti (yatay dB, dikey frekans — ana grafikle aynı frekans ekseni)
-    const R = {x: r.x + r.w + 12, y: r.y, w: 140, h: r.h}, B = {x: r.x, y: r.y + r.h + 40, w: r.w, h: 84};
+    const R = {x: r.x + r.w + 12, y: r.y, w: 140, h: r.h}, B = {x: r.x, y: r.y + r.h + fzM().B, w: r.w, h: 84};
     ctx.strokeStyle = T.axis; ctx.strokeRect(R.x + .5, R.y + .5, R.w, R.h); ctx.strokeRect(B.x + .5, B.y + .5, B.w, B.h);
-    ctx.fillStyle = T.muted; ctx.font = '10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillStyle = T.muted; ctx.font = fzNote(10); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(`${fmtNum(lo, 3)} … ${fmtNum(hi, 3)} dB`, R.x + R.w / 2, R.y + R.h + 6);
     if (!c) { ctx.fillText('kesit için tıklayın', R.x + R.w / 2, R.y + R.h / 2); ctx.fillText('Kesit: spektrogram üzerine tıklayın', B.x + B.w / 2, B.y + B.h / 2 - 6); return; }
     ctx.fillText(`t = ${fmtNum(c.t, 5)} s`, R.x + R.w / 2, R.y + 3);

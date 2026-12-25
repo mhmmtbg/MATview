@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.97', d: 'İzleme kutuları ve grafik yazı boyutu', items: [
+    'İzleme: sabitlenen çizgilerin değer kutuları sürüklenerek taşınır; yeri kaydırma ve yakınlaştırmada çizgiyle birlikte korunur, PNG / SVG çıktısında da aynıdır. Çift tık kutuyu otomatik yerine alır',
+    'İzleme: birden çok alt grafik varken kutunun üzerine gelince çıkan ✕ (ya da kutuyu seçip Delete; telefonda alttaki “Bu kutuyu sil”) yalnız o alt grafikteki kutuyu siler. Çizgi ve öteki kutular kalır; bildirimdeki “Geri al” ile ya da o grafikte çizgiye tıklayınca geri gelir',
+    'Yazı ▾ menüsü: eksen adı, eksen sayıları, başlık ve imleç / izleme kutusu yazı boyutları ayrı ayrı ayarlanır (hazır: Normal, Rapor, Çok büyük). Kenar boşlukları kendiliğinden açılır; ekranda ve PNG, SVG, pano, rapor çıktısında geçerlidir, ayar saklanır. Lejant boyutu eskisi gibi Lejant menüsündedir'
+  ]},
   {v: '2.96', d: 'Zaman ekseni parametresi ve ofset video ile sese de uygulanır', items: [
     'Bir parametre dosyanın zaman ekseni yapılınca (ya da ofset eklenince) kamera kayıtları da o zamana yerleşir: grafikteki konum çizgisi, imleçle / sürükleyerek sarma, “İmlece git” ve “Grafik izlesin”',
     'Ses oynatma çizgisi, sarma ve işarete gitme de aynı zamanı kullanır; kayıp paketli kanallarda çizgi artık sesle birebir ilerler',
