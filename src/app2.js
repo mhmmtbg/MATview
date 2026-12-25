@@ -553,6 +553,8 @@ function acBarSync(P, ov) {
 }
 // konum (sinyal saniyesi): offset + (şimdi − başlangıç) × hız; döngüde süreye göre sarılır
 function acPos() { const A = S.audio; if (!A || !A.buf) return 0; let el = A.paused ? A.offset : A.mode === 'el' ? A.el.currentTime * A.speed : A.offset + (A.ctx.currentTime - A.start) * A.speed; if (A.loop) el = ((el % A.dur) + A.dur) % A.dur; return Math.max(0, Math.min(A.dur, el)); }
+// çalınan saniye ↔ grafikteki zaman: kanalın örnekleri üzerinden (zaman ekseni eşlemesi, ofset ve kayıp paketler dahil)
+const acT = (A, el) => A.ch.t(A.a + el * A.fs), acEl = (A, t) => (A.ch.timeIdx(t) - A.a) / A.fs;
 function acStartAt(el) {
   const A = S.audio; if (!A || !A.buf) return;
   if (A.mode === 'el') {   // yedek oynatıcı: <audio> öğesi (Web Audio çıkışı ilerlemiyorsa)
@@ -585,10 +587,10 @@ function acToElement(A, el) {
 }
 function acTick() {
   const A = S.audio; if (!A || !A.buf || A.stopped) return;
-  const el = acPos(); S.plot.playhead = A.t0 + el; S.plot.invalidate(); acTrUI(el);
+  const el = acPos(); S.plot.playhead = acT(A, el); S.plot.invalidate(); acTrUI(el);
   if (!A.paused) requestAnimationFrame(acTick);
 }
-function acSeekTo(el, keepPaused) { const A = S.audio; if (!A || !A.buf) return; if (A.paused && keepPaused) { A.offset = Math.max(0, Math.min(A.dur, el)); S.plot.playhead = A.t0 + A.offset; S.plot.invalidate(); acTrUI(); } else acStartAt(el); }
+function acSeekTo(el, keepPaused) { const A = S.audio; if (!A || !A.buf) return; if (A.paused && keepPaused) { A.offset = Math.max(0, Math.min(A.dur, el)); S.plot.playhead = acT(A, A.offset); S.plot.invalidate(); acTrUI(); } else acStartAt(el); }
 function acSkip(dir) { const A = S.audio; if (!A || !A.buf) return; acSeekTo(acPos() + dir * (+sv('acStep') || 5), true); }
 function acTogglePause() {
   const A = S.audio; if (!A || !A.buf) return;
@@ -632,8 +634,8 @@ async function acPlay(clean) {
     const dur = y.length / fs, extra = [];
     // yalnız dinleme: bölüm dışını kıs, seviye dengeleme, perdeyi koruyarak hız (kanal ve WAV'lar etkilenmez)
     if (ck('acMute') && S.acMarks && (S.acMarks.speech.length || S.acMarks.events.length)) {
-      const t0 = p.ch.t(p.a), g = new Float64Array(y.length).fill(0.1), rp = Math.max(1, Math.round(fs * 0.02));
-      for (const m of S.acMarks.speech.concat(S.acMarks.events)) { const i0 = Math.max(0, Math.round((m.t0 - t0) * fs) - rp), i1 = Math.min(y.length, Math.round((m.t1 - t0) * fs) + rp); for (let i = i0; i < i1; i++) g[i] = 1; }
+      const g = new Float64Array(y.length).fill(0.1), at = t => Math.round((p.ch.timeIdx(t) - p.a) / dec), rp = Math.max(1, Math.round(fs * 0.02));
+      for (const m of S.acMarks.speech.concat(S.acMarks.events)) { const i0 = Math.max(0, at(m.t0) - rp), i1 = Math.min(y.length, at(m.t1) + rp); for (let i = i0; i < i1; i++) g[i] = 1; }
       let c = 0.1; const k = 1 / rp; y = Float64Array.from(y, (v, i) => { c += (g[i] - c) * k; return v * c; }); extra.push('bölüm dışı −20 dB');
     }
     if (ck('acAgc')) { y = await DSPW.run('levelAgc', [y, fs, {}]); extra.push('seviye dengeleme'); }
@@ -647,7 +649,7 @@ async function acPlay(clean) {
     const nrm = 0.9 / pk, fade = Math.min(Math.floor(rate * 0.01), y.length >> 2);
     for (let i = 0; i < y.length; i++) { let v = y[i] * nrm; v = v > 1 ? 1 : v < -1 ? -1 : v; if (i < fade) v *= i / fade; else if (i > y.length - fade) v *= (y.length - i) / fade; d[i] = v; }
     const gain = ctx.createGain(); gain.gain.value = +sv('acVol'); gain.connect(ctx.destination);
-    S.audio = {ctx, buf, gain, src: null, ax: p.ax, clean, t0: p.ch.t(p.a), speed, dur, loop: ck('acLoop'), offset: 0, paused: false, stopped: false, start: ctx.currentTime};
+    S.audio = {ctx, buf, gain, src: null, ax: p.ax, clean, ch: p.ch, a: p.a, fs: p.fs, get t0() { return this.ch.t(this.a); }, speed, dur, loop: ck('acLoop'), offset: 0, paused: false, stopped: false, start: ctx.currentTime};
     acStartAt(0);
   });
 }
@@ -667,11 +669,11 @@ function acPresetApply() {
 }
 async function acFindMarks() {
   await busy('Konuşma ve olaylar aranıyor…', async () => {
-    const p = await acPrepare(true), t0 = p.ch.t(p.a), fs = p.fs;
+    const p = await acPrepare(true), T = i => p.ch.t(p.a + i), fs = p.fs;
     let base = p.raw; { let m = 0; for (const v of base) m += v; m /= base.length; base = base.map(v => v - m); }
     const ev = await DSPW.run('transientEvents', [base, fs, {thrDb: 12}]);
     const sp = await DSPW.run('speechSegments', [p.y, fs, {events: ev}]);
-    S.acMarks = {ch: p.ch, speech: sp.map(s => ({t0: t0 + s.i0 / fs, t1: t0 + s.i1 / fs, snr: s.snr})), events: ev.map(e => ({t0: t0 + e.i0 / fs, t1: t0 + e.i1 / fs, tp: t0 + e.ip / fs, db: e.db, peak: e.peak}))};
+    S.acMarks = {ch: p.ch, speech: sp.map(s => ({t0: T(s.i0), t1: T(s.i1), snr: s.snr})), events: ev.map(e => ({t0: T(e.i0), t1: T(e.i1), tp: T(e.ip), db: e.db, peak: e.peak}))};
     acMarksUI(); acBands();
     $('#acLog').textContent = p.log.join('\n') + (p.log.length ? '\n' : '') + `Bulunan: ${sp.length} konuşma bölümü, ${ev.length} darbe olayı`;
   });
@@ -689,14 +691,14 @@ function acMarksUI() {
 }
 function acGoMark(m) {
   const A = S.audio;
-  if (A && A.buf && !A.stopped) { acSeekTo(Math.max(0, m.t0 - 0.3 - A.t0), false); return; }
+  if (A && A.buf && !A.stopped) { acSeekTo(Math.max(0, acEl(A, m.t0) - 0.3), false); return; }
   const ax = activeAxes(); if (!ax) return; const w = Math.max((m.t1 - m.t0) * 3, 0.5), c = (m.t0 + m.t1) / 2; ax.xlim = [c - w / 2, c + w / 2]; S.plot.invalidate();
 }
 function acJumpMark(dir) {
   const A = S.audio, L = acMarkList(); if (!A || !A.buf || !L.length) { toast('Önce "Konuşma ve olayları bul"'); return; }
-  const t = A.t0 + acPos(); let m = null;
+  const t = acT(A, acPos()); let m = null;
   if (dir > 0) m = L.find(x => x.t0 > t + 0.35); else for (const x of L) if (x.t0 < t - 0.5) m = x;
-  if (m) acSeekTo(Math.max(0, m.t0 - 0.3 - A.t0), true); else toast(dir > 0 ? 'Sonrasında bölüm yok' : 'Öncesinde bölüm yok');
+  if (m) acSeekTo(Math.max(0, acEl(A, m.t0) - 0.3), true); else toast(dir > 0 ? 'Sonrasında bölüm yok' : 'Öncesinde bölüm yok');
 }
 // grafikteki oynatma çizgisi tutulup sürüklenerek konuma gidilir (sürüklerken ses duraklar, bırakınca kaldığı yerden sürer)
 (function () {
@@ -718,7 +720,7 @@ function acJumpMark(dir) {
       e.preventDefault(); e.stopImmediatePropagation();
       const A = S.audio, was = !A.paused; if (was) acTogglePause();
       drag = {ax: n.ax, was}; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
-      const mv = ev => { const r = cv.getBoundingClientRect(), t = P.pxX(drag.ax, ev.clientX - r.left); acSeekTo(Math.max(0, Math.min(A.dur, t - A.t0)), true); };
+      const mv = ev => { const r = cv.getBoundingClientRect(), t = P.pxX(drag.ax, ev.clientX - r.left); acSeekTo(Math.max(0, Math.min(A.dur, acEl(A, t))), true); };
       const up = () => { cv.removeEventListener('pointermove', mv, true); cv.removeEventListener('pointerup', up, true); cv.removeEventListener('pointercancel', up, true); const d = drag; drag = null; if (d && d.was && S.audio === A && A.paused) acTogglePause(); };
       cv.addEventListener('pointermove', mv, true); cv.addEventListener('pointerup', up, true); cv.addEventListener('pointercancel', up, true);
     }, true);

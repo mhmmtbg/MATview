@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.96', d: 'Zaman ekseni parametresi ve ofset video ile sese de uygulanır', items: [
+    'Bir parametre dosyanın zaman ekseni yapılınca (ya da ofset eklenince) kamera kayıtları da o zamana yerleşir: grafikteki konum çizgisi, imleçle / sürükleyerek sarma, “İmlece git” ve “Grafik izlesin”',
+    'Ses oynatma çizgisi, sarma ve işarete gitme de aynı zamanı kullanır; kayıp paketli kanallarda çizgi artık sesle birebir ilerler',
+    'Eşleme ya da ofset değiştiğinde video ve ses sarılmaz; imleçler, konuşma / olay işaretleri, gürültü aralığı ve test fazları verisiyle birlikte taşınır',
+    'Ayrı açılan video dosyasına da “Zamana ofset ekle…” ile başlangıç zamanı verilebilir']},
   {v: '2.95', d: 'Titreşim gibi yoğun verilerde akıcı gezinme ve zamana ofset ekleme', items: [
     'Yoğun (titreşim) kanallar çok daha hızlı çizilir: ekran ölçeği %125 / %150 olan bilgisayarlarda ve telefonlarda kaydırma, yakınlaştırma ve arayüz takılmaz. Çizilen veri ve SVG / PNG çıktıları aynıdır; telemetri şekillerinde de geçerli',
     'Lejanttaki Grms (görünen aralık) büyük kanallarda her kaydırmada baştan hesaplanmaz',

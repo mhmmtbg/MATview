@@ -5823,6 +5823,9 @@ function makeTimeMap(xs0, ys0, info) {
 // Dosyanın zaman ofseti (s): dosyanın ve ondan aynı zamanla türetilen kanalların paylaştığı küçük nesne {s}
 function offRefOf(f) { return f && !f.derived ? f.offRef || (f.offRef = {s: 0}) : null; }
 const fileOff = f => f && f.offRef ? f.offRef.s : 0;
+// dosyanın ham (çözücü / kendi) zamanı ↔ gösterilen zaman: zaman ekseni eşlemesi + ofset (kamera kayıtları da bununla yerleşir)
+const fileTime = (f, x) => (f && f.tmap ? f.tmap.fwd(x) : x) + fileOff(f);
+const fileRaw = (f, t) => { t -= fileOff(f); return f && f.tmap ? f.tmap.inv(t) : t; };
 class Channel {
   constructor(o) {
     Object.assign(this, {t0: 0, data: null, del: null, delCount: 0, pyr: null, derived: false, g: null, spp: 1, Tpkt: 1, dtS: 1, loading: null, uid: Channel.seq++}, o);
@@ -7221,6 +7224,8 @@ function acBarSync(P, ov) {
 }
 // konum (sinyal saniyesi): offset + (şimdi − başlangıç) × hız; döngüde süreye göre sarılır
 function acPos() { const A = S.audio; if (!A || !A.buf) return 0; let el = A.paused ? A.offset : A.mode === 'el' ? A.el.currentTime * A.speed : A.offset + (A.ctx.currentTime - A.start) * A.speed; if (A.loop) el = ((el % A.dur) + A.dur) % A.dur; return Math.max(0, Math.min(A.dur, el)); }
+// çalınan saniye ↔ grafikteki zaman: kanalın örnekleri üzerinden (zaman ekseni eşlemesi, ofset ve kayıp paketler dahil)
+const acT = (A, el) => A.ch.t(A.a + el * A.fs), acEl = (A, t) => (A.ch.timeIdx(t) - A.a) / A.fs;
 function acStartAt(el) {
   const A = S.audio; if (!A || !A.buf) return;
   if (A.mode === 'el') {   // yedek oynatıcı: <audio> öğesi (Web Audio çıkışı ilerlemiyorsa)
@@ -7253,10 +7258,10 @@ function acToElement(A, el) {
 }
 function acTick() {
   const A = S.audio; if (!A || !A.buf || A.stopped) return;
-  const el = acPos(); S.plot.playhead = A.t0 + el; S.plot.invalidate(); acTrUI(el);
+  const el = acPos(); S.plot.playhead = acT(A, el); S.plot.invalidate(); acTrUI(el);
   if (!A.paused) requestAnimationFrame(acTick);
 }
-function acSeekTo(el, keepPaused) { const A = S.audio; if (!A || !A.buf) return; if (A.paused && keepPaused) { A.offset = Math.max(0, Math.min(A.dur, el)); S.plot.playhead = A.t0 + A.offset; S.plot.invalidate(); acTrUI(); } else acStartAt(el); }
+function acSeekTo(el, keepPaused) { const A = S.audio; if (!A || !A.buf) return; if (A.paused && keepPaused) { A.offset = Math.max(0, Math.min(A.dur, el)); S.plot.playhead = acT(A, A.offset); S.plot.invalidate(); acTrUI(); } else acStartAt(el); }
 function acSkip(dir) { const A = S.audio; if (!A || !A.buf) return; acSeekTo(acPos() + dir * (+sv('acStep') || 5), true); }
 function acTogglePause() {
   const A = S.audio; if (!A || !A.buf) return;
@@ -7300,8 +7305,8 @@ async function acPlay(clean) {
     const dur = y.length / fs, extra = [];
     // yalnız dinleme: bölüm dışını kıs, seviye dengeleme, perdeyi koruyarak hız (kanal ve WAV'lar etkilenmez)
     if (ck('acMute') && S.acMarks && (S.acMarks.speech.length || S.acMarks.events.length)) {
-      const t0 = p.ch.t(p.a), g = new Float64Array(y.length).fill(0.1), rp = Math.max(1, Math.round(fs * 0.02));
-      for (const m of S.acMarks.speech.concat(S.acMarks.events)) { const i0 = Math.max(0, Math.round((m.t0 - t0) * fs) - rp), i1 = Math.min(y.length, Math.round((m.t1 - t0) * fs) + rp); for (let i = i0; i < i1; i++) g[i] = 1; }
+      const g = new Float64Array(y.length).fill(0.1), at = t => Math.round((p.ch.timeIdx(t) - p.a) / dec), rp = Math.max(1, Math.round(fs * 0.02));
+      for (const m of S.acMarks.speech.concat(S.acMarks.events)) { const i0 = Math.max(0, at(m.t0) - rp), i1 = Math.min(y.length, at(m.t1) + rp); for (let i = i0; i < i1; i++) g[i] = 1; }
       let c = 0.1; const k = 1 / rp; y = Float64Array.from(y, (v, i) => { c += (g[i] - c) * k; return v * c; }); extra.push('bölüm dışı −20 dB');
     }
     if (ck('acAgc')) { y = await DSPW.run('levelAgc', [y, fs, {}]); extra.push('seviye dengeleme'); }
@@ -7315,7 +7320,7 @@ async function acPlay(clean) {
     const nrm = 0.9 / pk, fade = Math.min(Math.floor(rate * 0.01), y.length >> 2);
     for (let i = 0; i < y.length; i++) { let v = y[i] * nrm; v = v > 1 ? 1 : v < -1 ? -1 : v; if (i < fade) v *= i / fade; else if (i > y.length - fade) v *= (y.length - i) / fade; d[i] = v; }
     const gain = ctx.createGain(); gain.gain.value = +sv('acVol'); gain.connect(ctx.destination);
-    S.audio = {ctx, buf, gain, src: null, ax: p.ax, clean, t0: p.ch.t(p.a), speed, dur, loop: ck('acLoop'), offset: 0, paused: false, stopped: false, start: ctx.currentTime};
+    S.audio = {ctx, buf, gain, src: null, ax: p.ax, clean, ch: p.ch, a: p.a, fs: p.fs, get t0() { return this.ch.t(this.a); }, speed, dur, loop: ck('acLoop'), offset: 0, paused: false, stopped: false, start: ctx.currentTime};
     acStartAt(0);
   });
 }
@@ -7335,11 +7340,11 @@ function acPresetApply() {
 }
 async function acFindMarks() {
   await busy('Konuşma ve olaylar aranıyor…', async () => {
-    const p = await acPrepare(true), t0 = p.ch.t(p.a), fs = p.fs;
+    const p = await acPrepare(true), T = i => p.ch.t(p.a + i), fs = p.fs;
     let base = p.raw; { let m = 0; for (const v of base) m += v; m /= base.length; base = base.map(v => v - m); }
     const ev = await DSPW.run('transientEvents', [base, fs, {thrDb: 12}]);
     const sp = await DSPW.run('speechSegments', [p.y, fs, {events: ev}]);
-    S.acMarks = {ch: p.ch, speech: sp.map(s => ({t0: t0 + s.i0 / fs, t1: t0 + s.i1 / fs, snr: s.snr})), events: ev.map(e => ({t0: t0 + e.i0 / fs, t1: t0 + e.i1 / fs, tp: t0 + e.ip / fs, db: e.db, peak: e.peak}))};
+    S.acMarks = {ch: p.ch, speech: sp.map(s => ({t0: T(s.i0), t1: T(s.i1), snr: s.snr})), events: ev.map(e => ({t0: T(e.i0), t1: T(e.i1), tp: T(e.ip), db: e.db, peak: e.peak}))};
     acMarksUI(); acBands();
     $('#acLog').textContent = p.log.join('\n') + (p.log.length ? '\n' : '') + `Bulunan: ${sp.length} konuşma bölümü, ${ev.length} darbe olayı`;
   });
@@ -7357,14 +7362,14 @@ function acMarksUI() {
 }
 function acGoMark(m) {
   const A = S.audio;
-  if (A && A.buf && !A.stopped) { acSeekTo(Math.max(0, m.t0 - 0.3 - A.t0), false); return; }
+  if (A && A.buf && !A.stopped) { acSeekTo(Math.max(0, acEl(A, m.t0) - 0.3), false); return; }
   const ax = activeAxes(); if (!ax) return; const w = Math.max((m.t1 - m.t0) * 3, 0.5), c = (m.t0 + m.t1) / 2; ax.xlim = [c - w / 2, c + w / 2]; S.plot.invalidate();
 }
 function acJumpMark(dir) {
   const A = S.audio, L = acMarkList(); if (!A || !A.buf || !L.length) { toast('Önce "Konuşma ve olayları bul"'); return; }
-  const t = A.t0 + acPos(); let m = null;
+  const t = acT(A, acPos()); let m = null;
   if (dir > 0) m = L.find(x => x.t0 > t + 0.35); else for (const x of L) if (x.t0 < t - 0.5) m = x;
-  if (m) acSeekTo(Math.max(0, m.t0 - 0.3 - A.t0), true); else toast(dir > 0 ? 'Sonrasında bölüm yok' : 'Öncesinde bölüm yok');
+  if (m) acSeekTo(Math.max(0, acEl(A, m.t0) - 0.3), true); else toast(dir > 0 ? 'Sonrasında bölüm yok' : 'Öncesinde bölüm yok');
 }
 // grafikteki oynatma çizgisi tutulup sürüklenerek konuma gidilir (sürüklerken ses duraklar, bırakınca kaldığı yerden sürer)
 (function () {
@@ -7386,7 +7391,7 @@ function acJumpMark(dir) {
       e.preventDefault(); e.stopImmediatePropagation();
       const A = S.audio, was = !A.paused; if (was) acTogglePause();
       drag = {ax: n.ax, was}; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
-      const mv = ev => { const r = cv.getBoundingClientRect(), t = P.pxX(drag.ax, ev.clientX - r.left); acSeekTo(Math.max(0, Math.min(A.dur, t - A.t0)), true); };
+      const mv = ev => { const r = cv.getBoundingClientRect(), t = P.pxX(drag.ax, ev.clientX - r.left); acSeekTo(Math.max(0, Math.min(A.dur, acEl(A, t))), true); };
       const up = () => { cv.removeEventListener('pointermove', mv, true); cv.removeEventListener('pointerup', up, true); cv.removeEventListener('pointercancel', up, true); const d = drag; drag = null; if (d && d.was && S.audio === A && A.paused) acTogglePause(); };
       cv.addEventListener('pointermove', mv, true); cv.addEventListener('pointerup', up, true); cv.addEventListener('pointercancel', up, true);
     }, true);
@@ -9361,7 +9366,7 @@ function fileMenu(f, x, y) {
   else if (f.tlm && typeof timeDiagDlg === 'function') items.push('-', {t: 'Zaman tanılama raporu (anonim)…', ic: 'report', fn: () => timeDiagDlg(f)});
   items.push('-', {t: 'Kanal adlarında bul / değiştir…', ic: 'pen', fn: () => chReplaceDlg(f.channels, fileShort(f) + ' (' + f.channels.length + ' kanal)')});
   if (f.dxd && typeof dxdDiagShow === 'function') items.push('-', {t: 'Dewesoft tanılama raporu (anonim)…', ic: 'report', fn: () => dxdDiagShow(f.name, f.dxd.diag())});
-  if (!f.derived && f.channels.length) items.push('-', {t: 'Zamana ofset ekle…' + (fileOff(f) ? ' (şimdi: ' + offTxt(fileOff(f)) + ')' : ''), ic: 'time', fn: () => timeOffsetDlg(f)});
+  if (!f.derived && (f.channels.length || (f.videos || []).length)) items.push('-', {t: 'Zamana ofset ekle…' + (fileOff(f) ? ' (şimdi: ' + offTxt(fileOff(f)) + ')' : ''), ic: 'time', fn: () => timeOffsetDlg(f)});
   if (f.tmap) items.push({t: 'Dosyanın kendi zamanına dön (şimdi: ' + f.tmap.src + ')', ic: 'undo', fn: () => timeAxisReset(f)});
   if (!f.derived) items.push('-', {t: 'Dosyayı kapat', ic: 'close', fn: () => closeFile(f)});
   else if (f.channels.length) items.push('-', {t: 'Tüm türetilmiş kanalları sil (' + f.channels.length + ')', ic: 'close', fn: () => deleteDerived(f.channels.slice())});
@@ -9725,7 +9730,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '2.95';
+const APP_VER = '2.96';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -10179,6 +10184,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.96', d: 'Zaman ekseni parametresi ve ofset video ile sese de uygulanır', items: [
+    'Bir parametre dosyanın zaman ekseni yapılınca (ya da ofset eklenince) kamera kayıtları da o zamana yerleşir: grafikteki konum çizgisi, imleçle / sürükleyerek sarma, “İmlece git” ve “Grafik izlesin”',
+    'Ses oynatma çizgisi, sarma ve işarete gitme de aynı zamanı kullanır; kayıp paketli kanallarda çizgi artık sesle birebir ilerler',
+    'Eşleme ya da ofset değiştiğinde video ve ses sarılmaz; imleçler, konuşma / olay işaretleri, gürültü aralığı ve test fazları verisiyle birlikte taşınır',
+    'Ayrı açılan video dosyasına da “Zamana ofset ekle…” ile başlangıç zamanı verilebilir']},
   {v: '2.95', d: 'Titreşim gibi yoğun verilerde akıcı gezinme ve zamana ofset ekleme', items: [
     'Yoğun (titreşim) kanallar çok daha hızlı çizilir: ekran ölçeği %125 / %150 olan bilgisayarlarda ve telefonlarda kaydırma, yakınlaştırma ve arayüz takılmaz. Çizilen veri ve SVG / PNG çıktıları aynıdır; telemetri şekillerinde de geçerli',
     'Lejanttaki Grms (görünen aralık) büyük kanallarda her kaydırmada baştan hesaplanmaz',
@@ -19521,9 +19531,11 @@ const CAMV = (() => {
     let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (xs[m] <= x) a = m; else b = m; }
     const d = xs[b] - xs[a]; return d > 0 ? ys[a] + (ys[b] - ys[a]) * (x - xs[a]) / d : ys[a];
   }
-  const off = () => cur ? fileOff(cur.f) : 0;   // dosyanın zaman ofseti kamerasını da kaydırır
-  const vToT = (v, x) => (v.sync ? interp(v.sync.vid, v.sync.tel, x) : x + (v.t0 || 0)) + off();
-  const tToV = (v, t) => v.sync ? interp(v.sync.tel, v.sync.vid, t - off()) : t - off() - (v.t0 || 0);
+  // karelerin zamanı dosyanın kendi zamanıdır; dosyaya zaman ekseni parametresi / ofset verildiyse video da onunla yerleşir
+  const vToT = (v, x) => fileTime(cur && cur.f, v.sync ? interp(v.sync.vid, v.sync.tel, x) : x + (v.t0 || 0));
+  const tToV = (v, t) => { t = fileRaw(cur && cur.f, t); return v.sync ? interp(v.sync.tel, v.sync.vid, t) : t - (v.t0 || 0); };
+  // dosyanın zamanı değişti: konum çizgisi yeni zamanda aynı karede kalır, video sarılmaz
+  function retime(f) { if (!cur || cur.f !== f) return; lastCur = cursorX(); if (win && !win.classList.contains('hidden')) tick(); }
   const audioOn = () => !!(S.audio && S.audio.buf && !S.audio.stopped);
   function clearHead() { if (mine && !audioOn()) { S.plot.playhead = null; S.plot.invalidate(); } mine = false; }
   function tick() {
@@ -19609,7 +19621,7 @@ const CAMV = (() => {
   function close() { if (!win) return; try { vid.pause(); } catch (_) {} cancelAnimationFrame(raf); clearInterval(poll); clearHead(); win.classList.add('hidden'); }
   // dosya kapatılınca videosu açıksa pencere kapanır, nesne URL'leri bırakılır
   function release(f) { for (const v of (f && f.videos) || []) { if (cur && cur.v === v) { close(); try { vid.removeAttribute('src'); vid.load(); } catch (_) {} cur = null; } if (v.url) { URL.revokeObjectURL(v.url); v.url = null; } } }
-  return {open, close, release, seekT, vToT, tToV, get video() { return vid; }, get current() { return cur; }};
+  return {open, close, release, retime, seekT, vToT, tToV, get video() { return vid; }, get current() { return cur; }};
 })();
 // açılan .mp4 dosyası: sol panelde "Kamera" altında (zaman eşlemesi yok, video başı 0 s)
 function camAddFile(file) {
@@ -20559,7 +20571,7 @@ function timeAxisDlg(ch) {
     const sug = Number(mxSuggestScale(m).toPrecision(10)), clk = m > 0 ? (1 / sug >= 1e6 ? fmtNum(1 / sug / 1e6, 6) + ' MHz' : 1 / sug >= 1e3 ? fmtNum(1 / sug / 1e3, 6) + ' kHz' : fmtNum(1 / sug, 6) + ' Hz') : '';
     const sc = h('input', {type: 'number', step: 'any', value: sug, style: 'width:10em'}), of = h('input', {type: 'number', step: 'any', value: fileOff(f), id: 'taAdd', style: 'width:10em'}), om = selIn('taOff', [['raw', 'Değerin kendisi (ör. açılıştan beri geçen süre)'], ['zero', 'İlk değer 0 olsun']], 'raw');
     const body = h('div', null,
-      h('div', {class: 'note'}, `“${ch.name}” dosyanın zaman ekseni olur: ${f.name} içindeki tüm kanallar bu parametrenin aynı andaki değerine göre zamanlanır (MATLAB’de bu parametreyle çizmek gibi).`),
+      h('div', {class: 'note'}, `“${ch.name}” dosyanın zaman ekseni olur: ${f.name} içindeki tüm kanallar${(f.videos || []).length ? ', kamera kayıtları' : ''} ve ses oynatma bu parametrenin aynı andaki değerine göre zamanlanır (MATLAB’de bu parametreyle çizmek gibi).`),
       h('div', {class: 'note'}, isFinite(m) ? `Değer, şimdiki zamana göre saniyede ${fmtNum(m, 6)} artıyor (≈ ${clk} saat); önerilen ölçek ${sug} s (zaman = değer × ölçek). İşaretsiz sayaç taşmaları (ör. 32 bit) kendiliğinden açılır.` : 'Parametrenin değeri artmıyor; zaman olarak kullanılamayabilir.'),
       fr('Ölçek (s / birim)', sc), fr('Başlangıç', om), fr('Ofset (s)', of),
       h('div', {class: 'note'}, 'Ofset, eşleme kurulduktan sonra zamana eklenir (+ sağa, − sola kaydırır); eşlemeyi değiştirmez. Sonradan “Zamana ofset ekle…” ile de değiştirilebilir.'));
@@ -20567,7 +20579,7 @@ function timeAxisDlg(ch) {
       const k = parseFloat(String(sc.value).replace(',', '.')); if (!(k > 0)) { toast('Ölçek pozitif olmalı'); return false; }
       const add = offParse(of.value); if (add == null) { toast('Ofset sayı olmalı'); return false; }
       busy('Zaman ekseni kuruluyor…', async () => {
-        const M = await timeFromChannel(ch, k, sv('taOff')); f.tmap = M; timeOffsetSet(f, add, true);
+        const M = await timeFromChannel(ch, k, sv('taOff')); timeChange(f, () => { f.tmap = M; }); timeOffsetSet(f, add, true);
         S.plot.fitAll(true); refreshAll(); renderTree();
         toast(`${f.name}: zaman ekseni “${ch.name}” × ${k} (${fmtCnt(M.n)} nokta${M.drop ? ', ' + fmtCnt(M.drop) + ' bozuk değer atlandı' : ''}${M.wraps ? ', ' + M.wraps + ' taşma açıldı' : ''}${M.resets ? ', ' + M.resets + ' sıfırlanma / sıçrama köprülendi' : ''}${add ? ', ofset ' + offTxt(add) : ''})`, 9000, {t: 'Geri al', fn: () => timeAxisReset(f)});
       });
@@ -20579,34 +20591,47 @@ function timeAxisDlg(ch) {
    üstüne eklenir. Değer mutlaktır (0 = ofset yok). Aynı dosyadan türetilen kanallar ve kamera kaydı birlikte kayar. */
 const offTxt = s => (s > 0 ? '+' : '') + fmtNum(s, 9) + ' s';
 function offParse(v) { v = String(v).trim().replace(',', '.'); if (v === '') return 0; const x = Number(v); return isFinite(x) ? x : null; }
-function timeOffsetSet(f, s, quiet) {
-  const R = offRefOf(f); if (!R) return 0; const d = s - R.s; R.s = s; if (!d) return 0;
-  // penceresi / hızı farklı türetilmiş kanallar başlangıç zamanını kopyalamıştır: onlar da aynı kadar kayar
-  for (const c of (S.derived && S.derived.channels) || []) if (!c.offRef && c.srcOff === R) c.t0 += d;
-  const mine = ch => ch && (ch.file === f || ch.offRef === R || ch.srcOff === R);
-  for (const c of S.plot.cursors) if (c.tr && mine(c.tr.ch)) c.x += d;
+/* Dosyanın zamanı değişirken (eşleme / ofset) zamana bağlı her şey verisiyle birlikte taşınır: imleçler, akustik işaretleri ve
+   gürültü aralığı, test fazları, kamera ve ses konum çizgisi. fn: değişikliği yapar. */
+function timeChange(f, fn) {
+  const R = offRefOf(f), mine = ch => ch && (ch.file === f || (R && (ch.offRef === R || ch.srcOff === R)));
+  const pin = (ch, t) => { const i = ch.timeIdx(t); return () => ch.t(i); }, move = [];   // zaman → örnek; sonra örnek → yeni zaman
+  for (const c of S.plot.cursors) if (c.tr && mine(c.tr.ch)) { const g = c.i != null && Math.abs(c.tr.ch.t(c.i) - c.x) < 1e-9 ? () => c.tr.ch.t(c.i) : pin(c.tr.ch, c.x); move.push(() => { c.x = g(); }); }
+  const M = S.acMarks; if (M && mine(M.ch)) for (const m of M.speech.concat(M.events)) for (const k of ['t0', 't1', 'tp']) if (m[k] != null) { const g = pin(M.ch, m[k]); move.push(() => { m[k] = g(); }); }
+  const N = S.acNoise, nc = (S.audio && S.audio.ch) || (M && M.ch) || (activeTrace() || {}).ch;
+  if (N && nc && mine(nc)) { const a = pin(nc, N[0]), b = pin(nc, N[1]); move.push(() => { S.acNoise = [a(), b()]; $('#acN0').value = +S.acNoise[0].toPrecision(10); $('#acN1').value = +S.acNoise[1].toPrecision(10); }); }
+  const L = S.levels; if (L && L.ch && mine(L.ch)) move.push(() => { for (const q of L.segs) { q.t0 = L.ch.t(L.a + q.i0); q.t1 = L.ch.t(L.a + q.i1); } });
+  fn(); for (const g of move) g();
   if (S.plot.sel) S.plot.clearSelection();
+  if (L && L.ch && mine(L.ch)) { phBands(); phaseTable(); }
+  if (M || N) { acMarksUI(); acBands(); }
+  const A = S.audio; if (A && A.buf && !A.stopped && mine(A.ch)) S.plot.playhead = acT(A, acPos());
+  CAMV.retime(f); S.plot.invalidate();
+}
+function timeOffsetSet(f, s, quiet) {
+  const R = offRefOf(f); if (!R) return 0; const d = s - R.s; if (!d) return 0;
+  timeChange(f, () => { R.s = s; for (const c of (S.derived && S.derived.channels) || []) if (!c.offRef && c.srcOff === R) c.t0 += d; });   // penceresi / hızı farklı türetilmiş kanallar başlangıcı kopyalamıştır: onlar da kayar
   if (quiet) return d;
   // görünüm korunur; kayan veri ekranın dışında kaldıysa sığdırılır
-  const seen = S.plot.axes.some(ax => ax.traces.some(t => t.ch && t.ch.data && t.ch.t(0) < ax.xlim[1] && t.ch.t(t.ch.n - 1) > ax.xlim[0]));
-  if (!seen) S.plot.fitAll(true); S.plot.invalidate(); refreshAll(); renderCursorPanel(S.plot); return d;
+  const ts = S.plot.axes.flatMap(ax => ax.traces.filter(t => t.ch && t.ch.data).map(t => t.ch.t(0) < ax.xlim[1] && t.ch.t(t.ch.n - 1) > ax.xlim[0]));
+  if (ts.length && !ts.some(Boolean)) S.plot.fitAll(true); refreshAll(); renderCursorPanel(S.plot); return d;
 }
 function timeOffsetDlg(f) {
-  if (!f || f.derived || !f.channels.length) return; const old = fileOff(f), c0 = f.channels.find(c => c.data) || f.channels[0];
+  if (!f || f.derived) return; const old = fileOff(f), c0 = f.channels.find(c => c.data) || f.channels[0];
   const inp = h('input', {type: 'number', step: 'any', value: old, id: 'toVal', style: 'width:11em'}), set = v => { inp.value = +v.toPrecision(12); }, cur = () => offParse(inp.value) || 0;
-  const cs = S.plot.cursors, q = [btn('İlk örnek 0 s olsun', () => set(old - c0.t(0))), btn('Ofseti kaldır', () => set(0))];
+  const cs = S.plot.cursors, q = [c0 ? btn('İlk örnek 0 s olsun', () => set(old - c0.t(0))) : null, btn('Ofseti kaldır', () => set(0))];
   if (cs.length > 1) q.unshift(btn(`${S.plot.cursorName(0)} → ${S.plot.cursorName(1)} (${offTxt(cs[1].x - cs[0].x)})`, () => set(old + cs[1].x - cs[0].x)));
   const step = v => btn((v > 0 ? '+' : '−') + String(Math.abs(v)).replace('.', ','), () => set(cur() + v));
   modal('Zamana ofset ekle', h('div', null,
-    h('div', {class: 'note'}, `${f.name}: tüm kanalların zamanına bu kadar saniye eklenir (+ sağa, − sola kaydırır). Veri değerleri değişmez.` + (f.tmap ? ` Zaman ekseni eşlemesi (“${f.tmap.src}”) korunur, ofset onun üstüne eklenir.` : '')),
-    fr('Ofset (s)', inp), h('div', {class: 'btns'}, ...[-1, -0.1, -0.01, 0.01, 0.1, 1].map(step)), h('div', {class: 'btns'}, ...q),
+    h('div', {class: 'note'}, `${f.name}: ${f.channels.length ? 'tüm kanalların' + ((f.videos || []).length ? ' ve kameranın' : '') : 'videonun'} zamanına bu kadar saniye eklenir (+ sağa, − sola kaydırır). Veri değerleri değişmez.` + (f.tmap ? ` Zaman ekseni eşlemesi (“${f.tmap.src}”) korunur, ofset onun üstüne eklenir.` : '')),
+    fr('Ofset (s)', inp), h('div', {class: 'btns'}, ...[-1, -0.1, -0.01, 0.01, 0.1, 1].map(step)), h('div', {class: 'btns'}, ...q.filter(Boolean)),
     h('div', {class: 'note'}, cs.length > 1 ? 'İmleç düğmesi: bu dosyadaki olay birinci imleçte, eşleşmesi gereken an ikinci imleçteyse ikisini çakıştırır.' : 'İpucu: başka bir kayıtla çakıştırmak için birinci imleci bu dosyadaki olaya, ikinci imleci diğer kayıttaki aynı olaya koyup bu pencereyi açın; farkı tek düğmeyle ekler.')),
   [{t: 'Uygula', primary: true, fn: () => {
     const v = offParse(inp.value); if (v == null) { toast('Ofset sayı olmalı'); return false; }
     timeOffsetSet(f, v); renderTree(); toast(f.name + (v ? ': zaman ofseti ' + offTxt(v) : ': zaman ofseti yok'), 7000, v === old ? null : {t: 'Geri al', fn: () => { timeOffsetSet(f, old); renderTree(); }});
   }}, {t: 'Vazgeç'}]);
 }
-function timeAxisReset(f) { if (!f || !f.tmap) return; f.tmap = null; S.plot.fitAll(true); refreshAll(); renderTree(); toast(f.name + ': dosyanın kendi zamanına dönüldü'); }
+function timeAxisReset(f) { if (!f || !f.tmap) return; timeChange(f, () => { f.tmap = null; }); S.plot.fitAll(true); refreshAll(); renderTree(); toast(f.name + ': dosyanın kendi zamanına dönüldü'); }
 
 /* Telefon düzeni ve Android uygulaması.
    - Telefon düzeni (MOB.on): dokunmatik ve dar ekranda sol / sağ paneller çekmece olur, grafik tüm ekranı kaplar.

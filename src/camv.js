@@ -33,9 +33,11 @@ const CAMV = (() => {
     let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (xs[m] <= x) a = m; else b = m; }
     const d = xs[b] - xs[a]; return d > 0 ? ys[a] + (ys[b] - ys[a]) * (x - xs[a]) / d : ys[a];
   }
-  const off = () => cur ? fileOff(cur.f) : 0;   // dosyanın zaman ofseti kamerasını da kaydırır
-  const vToT = (v, x) => (v.sync ? interp(v.sync.vid, v.sync.tel, x) : x + (v.t0 || 0)) + off();
-  const tToV = (v, t) => v.sync ? interp(v.sync.tel, v.sync.vid, t - off()) : t - off() - (v.t0 || 0);
+  // karelerin zamanı dosyanın kendi zamanıdır; dosyaya zaman ekseni parametresi / ofset verildiyse video da onunla yerleşir
+  const vToT = (v, x) => fileTime(cur && cur.f, v.sync ? interp(v.sync.vid, v.sync.tel, x) : x + (v.t0 || 0));
+  const tToV = (v, t) => { t = fileRaw(cur && cur.f, t); return v.sync ? interp(v.sync.tel, v.sync.vid, t) : t - (v.t0 || 0); };
+  // dosyanın zamanı değişti: konum çizgisi yeni zamanda aynı karede kalır, video sarılmaz
+  function retime(f) { if (!cur || cur.f !== f) return; lastCur = cursorX(); if (win && !win.classList.contains('hidden')) tick(); }
   const audioOn = () => !!(S.audio && S.audio.buf && !S.audio.stopped);
   function clearHead() { if (mine && !audioOn()) { S.plot.playhead = null; S.plot.invalidate(); } mine = false; }
   function tick() {
@@ -121,7 +123,7 @@ const CAMV = (() => {
   function close() { if (!win) return; try { vid.pause(); } catch (_) {} cancelAnimationFrame(raf); clearInterval(poll); clearHead(); win.classList.add('hidden'); }
   // dosya kapatılınca videosu açıksa pencere kapanır, nesne URL'leri bırakılır
   function release(f) { for (const v of (f && f.videos) || []) { if (cur && cur.v === v) { close(); try { vid.removeAttribute('src'); vid.load(); } catch (_) {} cur = null; } if (v.url) { URL.revokeObjectURL(v.url); v.url = null; } } }
-  return {open, close, release, seekT, vToT, tToV, get video() { return vid; }, get current() { return cur; }};
+  return {open, close, release, retime, seekT, vToT, tToV, get video() { return vid; }, get current() { return cur; }};
 })();
 // açılan .mp4 dosyası: sol panelde "Kamera" altında (zaman eşlemesi yok, video başı 0 s)
 function camAddFile(file) {

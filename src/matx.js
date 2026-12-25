@@ -558,7 +558,7 @@ function timeAxisDlg(ch) {
     const sug = Number(mxSuggestScale(m).toPrecision(10)), clk = m > 0 ? (1 / sug >= 1e6 ? fmtNum(1 / sug / 1e6, 6) + ' MHz' : 1 / sug >= 1e3 ? fmtNum(1 / sug / 1e3, 6) + ' kHz' : fmtNum(1 / sug, 6) + ' Hz') : '';
     const sc = h('input', {type: 'number', step: 'any', value: sug, style: 'width:10em'}), of = h('input', {type: 'number', step: 'any', value: fileOff(f), id: 'taAdd', style: 'width:10em'}), om = selIn('taOff', [['raw', 'Değerin kendisi (ör. açılıştan beri geçen süre)'], ['zero', 'İlk değer 0 olsun']], 'raw');
     const body = h('div', null,
-      h('div', {class: 'note'}, `“${ch.name}” dosyanın zaman ekseni olur: ${f.name} içindeki tüm kanallar bu parametrenin aynı andaki değerine göre zamanlanır (MATLAB’de bu parametreyle çizmek gibi).`),
+      h('div', {class: 'note'}, `“${ch.name}” dosyanın zaman ekseni olur: ${f.name} içindeki tüm kanallar${(f.videos || []).length ? ', kamera kayıtları' : ''} ve ses oynatma bu parametrenin aynı andaki değerine göre zamanlanır (MATLAB’de bu parametreyle çizmek gibi).`),
       h('div', {class: 'note'}, isFinite(m) ? `Değer, şimdiki zamana göre saniyede ${fmtNum(m, 6)} artıyor (≈ ${clk} saat); önerilen ölçek ${sug} s (zaman = değer × ölçek). İşaretsiz sayaç taşmaları (ör. 32 bit) kendiliğinden açılır.` : 'Parametrenin değeri artmıyor; zaman olarak kullanılamayabilir.'),
       fr('Ölçek (s / birim)', sc), fr('Başlangıç', om), fr('Ofset (s)', of),
       h('div', {class: 'note'}, 'Ofset, eşleme kurulduktan sonra zamana eklenir (+ sağa, − sola kaydırır); eşlemeyi değiştirmez. Sonradan “Zamana ofset ekle…” ile de değiştirilebilir.'));
@@ -566,7 +566,7 @@ function timeAxisDlg(ch) {
       const k = parseFloat(String(sc.value).replace(',', '.')); if (!(k > 0)) { toast('Ölçek pozitif olmalı'); return false; }
       const add = offParse(of.value); if (add == null) { toast('Ofset sayı olmalı'); return false; }
       busy('Zaman ekseni kuruluyor…', async () => {
-        const M = await timeFromChannel(ch, k, sv('taOff')); f.tmap = M; timeOffsetSet(f, add, true);
+        const M = await timeFromChannel(ch, k, sv('taOff')); timeChange(f, () => { f.tmap = M; }); timeOffsetSet(f, add, true);
         S.plot.fitAll(true); refreshAll(); renderTree();
         toast(`${f.name}: zaman ekseni “${ch.name}” × ${k} (${fmtCnt(M.n)} nokta${M.drop ? ', ' + fmtCnt(M.drop) + ' bozuk değer atlandı' : ''}${M.wraps ? ', ' + M.wraps + ' taşma açıldı' : ''}${M.resets ? ', ' + M.resets + ' sıfırlanma / sıçrama köprülendi' : ''}${add ? ', ofset ' + offTxt(add) : ''})`, 9000, {t: 'Geri al', fn: () => timeAxisReset(f)});
       });
@@ -578,31 +578,44 @@ function timeAxisDlg(ch) {
    üstüne eklenir. Değer mutlaktır (0 = ofset yok). Aynı dosyadan türetilen kanallar ve kamera kaydı birlikte kayar. */
 const offTxt = s => (s > 0 ? '+' : '') + fmtNum(s, 9) + ' s';
 function offParse(v) { v = String(v).trim().replace(',', '.'); if (v === '') return 0; const x = Number(v); return isFinite(x) ? x : null; }
-function timeOffsetSet(f, s, quiet) {
-  const R = offRefOf(f); if (!R) return 0; const d = s - R.s; R.s = s; if (!d) return 0;
-  // penceresi / hızı farklı türetilmiş kanallar başlangıç zamanını kopyalamıştır: onlar da aynı kadar kayar
-  for (const c of (S.derived && S.derived.channels) || []) if (!c.offRef && c.srcOff === R) c.t0 += d;
-  const mine = ch => ch && (ch.file === f || ch.offRef === R || ch.srcOff === R);
-  for (const c of S.plot.cursors) if (c.tr && mine(c.tr.ch)) c.x += d;
+/* Dosyanın zamanı değişirken (eşleme / ofset) zamana bağlı her şey verisiyle birlikte taşınır: imleçler, akustik işaretleri ve
+   gürültü aralığı, test fazları, kamera ve ses konum çizgisi. fn: değişikliği yapar. */
+function timeChange(f, fn) {
+  const R = offRefOf(f), mine = ch => ch && (ch.file === f || (R && (ch.offRef === R || ch.srcOff === R)));
+  const pin = (ch, t) => { const i = ch.timeIdx(t); return () => ch.t(i); }, move = [];   // zaman → örnek; sonra örnek → yeni zaman
+  for (const c of S.plot.cursors) if (c.tr && mine(c.tr.ch)) { const g = c.i != null && Math.abs(c.tr.ch.t(c.i) - c.x) < 1e-9 ? () => c.tr.ch.t(c.i) : pin(c.tr.ch, c.x); move.push(() => { c.x = g(); }); }
+  const M = S.acMarks; if (M && mine(M.ch)) for (const m of M.speech.concat(M.events)) for (const k of ['t0', 't1', 'tp']) if (m[k] != null) { const g = pin(M.ch, m[k]); move.push(() => { m[k] = g(); }); }
+  const N = S.acNoise, nc = (S.audio && S.audio.ch) || (M && M.ch) || (activeTrace() || {}).ch;
+  if (N && nc && mine(nc)) { const a = pin(nc, N[0]), b = pin(nc, N[1]); move.push(() => { S.acNoise = [a(), b()]; $('#acN0').value = +S.acNoise[0].toPrecision(10); $('#acN1').value = +S.acNoise[1].toPrecision(10); }); }
+  const L = S.levels; if (L && L.ch && mine(L.ch)) move.push(() => { for (const q of L.segs) { q.t0 = L.ch.t(L.a + q.i0); q.t1 = L.ch.t(L.a + q.i1); } });
+  fn(); for (const g of move) g();
   if (S.plot.sel) S.plot.clearSelection();
+  if (L && L.ch && mine(L.ch)) { phBands(); phaseTable(); }
+  if (M || N) { acMarksUI(); acBands(); }
+  const A = S.audio; if (A && A.buf && !A.stopped && mine(A.ch)) S.plot.playhead = acT(A, acPos());
+  CAMV.retime(f); S.plot.invalidate();
+}
+function timeOffsetSet(f, s, quiet) {
+  const R = offRefOf(f); if (!R) return 0; const d = s - R.s; if (!d) return 0;
+  timeChange(f, () => { R.s = s; for (const c of (S.derived && S.derived.channels) || []) if (!c.offRef && c.srcOff === R) c.t0 += d; });   // penceresi / hızı farklı türetilmiş kanallar başlangıcı kopyalamıştır: onlar da kayar
   if (quiet) return d;
   // görünüm korunur; kayan veri ekranın dışında kaldıysa sığdırılır
-  const seen = S.plot.axes.some(ax => ax.traces.some(t => t.ch && t.ch.data && t.ch.t(0) < ax.xlim[1] && t.ch.t(t.ch.n - 1) > ax.xlim[0]));
-  if (!seen) S.plot.fitAll(true); S.plot.invalidate(); refreshAll(); renderCursorPanel(S.plot); return d;
+  const ts = S.plot.axes.flatMap(ax => ax.traces.filter(t => t.ch && t.ch.data).map(t => t.ch.t(0) < ax.xlim[1] && t.ch.t(t.ch.n - 1) > ax.xlim[0]));
+  if (ts.length && !ts.some(Boolean)) S.plot.fitAll(true); refreshAll(); renderCursorPanel(S.plot); return d;
 }
 function timeOffsetDlg(f) {
-  if (!f || f.derived || !f.channels.length) return; const old = fileOff(f), c0 = f.channels.find(c => c.data) || f.channels[0];
+  if (!f || f.derived) return; const old = fileOff(f), c0 = f.channels.find(c => c.data) || f.channels[0];
   const inp = h('input', {type: 'number', step: 'any', value: old, id: 'toVal', style: 'width:11em'}), set = v => { inp.value = +v.toPrecision(12); }, cur = () => offParse(inp.value) || 0;
-  const cs = S.plot.cursors, q = [btn('İlk örnek 0 s olsun', () => set(old - c0.t(0))), btn('Ofseti kaldır', () => set(0))];
+  const cs = S.plot.cursors, q = [c0 ? btn('İlk örnek 0 s olsun', () => set(old - c0.t(0))) : null, btn('Ofseti kaldır', () => set(0))];
   if (cs.length > 1) q.unshift(btn(`${S.plot.cursorName(0)} → ${S.plot.cursorName(1)} (${offTxt(cs[1].x - cs[0].x)})`, () => set(old + cs[1].x - cs[0].x)));
   const step = v => btn((v > 0 ? '+' : '−') + String(Math.abs(v)).replace('.', ','), () => set(cur() + v));
   modal('Zamana ofset ekle', h('div', null,
-    h('div', {class: 'note'}, `${f.name}: tüm kanalların zamanına bu kadar saniye eklenir (+ sağa, − sola kaydırır). Veri değerleri değişmez.` + (f.tmap ? ` Zaman ekseni eşlemesi (“${f.tmap.src}”) korunur, ofset onun üstüne eklenir.` : '')),
-    fr('Ofset (s)', inp), h('div', {class: 'btns'}, ...[-1, -0.1, -0.01, 0.01, 0.1, 1].map(step)), h('div', {class: 'btns'}, ...q),
+    h('div', {class: 'note'}, `${f.name}: ${f.channels.length ? 'tüm kanalların' + ((f.videos || []).length ? ' ve kameranın' : '') : 'videonun'} zamanına bu kadar saniye eklenir (+ sağa, − sola kaydırır). Veri değerleri değişmez.` + (f.tmap ? ` Zaman ekseni eşlemesi (“${f.tmap.src}”) korunur, ofset onun üstüne eklenir.` : '')),
+    fr('Ofset (s)', inp), h('div', {class: 'btns'}, ...[-1, -0.1, -0.01, 0.01, 0.1, 1].map(step)), h('div', {class: 'btns'}, ...q.filter(Boolean)),
     h('div', {class: 'note'}, cs.length > 1 ? 'İmleç düğmesi: bu dosyadaki olay birinci imleçte, eşleşmesi gereken an ikinci imleçteyse ikisini çakıştırır.' : 'İpucu: başka bir kayıtla çakıştırmak için birinci imleci bu dosyadaki olaya, ikinci imleci diğer kayıttaki aynı olaya koyup bu pencereyi açın; farkı tek düğmeyle ekler.')),
   [{t: 'Uygula', primary: true, fn: () => {
     const v = offParse(inp.value); if (v == null) { toast('Ofset sayı olmalı'); return false; }
     timeOffsetSet(f, v); renderTree(); toast(f.name + (v ? ': zaman ofseti ' + offTxt(v) : ': zaman ofseti yok'), 7000, v === old ? null : {t: 'Geri al', fn: () => { timeOffsetSet(f, old); renderTree(); }});
   }}, {t: 'Vazgeç'}]);
 }
-function timeAxisReset(f) { if (!f || !f.tmap) return; f.tmap = null; S.plot.fitAll(true); refreshAll(); renderTree(); toast(f.name + ': dosyanın kendi zamanına dönüldü'); }
+function timeAxisReset(f) { if (!f || !f.tmap) return; timeChange(f, () => { f.tmap = null; }); S.plot.fitAll(true); refreshAll(); renderTree(); toast(f.name + ': dosyanın kendi zamanına dönüldü'); }

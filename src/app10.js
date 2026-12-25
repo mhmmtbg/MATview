@@ -108,7 +108,7 @@ function fileMenu(f, x, y) {
   else if (f.tlm && typeof timeDiagDlg === 'function') items.push('-', {t: 'Zaman tanılama raporu (anonim)…', ic: 'report', fn: () => timeDiagDlg(f)});
   items.push('-', {t: 'Kanal adlarında bul / değiştir…', ic: 'pen', fn: () => chReplaceDlg(f.channels, fileShort(f) + ' (' + f.channels.length + ' kanal)')});
   if (f.dxd && typeof dxdDiagShow === 'function') items.push('-', {t: 'Dewesoft tanılama raporu (anonim)…', ic: 'report', fn: () => dxdDiagShow(f.name, f.dxd.diag())});
-  if (!f.derived && f.channels.length) items.push('-', {t: 'Zamana ofset ekle…' + (fileOff(f) ? ' (şimdi: ' + offTxt(fileOff(f)) + ')' : ''), ic: 'time', fn: () => timeOffsetDlg(f)});
+  if (!f.derived && (f.channels.length || (f.videos || []).length)) items.push('-', {t: 'Zamana ofset ekle…' + (fileOff(f) ? ' (şimdi: ' + offTxt(fileOff(f)) + ')' : ''), ic: 'time', fn: () => timeOffsetDlg(f)});
   if (f.tmap) items.push({t: 'Dosyanın kendi zamanına dön (şimdi: ' + f.tmap.src + ')', ic: 'undo', fn: () => timeAxisReset(f)});
   if (!f.derived) items.push('-', {t: 'Dosyayı kapat', ic: 'close', fn: () => closeFile(f)});
   else if (f.channels.length) items.push('-', {t: 'Tüm türetilmiş kanalları sil (' + f.channels.length + ')', ic: 'close', fn: () => deleteDerived(f.channels.slice())});

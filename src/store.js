@@ -329,6 +329,9 @@ function makeTimeMap(xs0, ys0, info) {
 // Dosyanın zaman ofseti (s): dosyanın ve ondan aynı zamanla türetilen kanalların paylaştığı küçük nesne {s}
 function offRefOf(f) { return f && !f.derived ? f.offRef || (f.offRef = {s: 0}) : null; }
 const fileOff = f => f && f.offRef ? f.offRef.s : 0;
+// dosyanın ham (çözücü / kendi) zamanı ↔ gösterilen zaman: zaman ekseni eşlemesi + ofset (kamera kayıtları da bununla yerleşir)
+const fileTime = (f, x) => (f && f.tmap ? f.tmap.fwd(x) : x) + fileOff(f);
+const fileRaw = (f, t) => { t -= fileOff(f); return f && f.tmap ? f.tmap.inv(t) : t; };
 class Channel {
   constructor(o) {
     Object.assign(this, {t0: 0, data: null, del: null, delCount: 0, pyr: null, derived: false, g: null, spp: 1, Tpkt: 1, dtS: 1, loading: null, uid: Channel.seq++}, o);
