@@ -16,8 +16,8 @@ async def main():
         ok(await pg.evaluate("document.querySelectorAll('#viewbar #btnOut').length") == 1, 'dışa aktar düğmesi yok')
         await pg.evaluate("$('#btnOut').click()"); await pg.wait_for_timeout(150)
         items = await pg.evaluate("[...document.querySelectorAll('#ctxm:not(.hidden) button')].map(b=>[b.textContent.trim(), b.querySelector('svg') ? b.querySelector('svg').innerHTML : ''])")
-        print([i[0] for i in items]); ok([i[0] for i in items] == ['Rapora ekle', 'PNG olarak kaydet', 'SVG (vektör) olarak kaydet'], 'menü seçenekleri')
-        ok(len(set(i[1] for i in items)) == 3 and all(i[1] for i in items), 'simgeler farklı değil')
+        print([i[0] for i in items]); ok([i[0] for i in items] == ['Rapora ekle (grafik)', 'Değer tablosunu rapora ekle…', 'İstatistik özetini rapora ekle', 'Raporu düzenle… (0 öğe)', 'PNG olarak kaydet', 'SVG (vektör) olarak kaydet'], 'menü seçenekleri')
+        ok(len(set(i[1] for i in items)) == 6 and all(i[1] for i in items), 'simgeler farklı değil')
         await pg.evaluate("$('#btnOut').click()"); await pg.wait_for_timeout(100); ok(await pg.evaluate("$('#ctxm').classList.contains('hidden')"), 'ikinci tık menüyü kapatmalı')
         # genel tablo: başlığa tıklayınca artan → azalan → ilk sıra
         await pg.evaluate("""()=>{const t=document.createElement('table');t.className='ftab';t.id='tt';t.innerHTML='<thead><tr><th>Ad</th><th>Değer</th></tr></thead><tbody>'+[['alfa',5],['beta',12],['gama',7],['delta',30]].map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>').join('')+'</tbody>';

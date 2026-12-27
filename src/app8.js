@@ -34,7 +34,7 @@ function extraAnalysisCards() {
 }
 let _frfKey = '';
 function refreshFrfPick() {
-  const a = $('#frIn'), b = $('#frOut'); if (!a || !b) return; const ax = activeAxes(); const tr = ax ? ax.traces.filter(t => t.ch) : [];
+  const a = $('#frIn'), b = $('#frOut'); if (!a || !b) return; const ax = activeAxes(); const tr = ax ? byAdd(ax).filter(t => t.ch) : [];
   const key = tr.map(t => t.label).join('|'); if (key === _frfKey) return; _frfKey = key; const va = a.value, vb = b.value;
   for (const [el, v, d] of [[a, va, 0], [b, vb, 1]]) { el.replaceChildren(...tr.map((t, i) => h('option', {value: i}, t.label))); el.value = v !== '' && +v < tr.length ? v : String(Math.min(d, tr.length - 1)); }
 }
@@ -48,7 +48,7 @@ async function computeOctave() {
     for (const tr of list) {
       await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('ocScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; }
       const seg = DSP.segment(tr.ch.data, tr.ch.del, a, b), r = DSP.octaveBands(seg, tr.ch.fs, {frac, fmin: num('ocF1'), fmax: num('ocF2'), ref, weight: W});
-      sa.traces.push({kind: 'xy', x: r.fc, y: r.L, label: tr.label, color: tr.color, width: 1.6, visible: true, raw: r.L, scale: 'db', df: r.df, srcKind: tr.ch.kind});
+      sa.traces.push({kind: 'xy', x: r.fc, y: r.L, label: tr.label, color: tr.color, width: 1, visible: true, raw: r.L, scale: 'db', df: r.df, srcKind: tr.ch.kind}); specLink(sa.traces[sa.traces.length - 1], tr);
       info.push(`${tr.label}: genel ${fmtNum(r.overall, 4)} dB${W !== 'Z' ? W : ''} · ${r.fc.length} bant · Δf=${fmtNum(r.df, 3)} Hz`); prog(++k / list.length);
     }
     $('#ocInfo').textContent = info.join('\n'); $('#ocInfo').style.whiteSpace = 'pre-line';
@@ -66,7 +66,7 @@ async function computeSRS() {
       if (freqs.length < 2) { toast('Frekans aralığı geçersiz (f max ≤ fs/6 = ' + fmtNum(ch.fs / 6, 4) + ' Hz)'); continue; }
       const seg = DSP.segment(ch.data, ch.del, a, b), r = await DSPW.run('srs', [seg, ch.fs, freqs, Q], [seg]), u = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
       const mk = (y, lab, col) => ({kind: 'xy', x: r.f, y, label: lab, color: col, width: 1.5, visible: true, raw: y, scale: 'srs', srcKind: ch.kind});
-      if (sv('srShow') === 'mm') sa.traces.push(mk(r.maximax, tr.label, tr.color)); else { sa.traces.push(mk(r.pos, tr.label + ' (+)', tr.color)); const t2 = mk(r.neg, tr.label + ' (−)', tr.color); t2.dash = [5, 3]; sa.traces.push(t2); }
+      if (sv('srShow') === 'mm') sa.traces.push(specLink(mk(r.maximax, tr.label, tr.color), tr)); else { sa.traces.push(specLink(mk(r.pos, tr.label + ' (+)', tr.color), tr, null, ' (+)')); const t2 = specLink(mk(r.neg, tr.label + ' (−)', tr.color), tr, ['color', 'width'], ' (−)'); t2.dash = [5, 3]; sa.traces.push(t2); }
       let pk = 0, pf = 0; for (let i = 0; i < r.f.length; i++) if (r.maximax[i] > pk) { pk = r.maximax[i]; pf = r.f[i]; }
       sa.ylabel = `Yanıt ivmesi (${u}), Q=${Q}`; info.push(`${tr.label}: tepe ${fmtNum(pk, 4)} ${u} @ ${fmtNum(pf, 4)} Hz`); prog(++k / list.length);
     }
@@ -76,7 +76,7 @@ async function computeSRS() {
 }
 async function computeFRF() {
   const ax = activeAxes(); if (!ax) return toast('Önce Zaman grafiğine iki iz ekleyin'); refreshFrfPick();
-  const tr = ax.traces.filter(t => t.ch), ti = tr[+sv('frIn')], to = tr[+sv('frOut')]; if (!ti || !to || ti === to) return toast('Farklı bir giriş ve çıkış izi seçin');
+  const tr = byAdd(ax).filter(t => t.ch), ti = tr[+sv('frIn')], to = tr[+sv('frOut')]; if (!ti || !to || ti === to) return toast('Farklı bir giriş ve çıkış izi seçin');
   await busy('FRF hesaplanıyor…', async () => {
     await ensureLoaded(ti.ch); await ensureLoaded(to.ch); if (Math.abs(ti.ch.fs - to.ch.fs) > 1e-6 * ti.ch.fs) throw new Error('Örnekleme hızları farklı: ' + fmtNum(ti.ch.fs, 6) + ' ve ' + fmtNum(to.ch.fs, 6) + ' Hz');
     const [a, b] = specRange(ti, ax, sv('frScope')), [a2, b2] = specRange(to, ax, sv('frScope')), n = Math.min(b - a, b2 - a2); if (n < 256) throw new Error('Aralık çok kısa');

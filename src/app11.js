@@ -4,6 +4,7 @@ const dxNS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/m
 const dxRun = (t, o = {}) => `<w:r><w:rPr>${o.b ? '<w:b/>' : ''}${o.i ? '<w:i/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}${o.sz ? `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>` : ''}${o.sp ? `<w:spacing w:val="${o.sp}"/>` : ''}</w:rPr><w:t xml:space="preserve">${DX.esc(t)}</w:t></w:r>`;
 const dxP = (inner, o = {}) => `<w:p><w:pPr>${o.keep ? '<w:keepNext/>' : ''}${o.tabs || ''}${o.border || ''}<w:spacing w:before="${o.before ?? 0}" w:after="${o.after ?? 80}"${o.line ? ` w:line="${o.line}" w:lineRule="auto"` : ''}/>${o.jc ? `<w:jc w:val="${o.jc}"/>` : ''}</w:pPr>${inner}</w:p>`;
 const dxField = (instr, cached, o) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${dxRun(cached, o)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+const dxNum = (k, n) => dxRun(k + ' ', {b: 1, sz: 18}) + dxField(`SEQ ${k} \\* ARABIC`, String(n), {b: 1, sz: 18}) + dxRun(':', {b: 1, sz: 18});
 function dxImgSize(url) { return new Promise(r => { const im = new Image(); im.onload = () => r([im.naturalWidth || 300, im.naturalHeight || 100]); im.onerror = () => r([300, 100]); im.src = url; }); }
 function dxBytes(url) { const b64 = url.slice(url.indexOf(',') + 1), bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 const dxExt = url => /image\/jpe?g/.test(url) ? 'jpeg' : /svg/.test(url) ? 'svg' : 'png';
@@ -46,37 +47,37 @@ async function repDocx(m) {
   // --- özet / revizyon / içindekiler ---
   const {toc} = repPaginate(m); let bm = 0; const tocBm = [];
   const sumParas = m.summary ? [dxP(dxRun('Özet', {b: 1, sz: 26}), {keep: 1, after: 100})].concat(m.summary.split(/\n\s*\n/).map(p => dxP(dxRun(p.replace(/\n/g, ' ')), {jc: 'both'}))) : [];
-  const revRows = (m.revs || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split('|').map(x => x.trim()));
+  const revRows = repRevs(m);
+  const tocIdx = parts.length; parts.push('@@TOC@@');
   parts.push(...sumParas);
   if (revRows.length) { parts.push(dxP(dxRun('Revizyon geçmişi', {b: 1, sz: 24}), {before: 200, keep: 1, after: 80})); parts.push(dxTable(['Rev', 'Tarih', 'Açıklama'], revRows.map(r => [r[0] || '', r[1] || '', r.slice(2).join(' | ')]), [1000, 1800, 7406], {sz: 18})); }
-  parts.push(dxP(dxRun('İçindekiler', {b: 1, sz: 24}), {before: 200, keep: 1, after: 80}));
-  const tocIdx = parts.length; parts.push('@@TOC@@'); parts.push(pb);
+  parts.push(pb);
   // --- içerik ---
   let figN = 0, tabN = 0, ti = 0; const tocRows = [];
   const bmark = (inner, name) => { const id = ++bm; return `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${id}"/>`; };
   for (let ii = 0; ii < items.length; ii++) {
     const it = items[ii], nx = items[ii + 1];
     if (it.type === 'fig' && it.half && nx && nx.type === 'fig' && nx.half) {
-      const cell = q => { figN++; const nm = '_Ref_f' + figN, a = addImg(q.url), w = 85, hh = Math.min(w * q.ar, 110), ww = hh / q.ar; tocRows.push([`Şekil ${figN} – ${q.title || ''}`, nm, toc[ti++]?.[1] ?? '']);
-        return dxCell(dxP(dxDrawing(a.id, did++, DX.mm(ww), DX.mm(hh), 'sekil' + figN), {jc: 'center', keep: 1, after: 40}) + dxP(bmark(dxRun('Şekil ' + figN, {b: 1, sz: 18}) + dxRun(' – ' + (q.title || ''), {sz: 18}), nm), {jc: 'center', after: q.note ? 20 : 120}) + (q.note ? dxP(dxRun(q.note, {sz: 16, color: '333333'}), {after: 120}) : ''), W / 2, {noB: true, va: 'top'}); };
+      const cell = q => { figN++; const nm = '_Ref_f' + figN, a = addImg(q.url), w = 85, hh = Math.min(w * q.ar, 110), ww = hh / q.ar; tocRows.push([`Şekil ${figN}: ${q.title || ''}`, nm, toc[ti++]?.[1] ?? '', 'f']);
+        return dxCell(dxP(dxDrawing(a.id, did++, DX.mm(ww), DX.mm(hh), 'sekil' + figN), {jc: 'center', keep: 1, after: 40}) + dxP(bmark(dxNum('Şekil', figN) + dxRun(' ' + (q.title || ''), {sz: 18}), nm), {jc: 'center', after: q.note ? 20 : 120}) + (q.note ? dxP(dxRun(q.note, {sz: 16, color: '333333'}), {after: 120}) : ''), W / 2, {noB: true, va: 'top'}); };
       parts.push(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="${W / 2}"/><w:gridCol w:w="${W / 2}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(it)}${cell(nx)}</w:tr></w:tbl>`); parts.push(dxP('', {after: 120})); ii++; continue;
     }
     if (it.type === 'fig') {
-      figN++; const nm = '_Ref_f' + figN, a = addImg(it.url), w = 180, hh = Math.min(w * it.ar, 150), ww = hh / it.ar; tocRows.push([`Şekil ${figN} – ${it.title || ''}`, nm, toc[ti++]?.[1] ?? '']);
+      figN++; const nm = '_Ref_f' + figN, a = addImg(it.url), w = 180, hh = Math.min(w * it.ar, 150), ww = hh / it.ar; tocRows.push([`Şekil ${figN}: ${it.title || ''}`, nm, toc[ti++]?.[1] ?? '', 'f']);
       parts.push(dxP(dxDrawing(a.id, did++, DX.mm(ww), DX.mm(hh), 'sekil' + figN), {jc: 'center', keep: 1, after: 40}));
-      parts.push(dxP(bmark(dxRun('Şekil ' + figN, {b: 1, sz: 18}) + dxRun(' – ' + (it.title || ''), {sz: 18}), nm), {jc: 'center', after: it.note ? 20 : 200}));
+      parts.push(dxP(bmark(dxNum('Şekil', figN) + dxRun(' ' + (it.title || ''), {sz: 18}), nm), {jc: 'center', after: it.note ? 20 : 200}));
       if (it.note) parts.push(dxP(dxRun(it.note, {sz: 17, color: '333333'}), {after: 200}));
     } else if (it.type === 'table') {
-      tabN++; const nm = '_Ref_t' + tabN; tocRows.push([`Tablo ${tabN} – ${it.title || ''}`, nm, toc[ti++]?.[1] ?? '']);
-      parts.push(dxP(bmark(dxRun('Tablo ' + tabN, {b: 1, sz: 18}) + dxRun(' – ' + (it.title || ''), {sz: 18}), nm), {keep: 1, before: 100, after: 60}));
+      tabN++; const nm = '_Ref_t' + tabN; tocRows.push([`Tablo ${tabN}: ${it.title || ''}`, nm, toc[ti++]?.[1] ?? '', 't']);
+      parts.push(dxP(bmark(dxNum('Tablo', tabN) + dxRun(' ' + (it.title || ''), {sz: 18}), nm), {keep: 1, before: 100, after: 60}));
       const nc = it.head.length, wcol = Math.floor(W / nc), ws = it.head.map(() => wcol); ws[0] += W - wcol * nc;
       parts.push(dxTable(it.head, it.rows, ws, {sz: 15})); if (it.note) parts.push(dxP(dxRun(it.note, {sz: 16, color: '333333'}), {before: 60, after: 200})); else parts.push(dxP('', {after: 120}));
     } else if (it.type === 'text') {
-      if (it.title) { const nm = '_Ref_x' + (++bm); tocRows.push([it.title, nm, toc[ti++]?.[1] ?? '']); parts.push(dxP(bmark(dxRun(it.title, {b: 1, sz: 24}), nm), {keep: 1, before: 120, after: 80})); }
+      if (it.title) { const nm = '_Ref_x' + (++bm); tocRows.push([it.title, nm, toc[ti++]?.[1] ?? '', 'x']); parts.push(dxP(bmark(dxRun(it.title, {b: 1, sz: 24}), nm), {keep: 1, before: 120, after: 80})); }
       for (const p of it.body.split(/\n\s*\n/)) parts.push(dxP(dxRun(p.replace(/\n/g, ' ')), {jc: 'both'}));
     }
   }
-  parts[tocIdx] = tocRows.map(([t, nm, pg]) => dxP(dxRun(t) + '<w:r><w:tab/></w:r>' + dxField(`PAGEREF ${nm} \\h`, String(pg)), {tabs: `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${W}"/></w:tabs>`, after: 30})).join('') || dxP('', {});
+  parts[tocIdx] = REP_LISTS.map(([k, ttl]) => { const L = tocRows.filter(t => t[3] === k); return L.length ? dxP(dxRun(ttl, {b: 1, sz: 24}), {before: 200, keep: 1, after: 80}) + L.map(([t, nm, pg]) => dxP(dxRun(t) + '<w:r><w:tab/></w:r>' + dxField(`PAGEREF ${nm} \\h`, String(pg)), {tabs: `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${W}"/></w:tabs>`, after: 30})).join('') : ''; }).join('') || dxP('', {});
   const sect = `<w:sectPr><w:headerReference w:type="default" r:id="rIdH1"/><w:headerReference w:type="first" r:id="rIdH2"/><w:footerReference w:type="default" r:id="rIdF1"/><w:footerReference w:type="first" r:id="rIdF2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1650" w:right="850" w:bottom="1100" w:left="850" w:header="450" w:footer="400" w:gutter="0"/><w:titlePg/></w:sectPr>`;
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${dxNS}><w:body>${parts.join('')}${sect}</w:body></w:document>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="tr-TR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`;

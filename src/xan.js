@@ -3,7 +3,7 @@ S.roles = {ctl: [], resp: []};
 const roleChs = r => S.roles[r].map(chByUid).filter(Boolean);
 function roleAssign(role, chs) { if (!chs.length) return toast('Önce kanal seçin (soldaki listeden ya da grafikteki izlerden)'); for (const c of chs) { for (const k of ['ctl', 'resp']) S.roles[k] = S.roles[k].filter(u => u !== c.uid); S.roles[role].push(c.uid); } roleRender(); }
 function roleRender() { for (const [k, id] of [['ctl', 'ctCtl'], ['resp', 'ctResp']]) { const box = $('#' + id); if (!box) continue; const cs = roleChs(k); box.replaceChildren(...(cs.length ? cs.map(c => h('span', {class: 'chip', title: c.file ? c.file.name : ''}, c.name, ' ', h('a', {href: '#', onclick: e => { e.preventDefault(); S.roles[k] = S.roles[k].filter(u => u !== c.uid); roleRender(); }}, '×'))) : [h('span', {class: 'note'}, 'yok')])); } }
-const traceChs = () => { const ax = activeAxes(); return ax ? ax.traces.filter(t => t.ch).map(t => t.ch) : []; };
+const traceChs = () => { const ax = activeAxes(); return ax ? byAdd(ax).filter(t => t.ch).map(t => t.ch) : []; };
 function ctRange(ch, ax, sc) { if (sc !== 'vis' || !ax) return [0, ch.n]; return [Math.max(0, Math.floor(ch.timeIdx(ax.xlim[0]))), Math.min(ch.n, Math.ceil(ch.timeIdx(ax.xlim[1])) + 1)]; }
 function bandGrms(f, y, f1, f2) { let s = 0; for (let i = 1; i < f.length; i++) if (f[i] >= f1 && f[i] <= f2) s += (y[i] + y[i - 1]) / 2 * (f[i] - f[i - 1]); return Math.sqrt(s); }
 let _ct = null;

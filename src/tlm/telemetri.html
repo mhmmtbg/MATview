@@ -1297,6 +1297,12 @@ if errorlevel 1 pause
               </div>
               <div class="help" id="outDirHelp"></div>
             </div>
+            <label>Referans denetimi</label>
+            <div class="field"><label class="switch"><input type="checkbox" id="s_refCheck"><span class="tr"></span><span class="sl">Ref Min / Ref Max denetimi</span></label>
+            <div class="help">Kapalıyken günlüğe aralık dışı uyarısı düşülmez; canlı tabloda ve MATView grafiklerinde sınır çizgisi ve kırmızı işaret gösterilmez. Şablondaki değerler durur.</div></div>
+            <label>.mat'te referans değerleri</label>
+            <div class="field"><label class="switch"><input type="checkbox" id="s_refMat"><span class="tr"></span><span class="sl">Ref Min / Ref Max değerlerini .mat dosyasına yaz</span></label>
+            <div class="help">Açıkken referansı olan her parametre için <code>ad_ref</code> (= [min max]) ve aralık dışı satırlar varsa <code>ad_aralikDisi</code> yazılır. Kapalıyken .mat'te yalnız parametre değerleri bulunur.</div></div>
             <label>MAT dosyası</label>
             <div class="field"><label class="switch"><input type="checkbox" id="s_matEnabled"><span class="tr"></span><span class="sl">Her birim için .mat (MATLAB v5) dosyası oluştur</span></label>
             <div class="help">Her birim için <code>Birim.mat</code>. Her değişken ayrı bir MATLAB değişkenidir; çok elemanlı değişkenler N×eleman matrisi, byte array'ler uint8 matris olarak yazılır. MATLAB'a uymayan adlar otomatik düzeltilir.</div></div>
@@ -3845,7 +3851,7 @@ function unitFields(u, T) {
     if (same) { add(g.name, cs); if (ownT(c0)) add(g.name + '_t', [c0.tc], { scale: T }); }
     else cs.forEach(function (c) { add(c.name, [c]); if (ownT(c)) add(c.name + '_t', [c.tc], { scale: T }); });
     // referans: <ad>_ref = [min max] (tanımsız taraf NaN) ve aralık dışı satır kesimleri <ad>_aralikDisi (K×2, her satır [ilk son], 1 tabanlı)
-    if (g.oor) { add(g.name + '_ref', [], { lit: Float64Array.from(g.oor.ref.map(function (x) { return isFinite(x) ? x : NaN; })), litRows: 1, litCols: 2 });
+    if (g.oor && !u.noRef) { add(g.name + '_ref', [], { lit: Float64Array.from(g.oor.ref.map(function (x) { return isFinite(x) ? x : NaN; })), litRows: 1, litCols: 2 });
       var K = g.oor.runs.length / 2; if (K) { var cm = new Float64Array(2 * K); for (var q = 0; q < K; q++) { cm[q] = g.oor.runs[2 * q]; cm[K + q] = g.oor.runs[2 * q + 1]; } add(g.name + '_aralikDisi', [], { lit: cm, litRows: K, litCols: 2 }); } }   // K×2: [ilk son] satır aralıkları
   });
   out.forEach(function (f) {
@@ -4087,6 +4093,7 @@ async function sessionCmd(msg, prog) {
     if (!c) throw new Error('Sütun bulunamadı');
     return { v: await readColumn(c), t: c.tc ? await readColumn(c.tc) : null };
   }
+  if (msg.cmd === 'mat' || msg.cmd === 'matTo') ss.units.forEach(function (u) { u.noRef = msg.ref === false; });
   if (msg.cmd === 'mat') {
     var sk = new BlobSink(), nm = fileSafe(ss.name) + '_tum.mat';
     try { await writeMatAll(ss.units, sk, nm, { T: ss.T, videos: (ss.videos || []).map(blobVideoSrc), cancelled: function () { return CANCELS.has(msg.rq); } }); } finally { CANCELS.delete(msg.rq); }
@@ -5025,7 +5032,8 @@ async function runJob(job, post) {
     log(mk.sablon || mk.bos ? 'UYARI' : 'BİLGİ', 'Şablondaki ' + missing.length + ' parametre çıktıda yok: ' + [mk.sablon ? mk.sablon + ' şablon hatası' : '', mk.bos ? mk.bos + ' kayıtta değeri yok' : '', mk.secim ? mk.secim + ' seçim dışı' : ''].filter(Boolean).join(', '));
     missing.forEach(function (m) { if (m.kind !== 'secim') log('UYARI', 'Gelmeyen parametre: ' + m.unit + ' / ' + m.name + ' — ' + m.why, 'missing'); });
   }
-  if (outUnits.some(function (u) { return u.cols.some(function (c) { return c.meta && c.meta.ref; }); })) { post({ t: 'progress', phase: 'write', file: 'referans denetimi', frac: 0, stats: stats }); await refCheck(outUnits, log, Tper, stats); }
+  if (outUnits.some(function (u) { return u.cols.some(function (c) { return c.ref; }); })) { post({ t: 'progress', phase: 'write', file: 'referans denetimi', frac: 0, stats: stats }); await refCheck(outUnits, S.refCheck === false ? function () { } : log, Tper, S.refCheck === false ? null : stats); }
+  outUnits.forEach(function (u) { u.noRef = S.refMat === false; });
   if (collect) {
     var vids = [];
     for (var vq = 0; vq < videoOuts.length; vq++) {
@@ -5611,7 +5619,7 @@ var FS_OK = !!NATIVE_FS || typeof window.showDirectoryPicker === 'function';
 
 function defaults() {
   return {
-    version: 1, cols: 160, rows: 80, header: 'C3 5A', headerPos: 'start', transpose: false, strictSync: false, syncRepair: true, streamInnerSearch: true,
+    version: 1, cols: 160, rows: 80, header: 'C3 5A', headerPos: 'start', transpose: false, strictSync: false, syncRepair: true, streamInnerSearch: true, refCheck: true, refMat: true,
     discardEnabled: false, discardCount: 10, discardPos: 'before',
     frameIdEnabled: false, frameIdIndex: 8,
     frameTypes: [{ name: 'Çerçeve 0', id: '0x00', templateName: '', templateRows: null, loadedAt: '' }],
@@ -6014,7 +6022,7 @@ window.addEventListener('drop', function (e) { e.preventDefault(); });
 /* ---------- ayarlar paneli ---------- */
 var BIND = [
   ['s_cols', 'cols', 'int'], ['s_rows', 'rows', 'int'], ['s_header', 'header', 'str'], ['s_headerPos', 'headerPos', 'str'],
-  ['s_transpose', 'transpose', 'bool'], ['s_strict', 'strictSync', 'bool'], ['s_syncRepair', 'syncRepair', 'bool'], ['s_discardEnabled', 'discardEnabled', 'bool'], ['s_discardCount', 'discardCount', 'int'], ['s_discardPos', 'discardPos', 'str'], ['s_streamInner', 'streamInnerSearch', 'bool'], ['s_frameIdEnabled', 'frameIdEnabled', 'bool'],
+  ['s_transpose', 'transpose', 'bool'], ['s_strict', 'strictSync', 'bool'], ['s_syncRepair', 'syncRepair', 'bool'], ['s_refCheck', 'refCheck', 'bool'], ['s_refMat', 'refMat', 'bool'], ['s_discardEnabled', 'discardEnabled', 'bool'], ['s_discardCount', 'discardCount', 'int'], ['s_discardPos', 'discardPos', 'str'], ['s_streamInner', 'streamInnerSearch', 'bool'], ['s_frameIdEnabled', 'frameIdEnabled', 'bool'],
   ['s_frameIdIndex', 'frameIdIndex', 'int'], ['s_counterEnabled', 'counterEnabled', 'bool'], ['s_counterIndex', 'counterIndex', 'int'],
   ['s_counterType', 'counterType', 'str'], ['s_counterEndian', 'counterEndian', 'str'], ['s_counterToOutput', 'counterToOutput', 'bool'], ['s_cntGlitchFix', 'cntGlitchFix', 'bool'], ['s_cntRobust', 'cntRobust', 'bool'], ['s_cntAbsTime', 'cntAbsTime', 'bool'],
   ['s_matEnabled', 'matEnabled', 'bool'], ['s_csvEnabled', 'csvEnabled', 'bool'], ['s_singleMat', 'singleMat', 'bool'], ['s_framePeriod', 'framePeriodMs', 'num']
@@ -6052,6 +6060,7 @@ BIND.forEach(function (b) {
     if (b[2] === 'num' && !(v > 0)) return;
     S[b[1]] = v;
     onChanged(b[1] === 'frameIdEnabled');
+    if (b[1] === 'refCheck') try { if (window.parent !== window && window.parent.MATViewTLM) window.parent.MATViewTLM.refSet(v); } catch (e) {}
   };
   el.addEventListener('change', handler);
   if (b[2] === 'str' && el.tagName === 'INPUT') el.addEventListener('input', handler);
@@ -6973,13 +6982,13 @@ async function matDest(name) {
   return { blob: true, name: name, label: name };
 }
 function cloneErr(e) { return e && (e.name === 'DataCloneError' || /clone|serializ/i.test(e.message || '')); }
-async function streamMat(client, sid, dest, onProg, onCancelReg) {
+async function streamMat(client, sid, dest, onProg, onCancelReg, ref) {   // ref: false → <ad>_ref / <ad>_aralikDisi yazılmaz
   var reg = function () { var id = client.seq; if (onCancelReg) onCancelReg(function () { client.request('cancel', { target: id }).catch(function () {}); }); };
   if (!dest.blob) {
-    try { var pr = client.request('matTo', { sid: sid, name: dest.name, native: dest.native || null, fh: dest.fh || null }, onProg); reg(); return await pr; }
+    try { var pr = client.request('matTo', { sid: sid, name: dest.name, native: dest.native || null, fh: dest.fh || null, ref: ref !== false }, onProg); reg(); return await pr; }
     catch (e) { if (!dest.fh || !cloneErr(e)) throw e; }   // tutamaç işçiye geçemedi: Blob üretilip burada yazılır
   }
-  var pm = client.request('mat', { sid: sid }); reg(); var r = await pm;
+  var pm = client.request('mat', { sid: sid, ref: ref !== false }); reg(); var r = await pm;
   if (dest.fh) { var ws = await dest.fh.createWritable(); await ws.write(r.blob); await ws.close(); }
   else { var host = window.parent !== window && window.parent.MATViewTLM; if (host && host.saveFile) await host.saveFile(dest.name, r.blob); else download(dest.name, r.blob); }
   return { name: dest.name, bytes: r.blob.size };
@@ -6989,11 +6998,13 @@ window.TPMat = { dest: matDest, save: streamMat, fileName: matFileName };
 async function saveSingleMat(sid, btn) {
   var it = collected.filter(function (x) { return x.ss.id === sid; })[0];
   if (!it || !it.client.open.has(sid)) { showModal('Tek .mat', '<div class="notice err">Bu çözüm kapatılmış (MATView\'de dosya kapatıldı). Kaydı yeniden çözün.</div>'); return; }
+  var hs = window.parent !== window && window.parent.MATViewTLM, wr = true;
+  if (hs && hs.refAsk && it.ss.units.some(function (u) { return u.cols.some(function (c) { return c.ref; }); })) { wr = await hs.refAsk(); if (wr == null) return; }
   var dest = await matDest(matFileName(it.ss)); if (!dest) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Yazılıyor…'; }
   var t0 = Date.now();
   try {
-    var r = await streamMat(it.client, sid, dest, function (f) { if (btn) btn.textContent = 'Yazılıyor… %' + Math.round(f * 100); });
+    var r = await streamMat(it.client, sid, dest, function (f) { if (btn) btn.textContent = 'Yazılıyor… %' + Math.round(f * 100); }, null, wr);
     uiLog('BİLGİ', dest.label + ' kaydedildi (' + fmtBytes(r.bytes) + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' sn)');
   } catch (e) { uiLog('HATA', 'Tek .mat yazılamadı: ' + e.message); showModal('Tek .mat', '<div class="notice err">' + esc(e.message) + '</div>'); }
   finally { if (btn) { btn.disabled = false; btn.textContent = 'Tek .mat kaydet'; } }
@@ -7026,7 +7037,7 @@ window.TPUI = {
   getS: function () { return S; }, esc: esc, uiLog: uiLog, download: download, stamp: stamp, fmtDur: fmtDur,
   showModal: showModal, FS_OK: FS_OK, getOutDir: function () { return outDir; }, pickDir: pickDir,
   ensureDirPermission: ensureDirPermission, save: save, onChanged: onChanged, showTab: showTab, indexFrames: indexFrames,
-  replaceSettings: function (o) { S = normalize(o); onChanged(true); fillForm(); },
+  replaceSettings: function (o) { S = normalize(o); onChanged(true); fillForm(); try { if (window.parent !== window && window.parent.MATViewTLM) window.parent.MATViewTLM.refSet(S.refCheck !== false); } catch (e) {} },
   addFiles: function (list) { addFiles(list); }, setFiles: function (list) { if (running) return false; files = []; addFiles(list); return true; }, isRunning: function () { return running; }, saveSingleMat: saveSingleMat,
   hasTemplates: function () { return usableTemplates() > 0; }, addTemplates: addTemplates
 };
@@ -8110,7 +8121,7 @@ function updateValues(now) {
     cell(ref, 'raw', fmtVal(s.raw[0]) + (n > 1 ? '  …' : ''));
     // referans aralığı (şablonda Ref Min / Ref Max): dışındaki değer kırmızı, ipucunda aralık
     var dd = defOf(id); while (dd && dd.reps) dd = dd.reps[0];
-    var oor = false; if (dd && (dd.refMin != null || dd.refMax != null)) for (var q2 = 0; q2 < n; q2++) { var w2 = typeof s.val[q2] === 'bigint' ? Number(s.val[q2]) : s.val[q2]; if (typeof w2 === 'number' && w2 === w2 && ((dd.refMin != null && w2 < dd.refMin) || (dd.refMax != null && w2 > dd.refMax))) { oor = true; break; } }
+    var oor = false; if (dd && S().refCheck !== false && (dd.refMin != null || dd.refMax != null)) for (var q2 = 0; q2 < n; q2++) { var w2 = typeof s.val[q2] === 'bigint' ? Number(s.val[q2]) : s.val[q2]; if (typeof w2 === 'number' && w2 === w2 && ((dd.refMin != null && w2 < dd.refMin) || (dd.refMax != null && w2 > dd.refMax))) { oor = true; break; } }
     var vtd = ref.v.value, vtxt = fmtVal(v0) + '|' + extra + '|' + oor;
     if (vtd && ref.cache.value !== vtxt) { vtd.innerHTML = esc(fmtVal(v0)) + (extra ? '<span class="vm">' + esc(extra) + '</span>' : ''); vtd.classList.toggle('oor', oor); vtd.title = (oor ? 'Referans aralığı dışında: [' + (dd.refMin != null ? dd.refMin : '−∞') + ' … ' + (dd.refMax != null ? dd.refMax : '+∞') + ']' : '') + (dd && dd.desc ? (oor ? '\n\n' : '') + dd.desc : ''); ref.cache.value = vtxt; }
     cell(ref, 'hex', s.hex);
@@ -10459,6 +10470,7 @@ window.TPHost = {
     if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
     if (window.TPLive) window.TPLive.themeChanged();
   },
+  setRef: function (on) { var s = U.getS(), el = document.getElementById('s_refCheck'); on = !!on; if (s.refCheck === on && el && el.checked === on) return; s.refCheck = on; if (el) el.checked = on; U.save(); },
   importSettingsText: function (text) {
     var b = window.TP.parseBundle(JSON.parse(text));
     U.replaceSettings(b.settings);

@@ -16,6 +16,7 @@ const IC = {
   table: '<path d="M2 3h12v10H2zM2 7h12M6 3v10"/>', copy: '<path d="M5 5h8v9H5zM3 11V2h8"/>', fx: '<path d="M10 2.5C7 2.5 8 6 7 8s-1 5.5-4 5.5M4 7h6"/>',
   acoustic: '<path d="M2 6h3l4-3v10l-4-3H2zM11 5.5a3.5 3.5 0 010 5M13 3.5a6 6 0 010 9"/>', traces: '<path d="M1.5 11l3-5 3 3 3-6 3 4"/>',
   clean: '<path d="M3 12l5-8 5 3-4 7H5zM7 14h7"/>', analyze: '<path d="M1 8h2l1.5-5 2 10 2-8 1.5 3H15"/>', clear: '<path d="M3 4l10 10M13 4L3 14"/>', palette: '<path d="M8 1.5a6.5 6.5 0 100 13c1 0 1.5-.7 1.2-1.5-.3-.9.2-1.7 1.2-1.7H12a2.5 2.5 0 002.5-2.5C14.5 4.3 11.6 1.5 8 1.5z"/><path d="M5 7h.1M8 5h.1M11 7h.1"/>',
+  pen: '<path d="M3 13l.8-3.2L11 2.6l2.4 2.4-7.2 7.2zM9.5 4.1l2.4 2.4"/>',
   undo: '<path d="M5 3L2 6l3 3M2 6h7a4 4 0 010 8H6"/>',
   share: '<path d="M8 10V2M5 5l3-3 3 3M3 8v6h10V8"/>', report: '<path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M8 7.5v5M5.5 10h5"/>',
   image: '<path d="M2 3h12v10H2z"/><circle cx="5.5" cy="6" r="1.2"/><path d="M2 12l4-4 3 3 2-2 3 3"/>', vector: '<path d="M3 13C5 5 11 11 13 3"/><path d="M1.5 11.5h3v3h-3zM11.5 1.5h3v3h-3z"/>',
@@ -79,7 +80,7 @@ function mergeUp(P, ax) { const i = P.axes.indexOf(ax); if (i < 1) return; const
 function moveTrace(P, ax, k, to) {
   structOp(P, 'İz taşındı', () => {
     const tr = ax.traces.splice(k, 1)[0]; ax.active = 0; let dst = to; if (!dst) dst = P.addAxes();
-    tr.yr = false; dst.traces.push(tr); if (P === S.plot && typeof assignYAxes === 'function') assignYAxes(dst, [tr]); P.active = dst; if (!ax.traces.length && ax !== dst) dropAxes(P, ax); else relabel(P, ax); relabel(P, dst);
+    tr.yr = false; dst.traces.unshift(tr); dst.active = 0; if (P === S.plot && typeof assignYAxes === 'function') assignYAxes(dst, [tr]); P.active = dst; if (!ax.traces.length && ax !== dst) dropAxes(P, ax); else relabel(P, ax); relabel(P, dst);
   });
 }
 function ctxMenu(x, y, items) {
@@ -93,10 +94,18 @@ function ctxMenu(x, y, items) {
 }
 function traceMenu(P, ax, k, x, y) {
   const tr = ax.traces[k], items = [{t: tr.visible ? 'Gizle' : 'Göster', ic: 'eye', fn: () => { tr.visible = !tr.visible; P.invalidate(); afterStruct(P); }},
+    {t: 'Adını değiştir…', ic: 'expr', fn: () => legendRename(P, ax, tr)},
     {t: 'Rengi değiştir…', ic: 'palette', fn: () => { const c = h('input', {type: 'color', value: tr.color, style: 'position:fixed;left:-99px'}); document.body.append(c); c.oninput = () => { tr.color = c.value; tr.autoColor = false; tr.dash = null; P.invalidate(); }; c.onchange = () => { c.remove(); afterStruct(P); }; c.click(); }},
     ...(P === S.plot && tr.ch ? [{t: 'Spektrum (yalnız bu iz)', ic: 'unv', fn: () => graphSpectrum(ax, tr)}, {t: 'Spektrogram (bu iz)', ic: 'sgram', fn: () => graphSpectrogram(ax, tr)}, '-'] : []),
     {t: 'Çizgi: ince', fn: () => { tr.width = .75; P.invalidate(); }}, {t: 'Çizgi: orta', fn: () => { tr.width = 1.5; P.invalidate(); }}, {t: 'Çizgi: kalın', fn: () => { tr.width = 3; P.invalidate(); }}, '-',
     {t: 'İzi kaldır', ic: 'trash', fn: () => removeTraceUndo(P, ax, k)}];
+  if (tr.ch && tr.ch.ref) items.splice(items.length - 1, 0, {t: refOn() ? 'Ref Min / Max denetimini kapat' : 'Ref Min / Max denetimini aç', ic: 'range', fn: () => refSet(!refOn())}, '-');
+  const LV = ax.traces.filter(t => !t.noLegend), li = LV.indexOf(tr);
+  if (LV.length > 1 && li >= 0) {
+    items.push('-', {hd: 'Katman (lejantta üstteki önde)'});
+    if (li > 0) items.push({t: 'En öne getir', ic: 'up', fn: () => layerMove(P, ax, tr, LV[0], false)}, ...(li > 1 ? [{t: 'Bir öne', ic: 'up', fn: () => layerMove(P, ax, tr, LV[li - 1], false)}] : []));
+    if (li < LV.length - 1) items.push(...(li < LV.length - 2 ? [{t: 'Bir arkaya', ic: 'down', fn: () => layerMove(P, ax, tr, LV[li + 1], true)}] : []), {t: 'En arkaya gönder', ic: 'down', fn: () => layerMove(P, ax, tr, LV[LV.length - 1], true)});
+  }
   if (P === S.plot) {
     items.push('-', {hd: 'Başka alt grafiğe taşı'});
     P.axes.forEach((a, i) => { if (a !== ax) items.push({t: 'Alt grafik ' + (i + 1) + (a.traces[0] ? ' (' + a.traces[0].label + ')' : ''), ic: 'layers', fn: () => moveTrace(P, ax, k, a)}); });
@@ -108,6 +117,30 @@ function traceMenu(P, ax, k, x, y) {
   }
   ctxMenu(x, y, items);
 }
+
+/* ---------- lejant: katman sırası (üstteki önde) ve yerinde ad değiştirme ---------- */
+// tr izini ref izinin üstüne (after=false) ya da altına taşır; etkin iz ve renkler değişmez
+function layerMove(P, ax, tr, ref, after) {
+  if (tr === ref || !ax.traces.includes(ref)) return; const old = ax.traces.slice(), tf = ax.topFront, act = ax.traces[ax.active || 0];
+  const T = ax.traces.filter(t => t !== tr); T.splice(T.indexOf(ref) + (after ? 1 : 0), 0, tr); if (T.every((t, i) => t === old[i])) return;
+  const put = (L, f) => { ax.traces = L; ax.topFront = f; ax.active = Math.max(0, L.indexOf(act)); afterStruct(P); };
+  put(T, true); toast('Katman sırası değişti: lejantta üstteki iz önde', 5000, {t: 'Geri al', fn: () => { if (ax.traces === T) put(old, tf); }});
+}
+// lejantta ad düzenleme: kanala bağlı izde kanalın adı değişir (ağaç, lejantlar, spektrum, dışa aktarma birlikte), değilse yalnız izin adı
+function legendRename(P, ax, tr) {
+  const row = P._ov && [...P._ov.querySelectorAll('.lrow')].find(r => r._tr === tr), nm = row && row.querySelector('.nm'), c = tr.ch || (tr.srcTr && tr.srcTr.ch);
+  if (!nm) { if (c) chRenameDlg(c); return; }
+  const cur = c ? chDisplayName(c) : tr.label, inp = h('input', {type: 'text', class: 'lren', value: cur, spellcheck: 'false', 'aria-label': 'Parametre adı', size: Math.max(10, Math.min(40, cur.length + 2))}), drag = row.draggable; let done = false;
+  const fin = ok => {
+    if (done) return; done = true; const v = inp.value.trim(); inp.replaceWith(nm); row.draggable = drag; if (!ok || !v || v === cur) return;
+    if (c) { chRenameApply([chRenamePlan(c, v)]); return; }
+    const set = s => { tr.label = s; if (P._ov) P._ov._sig = ''; afterStruct(P); }; set(v); toast(`Ad değişti: ${cur} → ${v}`, 6000, {t: 'Geri al', fn: () => set(cur)});
+  };
+  row.draggable = false; nm.replaceWith(inp); inp.focus(); inp.select();
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); fin(false); } };
+  inp.onblur = () => fin(true); for (const ev of ['click', 'dblclick', 'pointerdown', 'contextmenu']) inp.addEventListener(ev, e => e.stopPropagation());
+}
+const dragMark = (row, after) => { for (const r of row.parentElement.children) r.classList.remove('dup', 'ddn'); if (after != null) row.classList.add(after ? 'ddn' : 'dup'); };
 
 /* ---------- grafik üstü katman: alt grafik düğmeleri, lejant, ayırıcılar ---------- */
 function ensureOv(P) {
@@ -207,12 +240,28 @@ function buildOv(P, ov) {
       ax.traces.forEach((tr, k) => {
         if (tr.noLegend) return;
         const ex = h('span', {class: 'ex'}), x = h('button', {class: 'ib x', title: 'İzi kaldır', 'aria-label': 'İzi kaldır'}); x.innerHTML = ic('close', 10);
-        const row = h('div', {class: 'lrow' + (tr.visible ? '' : ' off') + (P.active === ax && k === (ax.active || 0) ? ' cur' : ''), draggable: main ? 'true' : null, tabindex: 0, title: tr.label + '\nTıkla: göster/gizle · Sağ tık: seçenekler' + (main ? ' · Sürükle: başka alt grafiğe taşı' : '')}, h('span', {class: 'sw', style: tr.dash ? 'background:repeating-linear-gradient(90deg,' + tr.color + ' 0 ' + tr.dash[0] + 'px,transparent ' + tr.dash[0] + 'px ' + (tr.dash[0] + tr.dash[1]) + 'px)' : 'background:' + tr.color}), h('span', {class: 'nm'}, sl ? sl.get(tr) || tr.label : tr.label), ...(tr.yr ? [h('span', {class: 'yr', title: 'Sağ Y ekseni'}, 'R')] : []), ex, x);
-        row.onclick = e => { if (e.target.closest('.x')) return; tr.visible = !tr.visible; ax.active = k; P.active = ax; P.invalidate(); afterStruct(P); };
-        row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } else if (e.key === 'Delete') removeTraceUndo(P, ax, k); };
+        const row = h('div', {class: 'lrow' + (tr.visible ? '' : ' off') + (P.active === ax && k === (ax.active || 0) ? ' cur' : ''), draggable: main || nv > 1 ? 'true' : null, tabindex: 0, title: tr.label + '\nTıkla: göster/gizle · Çift tık / F2: adını değiştir · Sağ tık: seçenekler' + (nv > 1 ? '\nYukarı / aşağı sürükle: katman sırası (üstteki önde)' : '') + (main ? '\nBaşka alt grafiğe sürükle: oraya taşı' : '')}, h('span', {class: 'sw', style: tr.dash ? 'background:repeating-linear-gradient(90deg,' + tr.color + ' 0 ' + tr.dash[0] + 'px,transparent ' + tr.dash[0] + 'px ' + (tr.dash[0] + tr.dash[1]) + 'px)' : 'background:' + tr.color}), h('span', {class: 'nm'}, sl ? sl.get(tr) || tr.label : tr.label), ...(tr.yr ? [h('span', {class: 'yr', title: 'Sağ Y ekseni'}, 'R')] : []), ex, x);
+        row._tr = tr;
+        row.onclick = e => { if (e.target.closest('.x,.lren,.lh')) return;
+          // ikinci tık (çift tık): görünürlük eski hâline döner, ad düzenlenir (ilk tıkta lejant yeniden kurulduğu için dblclick olayı güvenilmez)
+          const now = performance.now(), dbl = S._lgClk && S._lgClk.tr === tr && now - S._lgClk.t < 400 && !!e.detail; S._lgClk = dbl ? null : {tr, t: now};
+          if (dbl) { tr.visible = !tr.visible; P.invalidate(); afterStruct(P); requestAnimationFrame(() => requestAnimationFrame(() => legendRename(P, ax, tr))); return; }
+          tr.visible = !tr.visible; ax.active = k; P.active = ax; P.invalidate(); afterStruct(P); };
+        row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } else if (e.key === 'Delete') removeTraceUndo(P, ax, k); else if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); legendRename(P, ax, tr); } };
         x.onclick = e => { e.stopPropagation(); removeTraceUndo(P, ax, k); };
         row.oncontextmenu = e => { e.preventDefault(); traceMenu(P, ax, k, e.clientX, e.clientY); };
-        if (main) { row.ondragstart = e => { e.dataTransfer.setData('text/matview-trace', ax.traces.indexOf(tr) + ''); e.dataTransfer.effectAllowed = 'move'; S.dragTrace = {P, ax, tr}; setTimeout(() => showDZ(), 0); }; row.ondragend = () => hideDZ(); }
+        if (nv > 1) {
+          const tgt = e => S.dragTrace && S.dragTrace.ax === ax && S.dragTrace.P === P && S.dragTrace.tr !== tr, half = e => { const b = row.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
+          row.ondragover = e => { if (!S.dragTrace || S.dragTrace.ax !== ax) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; dragMark(row, tgt(e) ? half(e) : null); };
+          row.ondrop = e => { if (!S.dragTrace || S.dragTrace.ax !== ax) return; e.preventDefault(); e.stopPropagation(); const d = S.dragTrace, go = tgt(e), af = half(e); S.dragTrace = null; hideDZ(); ov.classList.remove('drg'); dragMark(row, null); if (go) layerMove(P, ax, d.tr, tr, af); };
+          if (MVUI.coarse) {   // dokunmatik: baştaki tutamaktan sürükle
+            const g = h('span', {class: 'lh', 'aria-label': 'Katman sırası için sürükle'}, '≡'); row.prepend(g); let to = null;
+            g.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); g.setPointerCapture(e.pointerId); to = null; row.classList.add('ldrag');
+              g.onpointermove = ev => { to = null; for (const r of list.children) { const b = r.getBoundingClientRect(); if (r !== row && ev.clientY >= b.top && ev.clientY <= b.bottom) to = [r, ev.clientY > b.top + b.height / 2]; } if (to) dragMark(to[0], to[1]); else dragMark(row, null); };
+              g.onpointerup = g.onpointercancel = ev => { g.onpointermove = g.onpointerup = g.onpointercancel = null; row.classList.remove('ldrag'); dragMark(row, null); if (to && ev.type === 'pointerup') layerMove(P, ax, tr, to[0]._tr, to[1]); }; };
+          }
+        }
+        if (main || nv > 1) { row.ondragstart = e => { e.dataTransfer.setData('text/matview-trace', ax.traces.indexOf(tr) + ''); e.dataTransfer.effectAllowed = 'move'; S.dragTrace = {P, ax, tr}; setTimeout(() => { ov.classList.add('drg'); showDZ(); }, 0); }; row.ondragend = () => { S.dragTrace = null; hideDZ(); ov.classList.remove('drg'); dragMark(row, null); }; }
         list.append(row); rows.push({tr, ex});
       });
       ov.append(lg); part.lg = lg; part.rows = rows;
@@ -275,7 +324,7 @@ function initUX() {
   for (const [dd, menu] of [['btnOpenM', 'mOpen'], ['btnSet', 'mSet']]) $('#' + dd).onclick = e => { e.stopPropagation(); const m = $('#' + menu), was = m.classList.contains('hidden'); closeMenus(); m.classList.toggle('hidden', !was); };
   document.addEventListener('click', e => { if (!e.target.closest('.dd') ) closeMenus(); else if (e.target.closest('.ddm button')) closeMenus(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
-  $('#btnKeys').onclick = shortcutsDialog; $('#btnOut').onclick = e => { e.stopPropagation(); const m = $('#ctxm'); if (!m.classList.contains('hidden') && m._src === 'out') { m.classList.add('hidden'); return; } closeMenus(); const r = e.currentTarget.getBoundingClientRect(); ctxMenu(r.right - 210, r.bottom + 2, [{t: 'Rapora ekle', ic: 'report', fn: repAddView}, {t: 'PNG olarak kaydet', ic: 'image', fn: savePng}, {t: 'SVG (vektör) olarak kaydet', ic: 'vector', fn: saveSvg}]); m._src = 'out'; };
+  $('#btnKeys').onclick = shortcutsDialog; $('#btnOut').onclick = e => { e.stopPropagation(); const m = $('#ctxm'); if (!m.classList.contains('hidden') && m._src === 'out') { m.classList.add('hidden'); return; } closeMenus(); const r = e.currentTarget.getBoundingClientRect(); ctxMenu(r.right - 250, r.bottom + 2, [...repMenu(), {t: 'PNG olarak kaydet', ic: 'image', fn: savePng}, {t: 'SVG (vektör) olarak kaydet', ic: 'vector', fn: saveSvg}]); m._src = 'out'; };
   $('#btnDbl').onclick = () => { S.pref.dbl = S.pref.dbl === 'same' ? 'new' : 'same'; try { localStorage.setItem('mv.dbl', S.pref.dbl); } catch (_) {} updDblBtn(); toast('Çift tık artık: ' + (S.pref.dbl === 'same' ? 'aktif grafiğe ekle' : 'yeni alt grafik')); };
   $('#btnTab').onclick = () => { $('#fileIn').click(); }; $('#wTab').onclick = () => $('#fileIn').click(); { const wd = $('#wDaq'); if (wd) wd.onclick = () => $('#fileIn').click(); } $('#wMat').onclick = () => $('#btnOpen').click(); $('#wUnv').onclick = () => $('#btnOpen').click();
   $('#btnSelAll').onclick = () => { const all = S.rowOrder || []; if (all.length && all.every(c => S.selCh.has(c.uid))) S.selCh.clear(); else for (const c of all) S.selCh.add(c.uid); renderTree(); };
@@ -284,6 +333,7 @@ function initUX() {
   window.addEventListener('dragend', hideDZ); window.addEventListener('drop', () => setTimeout(hideDZ, 0));
   $('#busyCancelBtn').onclick = requestCancel;
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && S.busyDepth && !$('#busy').classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); requestCancel(); } }, true);
+  $('#btnRef').onclick = () => refSet(!refOn()); refInit();
   updDblBtn(); decorate(document);
   let pend = 0; new MutationObserver(() => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; decorate(document); }); }).observe(document.body, {childList: true, subtree: true});
   syncWelcome();

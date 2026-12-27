@@ -585,3 +585,13 @@ body.mob .codegut{width:34px;padding-left:2px;padding-right:4px}
 body.mob .repBar{flex-wrap:wrap}body.mob .repBar .muted{display:none}
 body.mob .la-win,body.mob .cv-win{max-width:calc(100vw - 8px)}
 @media (max-height:520px){body.mob #app{grid-template-rows:42px minmax(0,1fr)!important}body.mob #top button{min-height:34px}body.mob #left,body.mob #right{top:42px}body.mob #mobScrim{inset:42px 0 0!important}body.mob .rtabs button{min-height:38px}body.mob #statsbar,body.mob #actbar .abt{display:none!important}body.mob #viewbar{padding:2px 6px}body.mob #toolbar{padding:2px 6px}}
+/* lejant: katman sürükleme, yerinde ad düzenleme; izleme etiketi */
+.lrow{position:relative}.lrow.dup::before,.lrow.ddn::before{content:'';position:absolute;left:0;right:0;height:2px;background:var(--accent);pointer-events:none}.lrow.dup::before{top:-1px}.lrow.ddn::before{bottom:-1px}
+.lrow.ldrag{background:var(--hover)}.lrow .lren{font:inherit;padding:0 3px;height:20px;min-width:80px;max-width:320px;border:1px solid var(--accent);background:var(--panel);color:var(--fg);border-radius:2px}
+.lrow .lh{touch-action:none;width:26px;height:26px;line-height:26px;text-align:center;color:var(--muted);flex:none;margin:-3px 0 -3px -4px}
+.pov.drg{z-index:7}.pov.drg>*:not(.lgd){display:none}
+.popm .pinta{width:100%;min-width:230px;box-sizing:border-box;font:inherit;resize:vertical}
+.repTh{width:44px;height:30px;object-fit:contain;border:1px solid var(--border);background:#fff;color:#444;flex:none;cursor:pointer;font-size:11px;display:inline-flex;align-items:center;justify-content:center}.repNo{font-size:12px;font-weight:600;white-space:nowrap;flex:none}
+.repListBox:not(.wide) .repItem{flex-wrap:wrap}.repListBox:not(.wide) .repItem input{order:9;flex:1 0 100%}.repListBox:not(.wide) .repNo{flex:1}.repListBox.wide{max-height:56vh;overflow:auto}.repListBox.wide .repTh{width:92px;height:56px}
+.repItem button{flex:none;padding:0 7px}.repBig{max-width:100%;max-height:46vh;display:block;margin:8px auto;border:1px solid var(--border)}.repPick{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px}.repPick label{overflow:hidden;text-overflow:ellipsis}
+.repTbl{max-height:46vh;overflow:auto;margin:8px 0}.repTbl input{width:100%;min-width:70px;border:none;background:none;color:inherit;font:inherit;padding:2px}

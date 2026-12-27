@@ -81,5 +81,10 @@ async function readMat(u8) { const m = await MAT.open(memFile(Buffer.from(u8)));
   ok(tc && tc.ref[0] === lo && tc.ref[1] === hi && tc.oor === exp.length, 'oturum: OBC.temp ref ve aralık dışı sayısı');
   const uc = (cols.find(x => x[0] === 'OBC.uptime') || [])[1]; ok(uc && uc.ref[0] === 0 && uc.ref[1] === null && uc.oor === 0, 'oturum: tek taraflı ref');
   const mc = (cols.find(x => x[0] === 'OBC.mode') || [])[1]; ok(mc && mc.ref === null && mc.oor === null, 'ref girilmeyen parametre');
+  // 4) .mat'e yazma seçeneği: ayar kapalıyken / kayıtta ref: false istenince alanlar yok, veri aynı; denetim kapalıyken günlük sessiz
+  const E = await run(Object.assign(JSON.parse(JSON.stringify(S1)), { refMat: false })), F = await run(Object.assign(JSON.parse(JSON.stringify(S1)), { refCheck: false }));
+  ok(!Object.keys(E.tum).some(k => /_ref$|_aralikDisi$/.test(k)) && Array.from(E.tum['OBC.temp'].d).every((v, i) => v === temp[i]), 'refMat kapalı: .mat içinde ref alanı yok');
+  ok(F.tum['OBC.temp_ref'] && F.tum['OBC.temp_aralikDisi'].dims[0] === K && !F.logs.some(l => /referans aralığı/i.test(l.msg || l.text || l)), 'refCheck kapalı: ref alanları yazılır, uyarı yok');
+  for (const [rf, want] of [[false, false], [true, true]]) { const r = await TP.sessionCmd({ cmd: 'mat', sid: ss.id, ref: rf, rq: 1 }), m = await readMat(new Uint8Array(await r.blob.arrayBuffer())); ok(Object.keys(m).some(k => /temp_ref$/.test(k)) === want && Object.keys(m).some(k => /temp_aralikDisi$/.test(k)) === want, 'oturumdan kayıt ref: ' + rf); }
   if (bad) { console.log(bad + ' HATA'); process.exit(1); } console.log('OK');
 })().catch(e => { console.error(e); process.exit(1); });

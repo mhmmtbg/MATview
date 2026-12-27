@@ -81,7 +81,7 @@ function tlmAddSession(ss, client) {
       const c = new Channel({name: nm, rest: cn, base: col.group, comp: '', dev: u.name, kind: col.counter ? 'other' : kindOf(u.name, col.name), n: col.n, file: f, label: nm, varIdx: -1, bin: true, tbl: true, unit: ''});
       c.dtS = col.ownT ? (ss.span * T) / col.n : T / spp; c.Tpkt = c.dtS; c.t0 = 0; c.spp = 1; c.tlmCol = col;
       // şablondaki referans aralığı (Ref Min / Ref Max) ve çözücünün saydığı aralık dışı örnek sayısı
-      if (col.ref && (col.ref[0] != null || col.ref[1] != null)) { c.ref = [col.ref[0] != null ? col.ref[0] : -Infinity, col.ref[1] != null ? col.ref[1] : Infinity]; c.oorN = col.oor || 0; }
+      if (col.ref && (col.ref[0] != null || col.ref[1] != null)) { c.ref = [col.ref[0] != null ? col.ref[0] : -Infinity, col.ref[1] != null ? col.ref[1] : Infinity]; c.oorN = col.oor == null ? undefined : col.oor; }
       c.binLoad = async () => {
         let r = await client.request('col', {sid: ss.id, u: ui, c: col.i});
         if (bi >= 0) { const m = r.v.length / w, v = new Float64Array(m); for (let i = 0; i < m; i++) v[i] = r.v[i * w + bi]; r = {v, t: r.t}; }
@@ -109,13 +109,14 @@ function tlmSessionMenu(f, items) {   // ağaçta dosya sağ tık menüsüne ek
 // Tek .mat: önce hedef seçilir (çalışma klasörü yazılabilirse oraya), sonra telemetri işçisi dosyayı doğrudan hedefe akıtır
 async function tlmSaveSingleMat(f) {
   const M = TLM.win && TLM.win.TPMat, ss = f.tlm.ss; if (!M) return toast('Telemetri modülü hazır değil');
+  const wr = await refAsk(f.channels); if (wr == null) return;
   const name = M.fileName(ss); let dest = null;
   if (typeof WSP !== 'undefined' && WSP.writeOk && WSP.mode === 'handle') { try { dest = {fh: await wspCur().h.getFileHandle(name, {create: true}), name, label: wspDir() + '\\' + name, wsp: true}; } catch (_) { dest = null; } }
   if (!dest) dest = await M.dest(name);
   if (!dest) return;
   const t0 = performance.now();
   await busy('Tek .mat yazılıyor: ' + ss.label, async prog => {
-    const r = await M.save(f.tlm.client, ss.id, dest, x => { if (!S.cancel) prog(x); }, onCancel);
+    const r = await M.save(f.tlm.client, ss.id, dest, x => { if (!S.cancel) prog(x); }, onCancel, wr);
     toast(dest.label + ' kaydedildi (' + (r.bytes / 1048576).toFixed(r.bytes > 1e9 ? 0 : 1) + ' MB, ' + ((performance.now() - t0) / 1000).toFixed(1) + ' sn)', 7000);
     if (dest.wsp && typeof wspLoad === 'function') wspLoad();
   });
@@ -127,9 +128,12 @@ closeFile = function (f) { if (f && f.tlm) { try { f.tlm.client.close(f.tlm.ss.i
 window.MATViewTLM = {
   ready(w) {
     TLM.win = w; TLM.ready = true;
+    try { w.TPHost.setRef(refOn()); } catch (_) {}
     try { w.TPHost.setTheme(document.documentElement.dataset.theme || ''); } catch (_) {}
     const q = TLM.wait.splice(0); for (const fn of q) { try { fn(w.TPHost); } catch (e) { toast('Telemetri: ' + (e.message || e), 7000); } }
   },
+  refAsk() { return refAsk(null); },
+  refSet(on) { if (on !== refOn()) refSet(on, true); },
   addSessions(sessions, client, videos) {
     let n = 0, sk = 0;
     for (const ss of sessions) {
@@ -222,8 +226,8 @@ function tlmLiveChart(list, where) {
   let ax;
   if (where === 'new' || !S.plot.axes[where]) { ax = S.plot.addAxes(); }
   else ax = S.plot.axes[where];
-  for (const c of chs) if (!ax.traces.some(t => t.ch === c)) ax.traces.push(makeTrace(c));
-  if (typeof assignYAxes === 'function') assignYAxes(ax, ax.traces.slice(-chs.length));
+  for (const c of chs) if (!ax.traces.some(t => t.ch === c)) ax.traces.unshift(makeTrace(c));
+  ax.active = 0; if (typeof assignYAxes === 'function') assignYAxes(ax, ax.traces.slice(0, chs.length));
   if (typeof axisLabelFor === 'function') axisLabelFor(ax);
   TLV.follow.add(ax); S.plot.active = ax;
   if (!TLV.timer) TLV.timer = setInterval(tlvPoll, 250);

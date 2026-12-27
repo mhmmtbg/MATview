@@ -52,6 +52,19 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.98', d: 'Rapor düzenleme, izleme etiketleri, lejantta katman ve ad', items: [
+    'Rapor: eklenen her şey art arda birikir ve bu bilgisayarda saklanır; pencere yenilense, program kapansa ya da ikinci pencere açılsa da kaybolmaz. Oturum açmak rapordaki öğeleri artık silmez, sona ekler',
+    'Raporu düzenle penceresi (Dışa aktar ▾): küçük görselli liste, sürükleyerek sıralama, altyazı, görseli değiştirme, tablo hücresi / satırı / sütunu düzenleme, çıkarma ve geri alma',
+    'Altyazılar kendiliğinden yazılır (Şekil 1: Zaman grafiği – parametreler (aralık)); kapaktan sonraki ilk sayfada Şekil listesi ve Tablo listesi bulunur (PDF, HTML ve Word). Word’de numaralar güncellenebilir alandır',
+    'Grafikten tablo: spektrumda işaretlenen tepeler (sayısı ayarlanır), zaman grafiğinde görünen aralığın kesim kesim min / maks (zamanlarıyla) / ortalama / RMS / std tablosu, imleç ölçümleri',
+    'İzleme çizgilerine kendi metniniz yazılır (ör. “Ateşleme anı”): kutuya çift tık ya da kutunun yanındaki T. Yalnız etiket gösterilebilir ya da altına X ve parametre değerleri eklenebilir; tüm alt grafiklerde ya da yalnız birinde. PNG / SVG / rapor çıktısına ve oturum kaydına girer. Kutuyu otomatik yerine almak için etiket penceresinde “Yerini sıfırla”',
+    'Lejantta katman sırası: parametreyi tutup yukarı / aşağı sürükleyin, üstteki izin çizgisi önde çizilir (sağ tık menüsünde En öne getir / En arkaya gönder; telefonda satır başındaki ≡). Renkler ve etkin iz değişmez',
+    'Dolu bir grafiğe eklenen iz etkin iz olur, lejantın en üstüne ve öne gelir',
+    'Lejanttan ad değiştirme: ada çift tık ya da F2. Ad kanal listesinde, tüm lejantlarda, spektrumda ve dışa aktarmada birlikte değişir',
+    'Spektrum, oktav ve SRS çizgileri zaman grafiğindeki renk, kalınlık ve çizgi türüyle çizilir; zaman grafiğinde sonradan yapılan değişiklik ve katman sırası da aktarılır.',
+    'Ref Min / Ref Max denetimi kapatılabilir: Ayarlar ▸ Ref Min / Max denetimi ya da Telemetri ▸ Ayarlar ▸ Çıktı. Kapalıyken sınır çizgileri, kırmızı işaretler ve uyarılar gösterilmez',
+    '.mat olarak kaydederken Ref Min / Ref Max değerlerinin dosyaya yazılıp yazılmayacağı sorulur (kanalları, grafiği ya da tüm telemetri kaydını kaydederken). “Çöz ve dosyalara yaz” için aynı seçenek Telemetri ▸ Ayarlar ▸ Çıktı bölümündedir'
+  ]},
   {v: '2.97', d: 'İzleme kutuları ve grafik yazı boyutu', items: [
     'İzleme: sabitlenen çizgilerin değer kutuları sürüklenerek taşınır; yeri kaydırma ve yakınlaştırmada çizgiyle birlikte korunur, PNG / SVG çıktısında da aynıdır. Çift tık kutuyu otomatik yerine alır',
     'İzleme: birden çok alt grafik varken kutunun üzerine gelince çıkan ✕ (ya da kutuyu seçip Delete; telefonda alttaki “Bu kutuyu sil”) yalnız o alt grafikteki kutuyu siler. Çizgi ve öteki kutular kalır; bildirimdeki “Geri al” ile ya da o grafikte çizgiye tıklayınca geri gelir',

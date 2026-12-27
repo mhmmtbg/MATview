@@ -2,7 +2,7 @@
 // Kanal kümesi seçici (Kalite / Test / Araçlar sekmelerinde ortak): traces = grafikteki izler, sel = soldaki seçim, all = tüm açık dosyalar
 function chsByScope(sc) {
   const out = []; const add = c => { if (c && !out.includes(c)) out.push(c); };
-  if (sc === 'traces') { for (const ax of S.plot.axes) for (const t of ax.traces) if (t.ch) add(t.ch); }
+  if (sc === 'traces') { for (const ax of S.plot.axes) for (const t of byAdd(ax)) if (t.ch) add(t.ch); }
   else if (sc === 'sel') { for (const c of chsFromSel()) add(c); }
   else for (const f of allFiles()) for (const c of f.channels) add(c);
   return out;
@@ -47,7 +47,7 @@ async function qualMetrics(ch, cfg) {
   if (lost > cfg.lost) warn('kayıp paket ' + lost + ' (%' + lostPct.toFixed(3) + ')');
   if (ndel) flags.push('silinen ' + ndel);
   // referans aralığı (telemetri şablonu Ref Min / Ref Max ya da .mat'teki <ad>_ref)
-  let oor = 0; if (ch.ref) { const [lo, hi] = ch.ref; for (let i = 0; i < n; i++) { if (del && del[i]) continue; const v = d[i]; if (v < lo || v > hi) oor++; } ch.oorN = oor; if (oor) bad('referans dışı ' + oor + ' [' + refTxt(ch.ref) + ']'); }
+  let oor = 0; if (ch.ref && refOn()) { const [lo, hi] = ch.ref; for (let i = 0; i < n; i++) { if (del && del[i]) continue; const v = d[i]; if (v < lo || v > hi) oor++; } ch.oorN = oor; if (oor) bad('referans dışı ' + oor + ' [' + refTxt(ch.ref) + ']'); }
   const fs = ch.fs, ratio = std > 0 ? Math.abs(mean) / std : 0;
   return {ch, n, cnt, nan, inf, ndel, oor, mean, std, rms: Math.sqrt(mean * mean + std * std), mn, mx, fs, dur: n / fs, clipPct, jumps, stuckPct, lost, lostPct, gaps, dcRatio: ratio, flags, lvl, flat, sig, thr: jthr};
 }

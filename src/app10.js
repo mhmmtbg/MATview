@@ -55,6 +55,7 @@ async function binMatExport(f, o) {
 // Kanal seçiminden MAT: ham bayt kanalları uint8, diğerleri çift duyarlıklı; zaman vektörleri isteğe bağlı
 async function matSelExport(chs, o = {}) {
   if (!chs.length) return toast('Önce kanal seçin (tıklama / Ctrl / Shift)');
+  if (o.ref == null) { o = Object.assign({}, o, {ref: await refAsk(chs)}); if (o.ref == null) return; }
   await busy('MAT hazırlanıyor…', async prog => {
     const vars = [], used = new Set(); const uniq = (nm, mx = 63) => { let s = sanitizeName(nm).slice(0, mx), k = 2; while (used.has(s)) s = sanitizeName(nm).slice(0, mx - 5) + '_' + k++; used.add(s); return s; };
     const byF = new Map(); for (const c of chs) if (c.bin && c.dev !== 'Alanlar' && c.file.bin) { if (!byF.has(c.file)) byF.set(c.file, []); byF.get(c.file).push(c); }
@@ -72,7 +73,7 @@ async function matSelExport(chs, o = {}) {
     // kanallar önden (en çok 4 istek açık) yüklenir: telemetri işçisi bir sütunu okurken sıradaki istek hazır bekler
     const rest = chs.filter(c => !(byF.has(c.file) && byF.get(c.file).includes(c))), pre = new Map(); let pi = 0;
     const kick = () => { while (pi < rest.length && pre.size < 4) { const c = rest[pi++]; pre.set(c, ensureLoaded(c).catch(e => e)); } };
-    for (const c of chs) { if (byF.has(c.file) && byF.get(c.file).includes(c)) continue; kick(); const pr = pre.get(c) || ensureLoaded(c); pre.delete(c); const er = await pr; if (er instanceof Error) throw er; kick(); let d = c.data; if (o.nan !== false && c.del) { d = Float64Array.from(d); for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN; } const vn = uniq(c.name, 55); vars.push({name: vn, data: d}); addT(c, vn); prog(0.5 + 0.5 * (++k / chs.length)); }
+    for (const c of chs) { if (byF.has(c.file) && byF.get(c.file).includes(c)) continue; kick(); const pr = pre.get(c) || ensureLoaded(c); pre.delete(c); const er = await pr; if (er instanceof Error) throw er; kick(); let d = c.data; if (o.nan !== false && c.del) { d = Float64Array.from(d); for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN; } const vn = uniq(c.name, o.ref && c.ref ? 52 : 55); vars.push({name: vn, data: d}); if (o.ref) refVars(vars, vn, c, d); addT(c, vn); prog(0.5 + 0.5 * (++k / chs.length)); }
     await saveBlob(matWrite(vars), 'MATView_secim_' + chs.length + '_kanal.mat');
   });
 }

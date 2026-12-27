@@ -311,7 +311,7 @@ function chRow(c, label, sub) {
     onkeydown: e => { if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); chRenameDlg(c); return; } if (e.key === 'Enter') { e.preventDefault(); dblAct(e, S.selCh.size > 1 && S.selCh.has(c.uid) ? chsFromSel() : [c]); } else if (e.key === ' ') { e.preventDefault(); S.selCh.has(c.uid) ? S.selCh.delete(c.uid) : S.selCh.add(c.uid); S.lastSel = c.uid; const u = c.uid; renderTree(); treeFocusUid(u); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const o = S.rowOrder, i = o.indexOf(c), n = o[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) treeFocusUid(n.uid); } else if (e.key === '*' || (e.key.toLowerCase() === 'f' && e.altKey)) { e.preventDefault(); const u = c.uid; toggleFav(c); treeFocusUid(u); } },
     title: c.name + '\n' + fmtCnt(c.n) + ' örnek · ' + fmtNum(c.fs, 6) + ' Hz' + chMM(c)},
     h('button', {class: 'fav noic' + (isFav(c) ? ' on' : ''), title: isFav(c) ? 'Sık kullanılanlardan çıkar (*)' : 'Sık kullanılanlara ekle (*)', 'aria-label': 'Sık kullanılan', onclick: e => { e.stopPropagation(); toggleFav(c); }}, isFav(c) ? '★' : '☆'),
-    kic(c.kind), h('span', {class: 'nm'}, hl(label)), c.oorN > 0 ? h('span', {class: 'refw', title: `${c.oorN} örnek referans aralığı [${refTxt(c.ref)}] dışında`}, '⚠') : null, h('span', {class: 'meta'}, c.n >= 1e6 ? (c.n / 1e6).toFixed(1) + 'M' : c.n >= 1e3 ? (c.n / 1e3).toFixed(0) + 'k' : c.n),
+    kic(c.kind), h('span', {class: 'nm'}, hl(label)), refOn() && c.oorN > 0 ? h('span', {class: 'refw', title: `${c.oorN} örnek referans aralığı [${refTxt(c.ref)}] dışında`}, '⚠') : null, h('span', {class: 'meta'}, c.n >= 1e6 ? (c.n / 1e6).toFixed(1) + 'M' : c.n >= 1e3 ? (c.n / 1e3).toFixed(0) + 'k' : c.n),
     h('button', {class: 'add', 'data-ic': 'stack', title: 'Yeni alt grafik olarak ekle', onclick: e => { e.stopPropagation(); addToNewAxes([c]); }}),
     h('button', {class: 'add', 'data-ic': 'layers', title: 'Aktif grafiğe aynı eksende ekle', onclick: e => { e.stopPropagation(); addToAxes(activeAxes(), [c]); }}),
     h('button', {class: 'add', 'data-ic': 'swap', title: 'Mevcut grafiği kaldırıp yerine bunu çiz', onclick: e => { e.stopPropagation(); replacePlot([c]); }}));
@@ -374,7 +374,11 @@ function freeMemory() {
 
 /* ---------- grafik yönetimi ---------- */
 function nextColor() { return PAL[S.colorIdx++ % PAL.length]; }
-function makeTrace(ch, color) { return {kind: 'ts', ch, label: ch.name, color: color || nextColor(), autoColor: !color, width: 1, visible: true}; }
+// analizlerde (referans kanal, giriş / çıkış, dosya adı) izlerin ekleniş sırası; lejant / katman sırasından bağımsız
+function byAdd(ax) { return ax.traces.slice().sort((a, b) => (a._sq || 1e9) - (b._sq || 1e9)); }
+// hesap sonucu izini öne ekler; etkin iz değişmez (aynı kaynağa art arda işlem uygulanabilsin)
+function axFront(ax, tr) { const act = ax.traces[ax.active || 0]; ax.traces.unshift(tr); ax.active = act ? ax.traces.indexOf(act) : 0; }
+function makeTrace(ch, color) { return {_sq: ++distinctColors.n, kind: 'ts', ch, label: ch.name, color: color || nextColor(), autoColor: !color, width: 1, visible: true}; }
 function unitOf(ch) { return ch ? (ch.unit || (KIND[ch.kind] && KIND[ch.kind].ylabel) || '') : ''; }
 function axisLabelFor(ax) {
   const lbl = trs => { const t2 = trs.filter(t => t.ch), ks = new Set(t2.map(t => t.ch.kind)), us = new Set(t2.map(t => t.ch.unit || '')); return us.size === 1 && [...us][0] ? [...us][0] : ks.size === 1 ? KIND[[...ks][0]].ylabel : ''; };
@@ -401,7 +405,7 @@ async function addToAxes(ax, chs) {
   if (chs.length && chs.every(c => c.file && c.file.feature)) return featAdd(chs);
   { const sp = chs.filter(c => c.spec); if (sp.length) { await addSpec(sp); chs = chs.filter(c => !c.spec); if (!chs.length) return; } }
   if (!ax) return addToNewAxes(chs, true);
-  const first = !S.plot.axes.length, nt = chs.map(c => makeTrace(c)); ax.traces.push(...nt); tagDupLabels(ax); assignYAxes(ax, nt); axisLabelFor(ax);
+  const first = !S.plot.axes.length, nt = chs.map(c => makeTrace(c)); ax.traces.unshift(...nt); ax.active = 0; S.plot.active = ax; tagDupLabels(ax); assignYAxes(ax, nt); axisLabelFor(ax);   // yeni iz önde ve etkin
   switchView('time'); refreshAll(); await loadForPlot(chs, first);
 }
 function replacePlot(chs, one) { clearPlot(); S.plot.invalidate(); return addToNewAxes(chs, one); }
@@ -512,6 +516,7 @@ function setMode(m) {
   actBar();
 }
 function switchView(v) {
+  if (v === 'spec') specStyleSync();
   S.view = v; for (const b of $('#viewtabs').children) b.classList.toggle('on', b.dataset.v === v);
   for (const id of ['time', 'spec', 'sgram', 'xy', 'code', 'fig', 'gui', 'tlm']) $('#v-' + id).classList.toggle('hidden', id !== v);
   $('#toolbar').style.display = (v === 'sgram' || v === 'code' || v === 'fig' || v === 'gui' || v === 'tlm') ? 'none' : '';

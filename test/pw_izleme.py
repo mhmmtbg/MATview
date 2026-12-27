@@ -31,8 +31,8 @@ async def main():
         await pg.evaluate("S.plot.setXlim(S.plot.axes[0], 0, 4); S.plot.invalidate()"); await w(); m2 = await box(1)
         await pg.mouse.move(m2['x'] + 8, m2['y'] + 8); await pg.mouse.down(); await pg.mouse.move(1395, 895, steps=5); await pg.mouse.up(); await w()
         ok(await pg.evaluate("(() => { const b = S.plot._pbx.find(q => q.ax === S.plot.axes[1]), r = b.ax.rect; return b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h; })()"), 'kutu alt grafikte kalmalı')
-        # çift tık: otomatik yer
-        m2 = await box(1); xl = await pg.evaluate("S.plot.axes[1].xlim.slice()"); await pg.mouse.dblclick(m2['x'] + 8, m2['y'] + 8); await w(); m3 = await box(1); ok(abs(m3['x'] - m0['x']) < 1.5 and abs(m3['y'] - m0['y']) < 1.5, 'çift tık yerine almalı'); ok(await pg.evaluate("S.plot.axes[1].xlim.slice()") == xl, 'çift tık sığdırmamalı')
+        # “Yerini sıfırla”: otomatik yer (çift tık etiket penceresini açar)
+        m2 = await box(1); xl = await pg.evaluate("S.plot.axes[1].xlim.slice()"); await pg.mouse.dblclick(m2['x'] + 8, m2['y'] + 8); await w(); await pg.click('#popm button:has-text("Yerini sıfırla")'); await pg.click('#popm button:has-text("Tamam")'); await w(); m3 = await box(1); ok(abs(m3['x'] - m0['x']) < 1.5 and abs(m3['y'] - m0['y']) < 1.5, 'yerini sıfırla'); ok(await pg.evaluate("S.plot.axes[1].xlim.slice()") == xl, 'çift tık sığdırmamalı')
         # ✕: yalnız o alt grafik
         await pg.mouse.move(m3['x'] + 8, m3['y'] + 8); await w(); m3 = await box(1); ok(m3['del'], '✕ görünmeli'); n0 = (await pg.evaluate("S.plot.toSVG(true)")).count('>X <')
         await pg.mouse.dblclick(*m3['del']); await pg.mouse.move(5, 5); await w()

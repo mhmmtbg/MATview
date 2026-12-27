@@ -31,7 +31,8 @@ function chRenameApply(plans, quiet) {
   if (S.fav) try { localStorage.setItem('mv.fav', JSON.stringify([...S.fav].slice(-5000))); } catch (_) {}
   // izler: zaman izleri kanala bağlı; spektrum / XY izleri adın kopyasını taşır
   const ids = new Set(plans.map(p => p.c.uid));
-  for (const P of plots) { for (const ax of P.axes) for (const t of ax.traces) { if (t.ch && ids.has(t.ch.uid)) t.label = t.ch.name; else if (!t.ch && lab.has(t.label)) t.label = lab.get(t.label); } if (P._ov) P._ov._sig = ''; P.invalidate && P.invalidate(); }
+  for (const P of plots) { for (const ax of P.axes) for (const t of ax.traces) { if (t.ch && ids.has(t.ch.uid)) t.label = t.ch.name; else if (t.srcTr) { if (t.srcTr.ch && ids.has(t.srcTr.ch.uid)) t.label = t.srcTr.ch.name + (t.sfx || ''); } else if (!t.ch && lab.has(t.label)) t.label = lab.get(t.label); } if (P._ov) P._ov._sig = ''; P.invalidate && P.invalidate(); }
+  for (const ax of S.plot.axes) tagDupLabels(ax); if (S.specView && lab.has(S.specView.chName)) S.specView.chName = lab.get(S.specView.chName);
   if (typeof logOp === 'function') logOp('rename', {n: plans.length, ornek: plans.slice(0, 3).map(p => p.oldRest + ' → ' + p.newRest).join(', ')});
   renderTree(); if (typeof refreshAll === 'function') refreshAll(); if (typeof renderCursorPanel === 'function') try { renderCursorPanel(); } catch (_) {}
   if (!quiet) {

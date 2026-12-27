@@ -92,7 +92,7 @@ function addResult(res, name, opt) {
   if (res.fs && src && res.v.length !== src.n) { c.g = null; c.t0 = src.t(0); c.setFs(res.fs); }
   if (opt.unit != null) c.unit = opt.unit; else if (src && src.unit) c.unit = src.unit;
   if (opt.kind) c.kind = opt.kind;
-  const ax = opt.dest === 'act' && activeAxes() ? activeAxes() : S.plot.addAxes(); const tr = makeTrace(c); ax.traces.push(tr); S.plot.active = ax;
+  const ax = opt.dest === 'act' && activeAxes() ? activeAxes() : S.plot.addAxes(); const tr = makeTrace(c); axFront(ax, tr); S.plot.active = ax;
   if (ax.traces.every(t => t.ch)) axisLabelFor(ax); if (c.unit) ax.ylabel = c.unit; switchView('time'); refreshAll(); S.plot.fitAll(true);
   return c;
 }

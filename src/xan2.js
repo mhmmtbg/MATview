@@ -15,7 +15,7 @@ async function alignGrid(chs, scope, fsT) {
 async function resampleRun() {
   const chs = chsByScope(sv('rsScope')); if (!chs.length) return toast('Kanal seçin'); const fsT = num('rsFs') || 0;
   await busy('Yeniden örnekleniyor…', async () => { const g = await alignGrid(chs, sv('rsWin'), fsT || null); const ax = activeAxes() || S.plot.addAxes();
-    chs.forEach((c, i) => { const d = addDerived(c.name + '_rs' + Math.round(g.fs), g.arr[i], null, 0, true); d.kind = c.kind; d.unit = c.unit; d.dtS = 1 / g.fs; d.t0 = g.t0; if (ck('rsAdd')) ax.traces.push(makeTrace(d)); }); logOp('resample', {n: chs.length, fs: g.fs, t0: g.t0, N: g.n}); refreshAll(); toast(`${chs.length} kanal ${fmtNum(g.fs, 6)} Hz ortak ızgaraya alındı (${g.n} örnek)`); });
+    chs.forEach((c, i) => { const d = addDerived(c.name + '_rs' + Math.round(g.fs), g.arr[i], null, 0, true); d.kind = c.kind; d.unit = c.unit; d.dtS = 1 / g.fs; d.t0 = g.t0; if (ck('rsAdd')) axFront(ax, makeTrace(d)); }); logOp('resample', {n: chs.length, fs: g.fs, t0: g.t0, N: g.n}); refreshAll(); toast(`${chs.length} kanal ${fmtNum(g.fs, 6)} Hz ortak ızgaraya alındı (${g.n} örnek)`); });
 }
 function xcorr(x, y, maxLag) { const n = x.length, N = DSP.nextPow2(2 * n), ar = new Float64Array(N), ai = new Float64Array(N), br = new Float64Array(N), bi = new Float64Array(N); let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; } mx /= n; my /= n; let sx = 0, sy = 0;
   for (let i = 0; i < n; i++) { ar[i] = x[i] - mx; br[i] = y[i] - my; sx += ar[i] * ar[i]; sy += br[i] * br[i]; } DSP.fft(ar, ai, false); DSP.fft(br, bi, false);

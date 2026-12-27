@@ -38,7 +38,7 @@ function buildTraces() {
   r.append(card('Aktif iz', h('div', {id: 'trInfo', class: 'note'}, 'İz seçilmedi'), fr('Örnekleme (Hz)', numIn('fsIn', '', {min: 0}), btn('Uygula', applyFs)), h('div', {class: 'note'}, 'Kanal zaman ekseni cnt sayacından türetilir; fs buradan elle düzeltilebilir.')));
   setTimeout(() => {
     $('#linkX').onchange = e => { S.plot.linkX = e.target.checked; if (S.plot.linkX && S.plot.axes.length) { const x = S.plot.axes[0].xlim; for (const a of S.plot.axes) a.xlim = x.slice(); } S.plot.invalidate(); };
-    $('#gridOn').onchange = e => { S.plot.grid = e.target.checked; S.plot.invalidate(); };
+    $('#gridOn').onchange = e => { for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.grid = e.target.checked; P.invalidate(); } };
     $('#grmsMode').onchange = e => { S.plot.grms.mode = e.target.value; S.plot.invalidate(); S.specPlot.invalidate(); }; $('#grmsDc').onchange = e => { S.plot.grms.dc = e.target.checked; S.plot.invalidate(); S.specPlot.invalidate(); };
     $('#legendOn').onchange = e => { S.plot.legend = e.target.checked; S.plot.invalidate(); };
   });
@@ -233,8 +233,8 @@ function buildAnalyze() {
     fr('Kapsam', selIn('spScope', [['vis', 'Görünen aralık'], ['all', 'Tüm kanal']], 'vis')),
     fr('Y ekseni', selIn('spY', [['log', 'Logaritmik (g²/Hz)'], ['lin', 'Lineer'], ['db', 'dB']], 'log')),
     fr('X ekseni', selIn('spX', [['log', 'Logaritmik'], ['lin', 'Lineer']], 'log')),
-    chkIn('spPeak', 'En yüksek 3 tepeyi işaretle', true), chkIn('spCI', '%95 güven aralığını (kesikli) çiz', false),
-    h('div', {class: 'btns'}, btn('Spektrumu hesapla', () => computeSpectrum(), 'primary'), btn('Tüm grafikler (alt alta)', () => computeSpectrum(null, true))),
+    chkIn('spPeak', 'En yüksek tepeleri işaretle', true), fr('Tepe sayısı', numIn('spPkN', 3, {min: 1, max: 50, step: 1})), chkIn('spCI', '%95 güven aralığını (kesikli) çiz', false),
+    h('div', {class: 'btns'}, btn('Spektrumu hesapla', () => computeSpectrum(), 'primary'), btn('Tüm grafikler (alt alta)', () => computeSpectrum(null, true)), btn('Tepeleri rapora ekle', repAddPeaks)),
     h('div', {id: 'spInfo', class: 'note'}, 'Aktif alt grafikteki görünür tüm izler için hesaplanır.')));
   r.append(card('Spektrogram (STFT)',
     fr('NFFT', selIn('sgN', [256, 512, 1024, 2048, 4096, 8192].map(v => [v, v]), 1024)),
@@ -277,7 +277,7 @@ async function spectrumOfAxes(ax, list, P) {
   {
     const o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: sv('spScale'), maxSeg: 4000}; { const df = num('spDf'); if (df > 0) o.df = df; }
     const ys = sv('spY');
-    const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ax.title || ''});
+    const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ax.title || ''}); sa.topFront = true; sa.srcAx = ax;
     const k0 = list.find(t => t.visible && t.ch), ku = k0 ? (k0.ch.unit || (k0.ch.kind === 'vib' ? 'g' : 'birim')) : 'birim', u2 = ku.length > 1 ? '(' + ku + ')' : ku;
     sa.isDb = ys === 'db';
     sa.ylabel = o.scale === 'psd' ? (ys === 'db' ? `PSD (dB re 1 ${u2}²/Hz)` : `PSD (${u2}²/Hz)`) : (ys === 'db' ? `Genlik (dB re 1 ${u2})` : (o.scale === 'amp' ? `Tepe genlik (${ku})` : `RMS genlik (${ku})`)); sa.xlabel = 'Frekans (Hz)';
@@ -288,15 +288,28 @@ async function spectrumOfAxes(ax, list, P) {
       const seg = DSP.segment(ch.data, ch.del, a, b); const res = await DSPW.run('welch', [seg, ch.fs, o]);
       let y = res.y; if (ys === 'db') { const kf = o.scale === 'psd' ? 10 : 20; y = res.y.map(v => kf * Math.log10(v + 1e-300)); let pk = -Infinity; for (const v of y) if (v > pk) pk = v; y = y.map(v => Math.max(v, pk - 180)); }
       const sd = DSP.stats(seg, null, 0, seg.length); if (!(sd.std > 1e-9 * (Math.abs(sd.mean) + 1e-12))) toast('Uyarı: ' + tr.label + ' seçili aralıkta sabit (değişmiyor), spektrum anlamsız.', 6000);
-      const t = {kind: 'xy', x: res.f, y, label: tr.label, color: tr.color, width: 1, visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind};
-      if (ck('spPeak')) t.peaks = findPeaks(res.f, y, 3);
+      const t = {kind: 'xy', x: res.f, y, label: tr.label, color: tr.color, width: 1, visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, pts: true}; specLink(t, tr); if (tr === ax.traces[ax.active || 0]) sa.active = sa.traces.length;
+      if (ck('spPeak')) t.peaks = findPeaks(res.f, y, Math.max(1, Math.min(50, Math.round(num('spPkN')) || 3)));
       sa.traces.push(t); const ci = DSP.psdCI(res.dof, 0.95), pw = o.scale === 'psd' ? 1 : 0.5, cl = Math.pow(ci[0], pw), ch_ = Math.pow(ci[1], pw);
-      t.ci = {dof: res.dof, lo: cl, hi: ch_}; if (ck('spCI')) for (const [nm, fct] of [['−%95', cl], ['+%95', ch_]]) sa.traces.push({kind: 'xy', x: res.f, y: ys === 'db' ? y.map(v => v + (o.scale === 'psd' ? 10 : 20) * Math.log10(fct)) : y.map(v => v * fct), label: tr.label + ' ' + nm, color: tr.color, width: 1, dash: [4, 4], visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, noLegend: true});
+      t.ci = {dof: res.dof, lo: cl, hi: ch_}; if (ck('spCI')) for (const [nm, fct] of [['−%95', cl], ['+%95', ch_]]) sa.traces.push(specLink({kind: 'xy', x: res.f, y: ys === 'db' ? y.map(v => v + (o.scale === 'psd' ? 10 : 20) * Math.log10(fct)) : y.map(v => v * fct), label: tr.label + ' ' + nm, color: tr.color, width: 1, dash: [4, 4], visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, noLegend: true}, tr, ['color'], ' ' + nm));
       info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0});
     }
     if (!sa.traces.length) P.removeAxes(sa);
     return info;
   }
+}
+// Spektrum izini zaman izine bağlar: renk, çizgi kalınlığı, kesiklik ve ad zaman grafiğindekiyle aynı kalır
+function specLink(t, tr, keys, sfx) { t.srcTr = tr; t.sfx = sfx || ''; t._syn = {}; for (const k of keys || ['color', 'width', 'dash']) { t[k] = k === 'dash' ? (tr.dash ? tr.dash.slice() : null) : k === 'width' ? tr.width || 1 : tr[k]; t._syn[k] = String(t[k]); } return t; }
+// Spektrum sayfası açılırken: zaman grafiğinde sonradan değişen görünüm (renk / kalınlık / kesiklik) ve katman sırası aktarılır.
+// Spektrum sayfasında elle verilen görünüm, zaman grafiğindeki değişmedikçe korunur
+function specStyleSync() {
+  const P = S.specPlot; if (!P) return; let ch = false;
+  for (const sa of P.axes) {
+    for (const t of sa.traces) if (t.srcTr && t._syn) for (const k in t._syn) { const v = k === 'dash' ? (t.srcTr.dash && t.srcTr.dash.length ? t.srcTr.dash.slice() : null) : k === 'width' ? t.srcTr.width || 1 : t.srcTr[k]; if (String(v) !== t._syn[k]) { t[k] = v; t._syn[k] = String(v); ch = true; } }
+    const src = sa.srcAx; if (!src) continue; const key = src.traces.map(t => t._sq).join(','); if (sa._ord == null) { sa._ord = key; continue; } if (sa._ord === key) continue; sa._ord = key;
+    const cur = sa.traces[sa.active || 0], ix = t => { const i = t.srcTr ? src.traces.indexOf(t.srcTr) : -1; return i < 0 ? 1e9 : i; }; sa.traces = sa.traces.map((t, i) => [ix(t), i, t]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(q => q[2]); sa.active = Math.max(0, sa.traces.indexOf(cur)); ch = true;
+  }
+  if (ch) P.invalidate();
 }
 function findPeaks(f, y, n) {
   const c = []; for (let i = 2; i < y.length - 1; i++) if (isFinite(y[i]) && y[i] > y[i - 1] && y[i] >= y[i + 1]) c.push(i);
@@ -325,7 +338,7 @@ function addDerived(name, data, src, i0, full) {
   if (src && full && src.n === data.length) c.copyTiming(src); else if (src) { c.g = null; c.dtS = 1 / src.fs; c.t0 = src.t(i0 || 0); } else c.dtS = 1;
   c.desc = S.opDesc || ''; c.srcName = src ? src.name : ''; c.srcOff = src ? src.offRef || offRefOf(src.file) || src.srcOff : null; S.derived.channels.push(c); logOp('derived', {name, src: src ? src.name : '', desc: S.opDesc || ''}); S.opDesc = ''; renderChips(); renderTree(); return c;
 }
-async function addDerivedToPlot(c, ax) { const tr = makeTrace(c); (ax || activeAxes() || S.plot.addAxes()).traces.push(tr); const a = ax || activeAxes(); if (!S.plot.active) S.plot.active = a; switchView('time'); refreshAll(); }
+async function addDerivedToPlot(c, ax) { const tr = makeTrace(c); const a = ax || activeAxes() || S.plot.addAxes(); axFront(a, tr); if (!S.plot.active) S.plot.active = a; switchView('time'); refreshAll(); }
 // Süzgeç: Butterworth / Chebyshev I / Bessel (IIR, bilineer) ve pencereli sinc FIR; canlı Bode (genlik / faz) önizlemesi
 function filterCard() {
   const fam = selIn('flFam', [['butter', 'Butterworth'], ['cheby1', 'Chebyshev Tip I'], ['bessel', 'Bessel'], ['fir', 'FIR (pencereli sinc)']], 'butter');
@@ -811,7 +824,7 @@ const expOpt = () => ({scale: $('#pngScale') ? +sv('pngScale') : 2, light: $('#p
 function exportName(T) {
   T = T || exportTarget(); const names = [];
   if (T === S.specView) { if (T.chName) names.push(T.chName); }
-  else for (const ax of T.axes || []) for (const t of ax.traces) { if (t.visible === false) continue; const n = (t.ch && t.ch.name) || t.label || ''; if (n && !names.includes(n)) names.push(n); }
+  else for (const ax of T.axes || []) for (const t of byAdd(ax)) { if (t.visible === false) continue; const n = (t.ch && t.ch.name) || t.label || ''; if (n && !names.includes(n)) names.push(n); }
   const safe = x => String(x).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^[._]+|[._]+$/g, '');
   const parts = names.map(safe).filter(Boolean);
   let base = !parts.length ? 'MATView' : parts.length <= 3 ? parts.join('_') : parts.slice(0, 2).join('_') + '_ve_' + (parts.length - 2) + '_parametre';
@@ -834,9 +847,10 @@ async function copyPng() {
 async function graphSpectrum(ax, tr) { S.plot.active = ax; if (tr) ax.active = ax.traces.indexOf(tr); setTab('analyze', mobOn()); await computeSpectrum(tr); }
 async function graphSpectrumAll() { setTab('analyze', mobOn()); await computeSpectrum(null, true); }
 async function graphSpectrogram(ax, tr) { S.plot.active = ax; tr = tr || ax.traces.find(t => t.visible && t.ch) || ax.traces.find(t => t.ch); if (!tr) return toast('Bu grafikte zaman izi yok'); ax.active = ax.traces.indexOf(tr); setTab('analyze'); await computeSpectrogram(); }
-function plotChannels() { const seen = new Set(), out = []; for (const ax of S.plot.axes) for (const t of ax.traces) if (t.visible && !seen.has(t.ch.uid)) { seen.add(t.ch.uid); out.push({ch: t.ch, ax}); } return out; }
+function plotChannels() { const seen = new Set(), out = []; for (const ax of S.plot.axes) for (const t of byAdd(ax)) if (t.visible && !seen.has(t.ch.uid)) { seen.add(t.ch.uid); out.push({ch: t.ch, ax}); } return out; }
 async function exportData(kind) {
   const list = plotChannels(); if (!list.length) return toast('Grafikte iz yok');
+  const wr = kind === 'mat' ? await refAsk(list.map(q => q.ch)) : false; if (wr == null) return;
   await busy('Dışa aktarılıyor…', async prog => {
     const dec = Math.max(1, num('exDec') | 0), nan = sv('exDel') === 'nan', cols = []; let k = 0;
     for (const {ch, ax} of list) {
@@ -844,7 +858,7 @@ async function exportData(kind) {
       const idx = []; for (let i = a; i < b; i += dec) { if (ch.del && ch.del[i] && !nan) continue; idx.push(i); }
       const t = new Float64Array(idx.length), v = new Float64Array(idx.length);
       for (let j = 0; j < idx.length; j++) { t[j] = ch.t(idx[j]); v[j] = (ch.del && ch.del[idx[j]]) ? NaN : ch.data[idx[j]]; }
-      cols.push({name: ch.name, t, v}); prog(++k / list.length);
+      cols.push({name: ch.name, t, v, ch}); prog(++k / list.length);
     }
     if (kind === 'csv') {
       const rows = Math.max(...cols.map(c => c.v.length)); if (rows > 1048576) toast('Uyarı: ' + fmtCnt(rows) + ' satır, Excel sınırını (1.048.576) aşıyor.', 6000);
@@ -852,7 +866,7 @@ async function exportData(kind) {
       for (let s = 0; s < rows; s += CH) { const lines = []; for (let i = s; i < Math.min(rows, s + CH); i++) lines.push(cols.map(c => i < c.v.length ? c.t[i] + ',' + c.v[i] : ',').join(',')); parts.push(lines.join('\n') + '\n'); }
       await saveBlob(new Blob(parts, {type: 'text/csv'}), 'veri.csv');
     } else {
-      const vars = [], used = new Set(); for (const c of cols) { let nm = sanitizeName(c.name).slice(0, 61), k = 2; while (used.has(nm)) nm = sanitizeName(c.name).slice(0, 57) + '_' + k++; used.add(nm); vars.push({name: nm, data: c.v}, {name: nm + '_t', data: c.t}); }   // <ad>_t açarken kanalın zamanı
+      const vars = [], used = new Set(); for (const c of cols) { const mx = wr && c.ch.ref ? 52 : 61; let nm = sanitizeName(c.name).slice(0, mx), k = 2; while (used.has(nm)) nm = sanitizeName(c.name).slice(0, mx - 4) + '_' + k++; used.add(nm); vars.push({name: nm, data: c.v}, {name: nm + '_t', data: c.t}); if (wr) refVars(vars, nm, c.ch, c.v); }   // <ad>_t açarken kanalın zamanı
       await saveBlob(matWrite(vars), 'veri.mat');
     }
   });
@@ -895,9 +909,9 @@ const b64enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s
 const b64dec = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
 function chByName(nm) { for (const f of allFiles()) for (const c of f.channels) if (c.name === nm) return c; return null; }
 async function saveSession() {
-  const o = {app: 'MATView', v: 2, notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
+  const o = {app: 'MATView', v: 2, pins: S.plot.xpins.map(x => ({x, lab: S.plot.pinLab.get(x) || null})), notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
     axes: S.plot.axes.map(ax => ({title: ax.title, ylabel: ax.ylabel, ylabel2: ax.ylabel2 || '', xlim: ax.xlim, ylim: ax.ylim, yAuto: ax.yAuto, ylim2: ax.ylim2, yAuto2: ax.yAuto2 !== false, ylog: ax.ylog, hw: ax.hw,
-      lgMin: !!ax.lgMin, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
+      lgMin: !!ax.lgMin, pins: ax.pins ? [...ax.pins].filter(([x]) => S.plot.xpins.includes(x)) : [], front: true, active: ax.active || 0, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
     deletions: {}, timing: S.files.map(f => ({name: f.name, Tpkt: f.Tpkt, baseFs: f.baseFs, off: fileOff(f)})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
   for (const f of allFiles()) for (const c of f.channels) if (c.delCount) o.deletions[c.name] = rle(c.del);
   // türetilmiş kanallar
@@ -912,7 +926,7 @@ async function saveSession() {
   if (S.levels && S.levels.ch) { const L = S.levels; o.phases = {ch: L.ch.name, a: L.a, ref: L.ref, prof: L.prof ? L.prof.id || L.prof.name : null, segs: L.segs.map(s => ({level: s.level, t0: s.t0, t1: s.t1, i0: s.i0, i1: s.i1, grms: s.grms, db: s.db}))}; }
   o.profiles = S.profiles || [];
   o.roles = {ctl: (S.roles.ctl || []).map(chByUid).filter(Boolean).map(c => c.name), resp: (S.roles.resp || []).map(chByUid).filter(Boolean).map(c => c.name)};
-  if (typeof REP !== 'undefined') { o.report = {items: REP.items, meta: REP.meta}; }
+  if (typeof REP !== 'undefined') { repIds(); o.report = {items: REP.items, meta: REP.meta}; }
   await saveBlob(new Blob([JSON.stringify(o)], {type: 'application/json'}), 'oturum.json');
 }
 async function loadSession(file) {
@@ -934,14 +948,16 @@ async function loadSession(file) {
     }
     clearPlot(); S.plot.linkX = o.linkX !== false; if (o.notes) { S.notes = o.notes; if (typeof noteSave === 'function') noteSave(); S.plot.notes = S.notes; }
     for (const a of o.axes || []) {
-      const ax = S.plot.addAxes({title: a.title, ylabel: a.ylabel, ylabel2: a.ylabel2 || '', ylim: a.ylim, yAuto: a.yAuto, ylim2: a.ylim2 || [0, 1], yAuto2: a.yAuto2 !== false, ylog: a.ylog, xlim: a.xlim}); if (a.hw) ax.hw = a.hw; if (a.hpx) ax.hpx = a.hpx; if (a.wfrac) ax.wfrac = a.wfrac; if (a.lgMin) ax.lgMin = true;
+      const ax = S.plot.addAxes({title: a.title, ylabel: a.ylabel, ylabel2: a.ylabel2 || '', ylim: a.ylim, yAuto: a.yAuto, ylim2: a.ylim2 || [0, 1], yAuto2: a.yAuto2 !== false, ylog: a.ylog, xlim: a.xlim}); if (a.hw) ax.hw = a.hw; if (a.hpx) ax.hpx = a.hpx; if (a.wfrac) ax.wfrac = a.wfrac; if (a.lgMin) ax.lgMin = true; if (Array.isArray(a.pins) && a.pins.length) ax.pins = new Map(a.pins);
       for (const t of a.traces) { const c = chByName(t.name); if (!c) { miss++; continue; } await ensureLoaded(c); ax.traces.push({kind: 'ts', ch: c, label: c.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}); }
+      if (a.front) ax.active = Math.min(a.active || 0, Math.max(0, ax.traces.length - 1)); else ax.traces.reverse();   // 2.97 ve öncesi: son iz öndeydi
     }
+    if (Array.isArray(o.pins) && o.pins.length) { toggleCrosshair(true); S.plot.xpins = o.pins.map(p => p.x); S.plot.pinLab = new Map(o.pins.filter(p => p.lab && p.lab.t).map(p => [p.x, p.lab])); }
     for (const nm in o.deletions || {}) { const c = chByName(nm); if (!c) { miss++; continue; } await ensureLoaded(c); const idx = []; for (const [s, e] of o.deletions[nm]) for (let i = s; i < e; i++) idx.push(i); c.applyDelete(Uint32Array.from(idx)); }
     if (Array.isArray(o.profiles) && o.profiles.length) { const have = new Set((S.profiles || []).map(p => p.id || p.name)); for (const p of o.profiles) if (!have.has(p.id || p.name)) S.profiles.push(p); if (typeof saveProfiles === 'function') saveProfiles(); if (typeof refreshUnvPanel === 'function') try { refreshUnvPanel(); } catch (_) {} }
     if (o.roles) { S.roles = {ctl: o.roles.ctl.map(chByName).filter(Boolean).map(c => c.uid), resp: o.roles.resp.map(chByName).filter(Boolean).map(c => c.uid)}; if (typeof roleRender === 'function') roleRender(); }
     if (o.phases) { const ch = chByName(o.phases.ch); if (ch) { await ensureLoaded(ch); const prof = o.phases.prof != null ? (S.profiles || []).find(p => (p.id || p.name) === o.phases.prof) || null : null; S.levels = {ch, a: o.phases.a, ref: o.phases.ref, prof, segs: o.phases.segs.map(s => Object.assign({}, s))}; if (typeof phBands === 'function') phBands(); if (typeof phaseTable === 'function') try { phaseTable(); } catch (_) {} } else miss++; }
-    if (o.report && typeof REP !== 'undefined') { REP.items = o.report.items || []; if (o.report.meta) REP.meta = o.report.meta; if (typeof repRefreshList === 'function') repRefreshList(); }
+    if (o.report && typeof REP !== 'undefined') { const hv = new Set(REP.items.map(x => x.id)), nw = (o.report.items || []).filter(x => !x.id || !hv.has(x.id)); REP.items = REP.items.concat(nw); if (o.report.meta) REP.meta = o.report.meta; if (typeof repRefreshList === 'function') repRefreshList(); }
     S.plot.active = S.plot.axes[0] || null; renderTree(); refreshAll(); refreshCleanInfo();
   });
   toast((miss ? `Oturum yüklendi, ${miss} öğe bulunamadı (ilgili dosyaları açın)` : 'Oturum yüklendi') + (nd ? ` · ${nd} türetilmiş kanal` : ''));
@@ -986,7 +1002,7 @@ function applyTheme(t) { document.documentElement.dataset.theme = t; try { local
 function init() {
   let th = 'light'; try { th = localStorage.getItem('matview-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) {}
   document.documentElement.dataset.theme = th;
-  S.plot = new Plot($('#cv-time'), {onDraw: syncLimits, onChange: onPlotChange, onSelect, onHover: onHover1, xName: 't'}); S.plot.notes = S.notes;
+  S.plot = new Plot($('#cv-time'), {onDraw: syncLimits, onChange: onPlotChange, onSelect, onHover: onHover1, xName: 't'}); S.plot.topFront = true; S.plot.notes = S.notes;
   S.plot.selectionTargets = ax => ck('applyAll') ? ax.traces.filter(t => t.visible) : ax.traces.length ? [ax.traces[Math.min(ax.active || 0, ax.traces.length - 1)]] : [];
   S.specPlot = new Plot($('#cv-spec'), {xlabel: 'Frekans (Hz)', xName: 'f', emptyText: 'Spektrum için sağdaki "Analiz" sekmesinden "Spektrumu hesapla"ya basın',
     onHover: p => { hoverTxt(p ? `f = ${fmtNum(p.x, 7)} Hz   y = ${fmtNum(p.y, 6)}` : ''); }});
