@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '2.99', d: 'Akustik: hız çarpanı kendiliğinden değişmez', items: [
+    'Hız çarpanı düşük örneklemeli kanalda kendiliğinden yükseltilip öyle kalıyordu (200 Hz kanalda ×40). Artık yalnız siz değiştirince değişir; düşük örneklemeli kanal gerçek süresinde çalınır ve WAV olarak kaydedilir',
+    'Kaynak kartında Kanal seçimi: Otomatik, başka bir alt grafikte aralık değiştirilse de dinlenen ses kanalında kalır; istenen kanal listeden sabitlenebilir'
+  ]},
   {v: '2.98', d: 'Rapor düzenleme, izleme etiketleri, lejantta katman ve ad', items: [
     'Rapor: eklenen her şey art arda birikir ve bu bilgisayarda saklanır; pencere yenilense, program kapansa ya da ikinci pencere açılsa da kaybolmaz. Oturum açmak rapordaki öğeleri artık silmez, sona ekler',
     'Raporu düzenle penceresi (Dışa aktar ▾): küçük görselli liste, sürükleyerek sıralama, altyazı, görseli değiştirme, tablo hücresi / satırı / sütunu düzenleme, çıkarma ve geri alma',

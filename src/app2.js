@@ -64,7 +64,7 @@ function uiChanged() {
     try {
       let b = 0; for (const f of allFiles()) for (const c of f.channels) if (c.data) b += c.data.length * 8;
       const t = 'Bellekteki veri: ' + (b / 1048576).toFixed(0) + ' MB', el = $('#st1'); if (el && el.textContent !== t) el.textContent = t;
-      if (typeof refreshCalcUI === 'function') refreshCalcUI(); if (typeof refreshFrfPick === 'function') refreshFrfPick(); if (typeof refreshMatCard === 'function') refreshMatCard(); if (typeof refreshRezPick === 'function') refreshRezPick();
+      if (typeof refreshCalcUI === 'function') refreshCalcUI(); if (typeof refreshFrfPick === 'function') refreshFrfPick(); refreshAcSrc(); if (typeof refreshMatCard === 'function') refreshMatCard(); if (typeof refreshRezPick === 'function') refreshRezPick();
     } catch (e) { if (typeof logErr === 'function') logErr('arayüz', e.message, e.stack); }
   });
 }
@@ -416,11 +416,11 @@ function resolveChannel(name) {
 function buildAcoustic() {
   const r = h('div');
   r.append(card('Kaynak',
-    h('div', {id: 'acSrc', class: 'note'}, 'Aktif iz kullanılır (Akustik kanal: as…).'),
+    fr('Kanal', h('select', {id: 'acSrc', title: 'Otomatik: etkin iz ses olarak çalınabiliyorsa o, değilse son dinlenen ya da akustik iz', onchange: e => { S.acPick = e.target.value; refreshAcSrc(); }})), h('div', {id: 'acSrcI', class: 'note'}),
     fr('Aralık', selIn('acScope', [['vis', 'Görünen aralık'], ['all', 'Tüm kanal']], 'vis')),
     fr('Hız çarpanı', numIn('acSpeed', 1, {min: 0.05, step: 'any'})), fr('Ses düzeyi', h('input', {type: 'range', id: 'acVol', min: 0, max: 1, step: 0.01, value: 0.5, oninput: e => { if (S.audio && S.audio.gain) S.audio.gain.gain.value = +e.target.value; if (S.audio && S.audio.el) S.audio.el.volume = Math.min(1, +e.target.value); }})),
     chkIn('acLoop', 'Döngü', false),
-    h('div', {class: 'note'}, 'Örnekleme 8 kHz altına inerse hız otomatik artırılır. Dinlemeden önce ses düzeyini düşük tutun.')));
+    h('div', {class: 'note'}, 'Hız çarpanı yalnız siz değiştirince değişir. Dinlemeden önce ses düzeyini düşük tutun.')));
   r.append(card('Otomatik temizleme',
     h('div', {class: 'note'}, 'Kaynak izi inceler: DC/eğilim, şebeke (50/60 Hz) ya da başka bir sabit frekanslı tonal parazit ve harmonikleri (arka planda aranır), düşük frekans gürültüsü, tık/pop ve sessiz bölümden gürültü profilini kendisi bulup aşağıdaki ayarları doldurur. Sonra dinleyip ayarları değiştirebilirsiniz.'),
     h('div', {class: 'btns'}, btn('Otomatik temizle (tespit + uygula)', acAutoRun, 'primary'), btn('Yalnız ayarla', () => acAuto(false)))));
@@ -484,11 +484,34 @@ async function acAuto(add) {
     if (add) await acAddClean();
   });
 }
-function setNoiseFromView() { const ax = activeAxes(); if (!ax) return; $('#acN0').value = +ax.xlim[0].toPrecision(8); $('#acN1').value = +ax.xlim[1].toPrecision(8); S.acNoise = [ax.xlim[0], ax.xlim[1]]; acBands(); toast('Gürültü aralığı atandı'); }
+function setNoiseFromView() { const q = acSource(), ax = q ? q.ax : activeAxes(); if (!ax) return; $('#acN0').value = +ax.xlim[0].toPrecision(8); $('#acN1').value = +ax.xlim[1].toPrecision(8); S.acNoise = [ax.xlim[0], ax.xlim[1]]; acBands(); toast('Gürültü aralığı atandı'); }
 function acGetSeg() {
-  const tr = activeTrace(), ax = activeAxes(); if (!tr) throw new Error('Önce bir iz seçin (tercihen akustik, as…)');
-  return {tr, ax};
+  const q = acSource(); if (!q) throw new Error('Önce bir iz seçin (tercihen akustik, as…)');
+  S.acLast = q.tr.ch.uid; return q;
 }
+// Dinlenecek iz: listeden seçilen; Otomatik'te etkin iz ses hızındaysa o, değilse son dinlenen, o da yoksa akustik iz. Böylece başka
+// bir alt grafikte (ör. 200 Hz telemetri) yakınlaştırmak / kaydırmak ses kaynağını değiştirmez
+function acPlotted() { const L = []; for (const ax of S.plot.axes) for (const tr of byAdd(ax)) if (tr.ch) L.push({tr, ax}); return L; }
+function acSource() {
+  const L = acPlotted(), by = id => L.find(q => String(q.tr.ch.uid) === String(id)), tr = activeTrace(), ax = activeAxes(), snd = c => c.kind === 'ac' || c.fs >= 3000;
+  if (S.acPick && by(S.acPick)) return by(S.acPick);
+  if (tr && tr.ch && snd(tr.ch)) return {tr, ax};
+  return (S.acLast && by(S.acLast)) || L.find(q => q.tr.visible && q.tr.ch.kind === 'ac') || (tr && tr.ch ? {tr, ax} : null);
+}
+function refreshAcSrc() {
+  const e = $('#acSrc'), inf = $('#acSrcI'); if (!e || !S.plot) return; const L = acPlotted(), seen = new Set(), P = S.acPick; S.acPick = P && L.some(q => String(q.tr.ch.uid) === P) ? P : ''; const q = acSource();
+  const op = [['', 'Otomatik' + (q ? ' (' + q.tr.label + ')' : '')]]; for (const x of L) if (!seen.has(x.tr.ch.uid)) { seen.add(x.tr.ch.uid); op.push([x.tr.ch.uid, x.tr.label]); }
+  const key = JSON.stringify([op, S.acPick]); if (e._k !== key) { e._k = key; e.replaceChildren(...op.map(([v, t]) => h('option', {value: v}, t))); e.value = S.acPick; }
+  const c = q && q.tr.ch, tx = !c ? 'Grafikte iz yok.' : fmtNum(c.fs, 6) + ' Hz örnekleme' + (c.fs < 3000 ? ` · bu kanalda en çok ${fmtNum(c.fs / 2, 4)} Hz’e kadar ses var; duyulmuyorsa hız çarpanını yükseltin` : ''); if (inf.textContent !== tx) inf.textContent = tx;
+}
+// Tarayıcı 8 kHz altındaki tamponu çalmaz: hız çarpanını değiştirmek yerine sinyal k katına örneklenir (pencereli sinc; süre, perde aynı)
+function acUp(y, k) {
+  const H = 12, W = 2 * H, T = new Float64Array(k * W), n = y.length, out = new Float64Array(n * k);
+  for (let p = 0; p < k; p++) { let s = 0; for (let j = 0; j < W; j++) { const u = j - H + 1 - p / k, v = Math.abs(u) < 1e-12 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u) * (Math.abs(u) < H ? 0.5 + 0.5 * Math.cos(Math.PI * u / H) : 0); T[p * W + j] = v; s += v; } for (let j = 0; j < W; j++) T[p * W + j] /= s; }
+  for (let i = 0, o = 0; i < n; i++) for (let p = 0; p < k; p++, o++) { let s = 0; for (let j = 0, q = i - H + 1, t = p * W; j < W; j++, q++) s += T[t + j] * y[q < 0 ? 0 : q >= n ? n - 1 : q]; out[o] = s; }
+  return out;
+}
+function acFit(y, rate) { if (rate >= 8000) return {y, rate}; const k = Math.ceil(8000 / rate); if (y.length * k > 1.2e8) throw new Error('Bu örnekleme hızında aralık dinlemek için çok uzun: daha kısa bir aralık seçin ya da hız çarpanını yükseltin'); return {y: acUp(y, k), rate: rate * k}; }
 function opts() { return {dc: sv('acDc'), hp: ck('acHpOn') ? num('acHp') : 0, lp: ck('acLpOn') ? num('acLp') : 0, notch: ck('acNOn') ? num('acNf') : 0, nq: num('acNq'), nh: num('acNh') | 0, click: ck('acClOn'), ck: num('acClK') | 0, cs: num('acClS'), dn: ck('acDnOn'), dnDb: num('acDnDb'), dnA: num('acDnA'), q: num('acQ') > 0 ? num('acQ') : 0, protect: ck('acProt'), crackle: ck('acCrOn'), crDb: num('acCrDb') || 8, dnM: sv('acDnM'), sp: ck('acSpOn'), eq: ck('acEqOn') ? num('acEqDb') || 0 : 0}; }
 async function preChain(x, fs, o, log) {
   let y = x;
@@ -643,7 +666,7 @@ async function acPlay(clean) {
   await busy(clean && !acCached(true) ? 'Temizleniyor…' : 'Hazırlanıyor…', async () => {
     const p = await acPrepare(clean); $('#acLog').textContent = p.log.join('\n');
     let y = p.y, fs = p.fs, dec = 1; while (fs / dec > 96000) dec++; if (dec > 1) { const o = new Float64Array(Math.floor(y.length / dec)); for (let i = 0; i < o.length; i++) o[i] = y[i * dec]; y = o; fs /= dec; }
-    let speed = Math.max(0.05, num('acSpeed') || 1), forced = false; if (fs * speed < 8000) { speed = Math.ceil(8000 / fs); forced = true; $('#acSpeed').value = speed; toast('Hız çarpanı ×' + speed + ' olarak ayarlandı (örnekleme çok düşük)'); }
+    const speed = Math.max(0.05, num('acSpeed') || 1);
     const dur = y.length / fs, extra = [];
     // yalnız dinleme: bölüm dışını kıs, seviye dengeleme, perdeyi koruyarak hız (kanal ve WAV'lar etkilenmez)
     if (ck('acMute') && S.acMarks && (S.acMarks.speech.length || S.acMarks.events.length)) {
@@ -652,11 +675,12 @@ async function acPlay(clean) {
       let c = 0.1; const k = 1 / rp; y = Float64Array.from(y, (v, i) => { c += (g[i] - c) * k; return v * c; }); extra.push('bölüm dışı −20 dB');
     }
     if (ck('acAgc')) { y = await DSPW.run('levelAgc', [y, fs, {}]); extra.push('seviye dengeleme'); }
-    let rate = Math.round(fs * speed);
-    if (ck('acPitch') && !forced && Math.abs(speed - 1) > 1e-3 && fs >= 3000) { y = await DSPW.run('wsola', [y, fs, speed]); rate = Math.round(fs); extra.push('perde korunarak ×' + fmtNum(speed, 3)); }
+    let rate = fs * speed;
+    if (ck('acPitch') && Math.abs(speed - 1) > 1e-3 && fs >= 3000) { y = await DSPW.run('wsola', [y, fs, speed]); rate = fs; extra.push('perde korunarak ×' + fmtNum(speed, 3)); }
     if (extra.length) $('#acLog').textContent += (p.log.length ? '\n' : '') + 'Dinleme: ' + extra.join(', ');
     const ctx = ctx0.state === 'closed' ? acCtx() : ctx0;
     await acCtxReady(ctx);   // askıda kalırsa acStartAt <audio> yedeğine geçer
+    { const f = acFit(y, rate); if (f.y !== y) await sleep(0); y = f.y; rate = Math.round(f.rate); }
     const buf = ctx.createBuffer(1, y.length, rate), d = buf.getChannelData(0);
     const sm = []; const st = Math.max(1, Math.floor(y.length / 20000)); for (let i = 0; i < y.length; i += st) sm.push(Math.abs(y[i])); sm.sort((u, v) => u - v); const pk = sm[Math.floor(sm.length * 0.999)] || 1;
     const nrm = 0.9 / pk, fade = Math.min(Math.floor(rate * 0.01), y.length >> 2);
@@ -705,7 +729,7 @@ function acMarksUI() {
 function acGoMark(m) {
   const A = S.audio;
   if (A && A.buf && !A.stopped) { acSeekTo(Math.max(0, acEl(A, m.t0) - 0.3), false); return; }
-  const ax = activeAxes(); if (!ax) return; const w = Math.max((m.t1 - m.t0) * 3, 0.5), c = (m.t0 + m.t1) / 2; ax.xlim = [c - w / 2, c + w / 2]; S.plot.invalidate();
+  const src = acSource(), ax = src ? src.ax : activeAxes(); if (!ax) return; const w = Math.max((m.t1 - m.t0) * 3, 0.5), c = (m.t0 + m.t1) / 2; ax.xlim = [c - w / 2, c + w / 2]; S.plot.invalidate();
 }
 function acJumpMark(dir) {
   const A = S.audio, L = acMarkList(); if (!A || !A.buf || !L.length) { toast('Önce "Konuşma ve olayları bul"'); return; }
@@ -749,7 +773,7 @@ window.addEventListener('keydown', e => {
 async function acAddClean() {
   await busy('Temizleniyor…', async () => {
     const p = await acPrepare(true); $('#acLog').textContent = p.log.join('\n');
-    S.opDesc = 'akustik otomatik/elle temizleme'; const c = addDerived(p.ch.name + '_temiz', p.y, p.ch, p.a, p.a === 0 && p.b === p.ch.n); c.acClean = true; await addDerivedToPlot(c, activeAxes());
+    S.opDesc = 'akustik otomatik/elle temizleme'; const c = addDerived(p.ch.name + '_temiz', p.y, p.ch, p.a, p.a === 0 && p.b === p.ch.n); c.acClean = true; await addDerivedToPlot(c, p.ax);
   });
 }
 async function acCompare() {
@@ -775,7 +799,7 @@ async function acAutoRun() {
   await acAuto(false);
   await busy('Temizleniyor…', async () => {
     const o = await acPrepare(false), c = await acPrepare(true), m = acDrawCompare(o, c), p = opts();
-    const ch = c.ch, d = addDerived(ch.name + '_temiz', c.y, ch, c.a, c.a === 0 && c.b === ch.n); d.acClean = true; await addDerivedToPlot(d, activeAxes()); switchView('spec');
+    const ch = c.ch, d = addDerived(ch.name + '_temiz', c.y, ch, c.a, c.a === 0 && c.b === ch.n); d.acClean = true; await addDerivedToPlot(d, c.ax); switchView('spec');
     const lines = [$('#acLog').textContent, '', 'UYGULANAN: ' + [p.dc !== 'none' ? 'DC' : '', p.hp ? 'HP ' + p.hp + ' Hz' : '', p.lp ? 'LP ' + p.lp + ' Hz' : '', p.notch ? 'Notch ' + p.notch + ' Hz×' + p.nh : '', p.click ? 'tık temizleme' : '', p.crackle ? 'çıtırtı bastırma' : '', p.dn ? (p.dnM === 'wiener' ? 'Wiener ' : 'OM-LSA ') + p.dnDb + ' dB' : '', p.protect ? 'olay koruma' : ''].filter(Boolean).join(', '),
       ...c.log, 'ETKİ (ölçülen):', `  Toplam RMS: ${m.rmsO.toPrecision(4)} → ${m.rmsC.toPrecision(4)} (${(100 * (m.rmsC / m.rmsO - 1)).toFixed(1)} %)`, `  Gürültü tabanı (medyan PSD): ${m.floorDb.toFixed(1)} dB`];
     if (p.notch) { let mx = -Infinity; for (let i = 0; i < m.wo.f.length; i++) if (Math.abs(m.wo.f[i] - p.notch) < 1.5) mx = Math.max(mx, 10 * Math.log10(m.wc.y[i] / m.wo.y[i])); if (isFinite(mx)) lines.push(`  ${p.notch} Hz tepesi: ${mx.toFixed(1)} dB`); }
@@ -788,7 +812,7 @@ async function acWav(clean, calib) {
     const p = await acPrepare(clean); let y = p.y, fs = p.fs;
     if (calib) { const r = Math.round(fs); if (Math.abs(r - fs) > 1e-6 * fs) toast('Örnekleme ' + fmtNum(fs, 8) + ' Hz → WAV başlığına ' + r + ' Hz yazıldı', 6000); await saveBlob(DSP.wavBlob(y, r, {float: true}), sanitizeName(p.ch.name) + (clean ? '_temiz' : '') + '_' + (p.ch.unit || 'kalibre').replace(/[^A-Za-z0-9]/g, '') + '.wav'); return; } let dec = 1; while (fs / dec > 96000) dec++; if (dec > 1) { const o = new Float64Array(Math.floor(y.length / dec)); for (let i = 0; i < o.length; i++) o[i] = y[i * dec]; y = o; fs /= dec; }
     let pk = 0; for (let i = 0; i < y.length; i++) { const a = Math.abs(y[i]); if (a > pk) pk = a; } const g = 0.95 / (pk || 1);
-    const rate = Math.max(8000, Math.round(fs * Math.max(1, num('acSpeed') || 1))); await saveBlob(DSP.wavBlob(y.map(v => v * g), rate), sanitizeName(p.ch.name) + (clean ? '_temiz' : '') + '.wav');
+    const f = acFit(y, fs * Math.max(1, num('acSpeed') || 1)), rate = Math.round(f.rate); y = f.y; await saveBlob(DSP.wavBlob(y.map(v => v * g), rate), sanitizeName(p.ch.name) + (clean ? '_temiz' : '') + '.wav');
   });
 }
 
