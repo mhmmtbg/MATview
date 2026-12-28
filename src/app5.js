@@ -16,6 +16,7 @@ const IC = {
   table: '<path d="M2 3h12v10H2zM2 7h12M6 3v10"/>', copy: '<path d="M5 5h8v9H5zM3 11V2h8"/>', fx: '<path d="M10 2.5C7 2.5 8 6 7 8s-1 5.5-4 5.5M4 7h6"/>',
   acoustic: '<path d="M2 6h3l4-3v10l-4-3H2zM11 5.5a3.5 3.5 0 010 5M13 3.5a6 6 0 010 9"/>', traces: '<path d="M1.5 11l3-5 3 3 3-6 3 4"/>',
   clean: '<path d="M3 12l5-8 5 3-4 7H5zM7 14h7"/>', analyze: '<path d="M1 8h2l1.5-5 2 10 2-8 1.5 3H15"/>', clear: '<path d="M3 4l10 10M13 4L3 14"/>', palette: '<path d="M8 1.5a6.5 6.5 0 100 13c1 0 1.5-.7 1.2-1.5-.3-.9.2-1.7 1.2-1.7H12a2.5 2.5 0 002.5-2.5C14.5 4.3 11.6 1.5 8 1.5z"/><path d="M5 7h.1M8 5h.1M11 7h.1"/>',
+  tag: '<path d="M2 2.5h5.5L14 9l-5 5-7-6.5z"/><circle cx="5" cy="5.5" r="1"/>',
   pen: '<path d="M3 13l.8-3.2L11 2.6l2.4 2.4-7.2 7.2zM9.5 4.1l2.4 2.4"/>',
   undo: '<path d="M5 3L2 6l3 3M2 6h7a4 4 0 010 8H6"/>',
   share: '<path d="M8 10V2M5 5l3-3 3 3M3 8v6h10V8"/>', report: '<path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M8 7.5v5M5.5 10h5"/>',
@@ -333,6 +334,7 @@ function initUX() {
   window.addEventListener('dragend', hideDZ); window.addEventListener('drop', () => setTimeout(hideDZ, 0));
   $('#busyCancelBtn').onclick = requestCancel;
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && S.busyDepth && !$('#busy').classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); requestCancel(); } }, true);
+  $('#btnTags').onclick = tagDlg;
   $('#btnRef').onclick = () => refSet(!refOn()); refInit();
   updDblBtn(); decorate(document);
   let pend = 0; new MutationObserver(() => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; decorate(document); }); }).observe(document.body, {childList: true, subtree: true});

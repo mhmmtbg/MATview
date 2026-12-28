@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.00', d: 'Parametre etiketleri: kendi kurallarınız', items: [
+    'Ayarlar ▸ Parametre etiketleri: ad kalıbına göre etiket (tür) verilir, ör. alpha, beta → Konum/Açı; tsxp → Titreşim. Kurallar eklenir, silinir, düzenlenir, sıralanır; her kuralın açık dosyalarda kaç parametreye uyduğu yazarken görünür',
+    'Hazır listede olmayan türler için kendi etiketiniz (ad ve renk) tanımlanır; ağaçta, süzgeçlerde ve Y ekseni adında kullanılır',
+    'Ağaçta sağ tık ▸ Etiketini değiştir: seçili parametrelere doğrudan etiket. Kurallar bu bilgisayarda saklanır, dosyaya aktarılıp başka bilgisayarda alınabilir'
+  ]},
   {v: '2.99', d: 'Akustik: hız çarpanı kendiliğinden değişmez', items: [
     'Hız çarpanı düşük örneklemeli kanalda kendiliğinden yükseltilip öyle kalıyordu (200 Hz kanalda ×40). Artık yalnız siz değiştirince değişir; düşük örneklemeli kanal gerçek süresinde çalınır ve WAV olarak kaydedilir',
     'Kaynak kartında Kanal seçimi: Otomatik, başka bir alt grafikte aralık değiştirilse de dinlenen ses kanalında kalır; istenen kanal listeden sabitlenebilir'

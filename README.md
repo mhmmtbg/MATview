@@ -138,6 +138,7 @@ Telemetri görünümü tek panel: **üst çubukta** dosyadan canlı oynatma (▶
 - **İzleme (X):** açıkken grafiğe tık o konuma izleme çizgisi sabitler (değer kutularıyla); sabit çizgiler PNG / SVG / rapor çıktısına girer. Değer kutuları sürüklenerek taşınır ; çift tık ya da T ile kendi etiketiniz yazılır (yalnız metin ya da altında X / parametre değerleri); kutunun ✕ düğmesi ya da Delete yalnız o alt grafikteki kutuyu siler.
 - **Lejant:** satırı yukarı / aşağı sürüklemek katman sırasını değiştirir (üstteki önde), ada çift tık ya da F2 adı her yerde değiştirir.
 - **Rapor:** *Dışa aktar ▾* ile grafikler, değer / tepe / imleç tabloları art arda eklenir; *Raporu düzenle…* ile sıralanır, düzenlenir, çıkarılır. Şekil ve tablo listesi ilk sayfada kendiliğinden oluşur. Öğeler bu bilgisayarda saklanır.
+- **Parametre etiketleri:** *Ayarlar ▸ Parametre etiketleri…* ile hangi adın hangi türe (açı, titreşim, sıcaklık…) girdiği belirlenir, kendi etiketleriniz eklenir.
 - **Ref Min / Max denetimi** Ayarlar menüsünden kapatılıp açılır (Telemetri ayarlarıyla ortak).
 - **Yazı ▾:** eksen adı, eksen sayıları, başlık ve imleç / izleme kutusu yazı boyutları (Normal / Rapor / Çok büyük ya da tek tek); ekranda ve PNG / SVG / pano / rapor çıktısında geçerlidir. Lejant boyutu *Lejant ▾* menüsündedir.
 - **Dışa aktarma:** tek *Dışa aktar ▾* menüsü (rapora ekle, PNG, SVG); dosya adı grafikteki parametre adından gelir (`OBC.sicaklik.png`, `…_spektrum.png`).

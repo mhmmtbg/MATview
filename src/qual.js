@@ -13,7 +13,7 @@ function qualCfgSave() { try { localStorage.setItem('mv.qcfg', JSON.stringify(QC
 
 // Tek kanal için kalite ölçüleri (silinen noktalar hariç tutulur)
 async function qualMetrics(ch, cfg) {
-  cfg = cfg || QCFG; await ensureLoaded(ch); const d = ch.data, del = ch.del, n = ch.n, sig = ['vib', 'ac', 'strain', 'press', 'volt', 'curr', 'pos', 'temp', 'calc', 'feat'].includes(ch.kind) || ch.kind === 'other';
+  cfg = cfg || QCFG; await ensureLoaded(ch); const d = ch.data, del = ch.del, n = ch.n, sig = ['vib', 'ac', 'strain', 'press', 'volt', 'curr', 'pos', 'temp', 'calc', 'feat'].includes(ch.kind) || KIND[ch.kind].user || ch.kind === 'other';
   let cnt = 0, nan = 0, inf = 0, ndel = 0, mean = 0, M2 = 0, mn = Infinity, mx = -Infinity, run = 1, runMax = 1, prev = NaN;
   for (let i = 0; i < n; i++) {
     if (del && del[i]) { ndel++; prev = NaN; run = 1; continue; } const v = d[i];
