@@ -24,7 +24,7 @@ function chRenameApply(plans, quiet) {
     const c = p.c, oldFav = typeof favKey === 'function' ? favKey(c) : null, wasFav = oldFav && S.fav && S.fav.has(oldFav);
     if (c.origName == null) c.origName = p.oldName;
     lab.set(c.label || p.oldName, p.newName); lab.set(p.oldName, p.newName);
-    c.name = p.newName; c.rest = p.newRest; if (!c.comp || c.base === p.oldRest) { c.base = p.newRest; c.comp = ''; } c.label = p.newName;
+    c.name = p.newName; c.rest = p.newRest; c.label = p.newName;   // base / comp / dev değişmez: ağaçtaki yeri korunur
     if (c.file) { if (!c.file.renames) c.file.renames = new Map(); if (c.origName === p.newName) c.file.renames.delete(c.origName); else c.file.renames.set(c.origName, p.newName); }
     if (wasFav) { S.fav.delete(oldFav); S.fav.add(favKey(c)); }
   }
@@ -36,8 +36,9 @@ function chRenameApply(plans, quiet) {
   if (typeof logOp === 'function') logOp('rename', {n: plans.length, ornek: plans.slice(0, 3).map(p => p.oldRest + ' → ' + p.newRest).join(', ')});
   renderTree(); if (typeof refreshAll === 'function') refreshAll(); if (typeof renderCursorPanel === 'function') try { renderCursorPanel(); } catch (_) {}
   if (!quiet) {
+    if (plans.length === 1) treeReveal(plans[0].c); const c0 = plans[0].c, yer = c0.derived ? ' (Türetilmiş kanallar)' : c0.file ? ` (${fileShort(c0.file)} ▸ ${c0.dev})` : '';
     const undo = plans.map(p => chRenamePlan(p.c, p.oldRest));
-    toast(plans.length === 1 ? `Ad değişti: ${plans[0].oldRest} → ${plans[0].newRest}` : `${plans.length} kanalın adı değişti`, 8000, {t: 'Geri al', fn: () => chRenameApply(undo, true) && toast('Adlar geri alındı')});
+    toast(plans.length === 1 ? `Ad değişti: ${plans[0].oldRest} → ${plans[0].newRest}${yer}` : `${plans.length} kanalın adı değişti`, 8000, {t: 'Geri al', fn: () => chRenameApply(undo, true) && toast('Adlar geri alındı')});
   }
   return plans.length;
 }

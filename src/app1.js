@@ -151,7 +151,7 @@ function renderTree() {
   const filtering = S.q || S.kinds.size || S.favOnly;
   const virt = [], files = allFiles(), multi = files.filter(f => !f.derived).length > 1;
   // yeni açılan dosya açık gelir, diğerleri kapanır (akordeon): çok dosyada her biri ayrı küçük kutuya sıkışmaz
-  for (const f of files) if (!S.seenF.has(f.id)) { S.seenF.add(f.id); S.fopen.clear(); S.fopen.add(f.id); }
+  for (const f of files) if (!S.seenF.has(f.id)) { S.seenF.add(f.id); if (!f.derived) S.fopen.clear(); else if (S.files.length === 1) S.fopen.add(S.files[0].id); S.fopen.add(f.id); }   // türetilmiş kanallar ilk kez belirince dosyanın kendisi kapanmaz
   syncTreeMode(multi);
   if (multi && S.treeMode === 'param') renderTreeParam(box, filtering, virt);
   else for (const f of files) {
@@ -175,8 +175,8 @@ function renderTree() {
       for (const [base, list] of bm) {
         if (list.length > 1 && list.every(c => c.base === base)) {
           const bk = dk + '/' + base, bo = filtering || S.open.has(bk);
-          items.push({k: 'grp', base, bk, bo, list});
-          if (bo) for (const c of list) items.push({k: 'ch', c, label: c.comp || c.rest, sub: true});
+          const ttl = grpTitle(base, list); items.push({k: 'grp', base: ttl, bk, bo, list});
+          if (bo) for (const c of list) items.push({k: 'ch', c, label: c.comp && grpStem(c) === ttl ? c.comp : c.rest, sub: true});
         } else for (const c of list) items.push({k: 'ch', c, label: c.rest, sub: false});
       }
     }
@@ -194,6 +194,16 @@ function renderTree() {
   for (const x of box.querySelectorAll('.tbody')) { if (x._top) treeSlice(x, scs[x.dataset.f] || 0); if (scs[x.dataset.f]) x.scrollTop = scs[x.dataset.f]; if (x._top) treeSlice(x); }
   updateSelInfo();
   uiChanged();
+}
+// bileşen grubu (ivme ▸ X, Y, Z): ad değişince kanal grubundan çıkmaz; adı grup adı + bileşen olmaktan çıkan kanal yeni adıyla yazılır
+const grpStem = c => c.comp && c.rest.endsWith('_' + c.comp) ? c.rest.slice(0, -c.comp.length - 1) : null;
+function grpTitle(base, list) { const n = new Map(); for (const c of list) { const s = grpStem(c); if (s) n.set(s, (n.get(s) || 0) + 1); } if (!n.size || n.has(base)) return base; return [...n].sort((a, b) => b[1] - a[1])[0][0]; }
+// kanalı ağaçta olduğu yerde gösterir: dosyası, cihazı, grubu açılır, satırı seçilir ve görünür yere kaydırılır (odak değişmez)
+function treeReveal(c) {
+  const f = c.file; if (!f) return; const pm = S.treeMode === 'param' && allFiles().filter(x => !x.derived).length > 1, dk = (pm ? 'P' : f.id) + '/' + c.dev;
+  S.fopen.add(f.id); S.open.add(dk); S.open.add(dk + '/' + (pm ? c.rest : c.base)); S.selCh = new Set([c.uid]); S.lastSel = c.uid; renderTree();
+  const at = S.treeIdx.get(c.uid); if (!at) return; const b = at.body, y = at.i * TREE_RH; if (b._top) { b.scrollTop = Math.max(0, y - b.clientHeight / 2); treeSlice(b); }
+  const r = [...b.querySelectorAll('.trow')].find(x => x._uid === c.uid); if (r && r.scrollIntoView) r.scrollIntoView({block: 'nearest'});
 }
 // Ağaç görünümü: "Dosyaya göre" (her dosya ayrı) ya da "Parametreye göre" (aynı adlı parametre tüm dosyalarda tek satır,
 // altında dosyalar). Seçenek yalnız birden çok dosya açıkken görünür ve hatırlanır.

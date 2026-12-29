@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.03', d: 'Ad değiştirince kanal ağaçta yerinde kalır', items: [
+    'Adı değiştirilen parametre dosyasındaki, cihazındaki ve grubundaki (ör. ivme ▸ X, Y, Z) yerinde kalır ve yeni adıyla yazılır; önce grup içinde eski adı görünmeye devam ediyor ya da kanal grubundan çıkıyordu',
+    'Ad değişince parametre soldaki listede bulunduğu yerde açılıp seçilir; bildirimde dosyası ve grubu yazar',
+    'Türetilmiş kanallar ilk kez oluşunca açık dosyanın listesi artık kapanmaz'
+  ]},
   {v: '3.02', d: 'Lejantta ad değiştirince kısa ad', items: [
     'Lejantta adı değiştirilen parametre (özellikle adında boşluk varsa) Kısa seçiliyken de tam yolla görünüyordu; artık yalnız yazdığınız ad görünür, Tam yol önündeki yolu da gösterir',
     'Kısa ad açıkken lejantta ad düzenlemek yalnız son parçayı değiştirir, yol korunur'
