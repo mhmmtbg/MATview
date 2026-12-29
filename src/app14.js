@@ -6,11 +6,11 @@ function viewHist(dir) {
   updHistBtns();
 }
 function updHistBtns() { const P = curPlot(); const b = $('#tb-back'), f = $('#tb-fwd'); if (b) b.disabled = !P || !P.hist.back.length; if (f) f.disabled = !P || !P.hist.fwd.length; }
-function pinsClear(P) { P.xpins = []; P.pinLab.clear(); P.pinSel = P._pinHot = P.pinUndo = null; for (const a of P.axes) a.pins = null; P.invalidate(); }
+function pinsClear(P) { P.xpins = []; P.hoverY = null; P.pinLab.clear(); P.pinSel = P._pinHot = P.pinUndo = null; for (const a of P.axes) { a.pins = null; a.hpins = null; } P.invalidate(); }
 // İzleme kutusuna özel metin: yalnız etiket ya da altında X / parametre değerleri. Yazdıkça grafikte görünür; Esc vazgeçer
 function pinEdit(P) {
-  const q = P.pinSel; if (!q || !P.xpins.includes(q.xp)) return; const {ax, xp} = q, snap = P._pinSnap(xp), st = P.pinState(ax, xp), own = !!(st && st.lab !== undefined), L0 = P.pinLabel(ax, xp) || {t: '', x: false, v: false};
-  const b = (P._pbx || []).find(z => z.ax === ax && z.xp === xp), cr = P.cv.getBoundingClientRect(), y = MVUI.coarse ? 50 : Math.max(8, Math.min(innerHeight - 250, cr.top + (b ? b.y + b.h : 0))), x = cr.left + (b ? b.x : 0);
+  const q = P.pinSel; if (q && q.hp) return pinEditH(P, q); if (!q || !P.xpins.includes(q.xp)) return; const {ax, xp} = q, snap = P._pinSnap(xp), st = P.pinState(ax, xp), own = !!(st && st.lab !== undefined), L0 = P.pinLabel(ax, xp) || {t: '', x: false, v: false};
+  const b = (P._pbx || []).find(z => z.ax === ax && z.xp === xp && !z.hp), cr = P.cv.getBoundingClientRect(), y = MVUI.coarse ? 50 : Math.max(8, Math.min(innerHeight - 250, cr.top + (b ? b.y + b.h : 0))), x = cr.left + (b ? b.x : 0);
   const anchor = {getBoundingClientRect: () => ({left: x, top: y, bottom: y}), contains: () => false, focus() {}}; popClose();
   const chk = (t, on, title) => { const i = h('input', {type: 'checkbox', checked: on}); return [i, h('label', {class: 'pmchk', title: title || ''}, i, t)]; };
   const ta = h('textarea', {rows: 2, class: 'pinta', placeholder: 'ör. Ateşleme anı', spellcheck: 'false', 'aria-label': 'Etiket metni'}); ta.value = L0.t;
@@ -28,12 +28,46 @@ function pinEdit(P) {
   if (m && m._esc) { document.removeEventListener('keydown', m._esc, true); m._esc = e => { if (e.key === 'Escape' && $('#popm') === m) { e.stopPropagation(); close(true); } }; document.addEventListener('keydown', m._esc, true); }
   setTimeout(() => { ta.focus(); ta.select(); }, 0);
 }
+// yatay izleme çizgisinin etiketi ve kesin Y değeri (ör. sınır çizgisi)
+function pinEditH(P, q) {
+  const {ax, hp} = q; if (!(ax.hpins || []).includes(hp)) return; const s0 = Object.assign({}, hp, {lab: hp.lab ? Object.assign({}, hp.lab) : null}), back = () => { for (const k in hp) delete hp[k]; Object.assign(hp, s0); P.invalidate(); };
+  const b = (P._pbx || []).find(z => z.hp === hp), cr = P.cv.getBoundingClientRect(), y = MVUI.coarse ? 50 : Math.max(8, Math.min(innerHeight - 270, cr.top + (b ? b.y + b.h : 0))), x = cr.left + (b ? b.x : 0);
+  const ta = h('textarea', {rows: 2, class: 'pinta', placeholder: 'ör. Üst sınır', spellcheck: 'false', 'aria-label': 'Etiket metni'}); ta.value = hp.lab ? hp.lab.t : '';
+  const cv = h('input', {type: 'checkbox', checked: !!(hp.lab && hp.lab.v)}), ny = h('input', {type: 'text', inputmode: 'decimal', value: String(hp.y), style: 'width:130px', 'aria-label': 'Y değeri'});
+  const upd = () => { const t = ta.value.trim(); hp.lab = t ? {t, v: cv.checked} : null; const v = parseFloat(ny.value.replace(',', '.')); if (isFinite(v) && !(ax.ylog && v <= 0)) hp.y = v; P.invalidate(); };
+  const close = no => { if (no) back(); popClose(); P.onChange('pinsel'); }; popClose();
+  popOpen({getBoundingClientRect: () => ({left: x, top: y, bottom: y}), contains: () => false, focus() {}}, 'Yatay izleme çizgisi', () => [ta, h('label', {class: 'pmchk'}, cv, 'Altına Y değerini ekle'), pmRow(hp.yr ? 'Y değeri (sağ eksen)' : 'Y değeri', ny),
+    h('div', {class: 'pmbtns'}, h('button', {class: 'noic primary', onclick: () => close()}, 'Tamam'), h('button', {class: 'noic', title: 'Metni kaldır; kutu yine Y değerini gösterir', onclick: () => { ta.value = ''; upd(); close(); }}, 'Etiketi kaldır'),
+      h('button', {class: 'noic', title: 'Sürüklenen kutuyu otomatik yerine al', onclick: () => { for (const o of [hp, s0]) { delete o.fx; delete o.dy; } P.invalidate(); }}, 'Yerini sıfırla')),
+    h('div', {class: 'pmnote'}, 'Çizgi yalnız bu alt grafiktedir; Y değerini yazarak tam yerine koyabilirsiniz.' + (P.xhPinLab === false ? ' Sabit çizgilerin etiketleri şu an gizli (İzleme ▾).' : ''))]);
+  ta.oninput = ny.oninput = upd; cv.onchange = upd; for (const e of [ta, ny]) e.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); close(); } else if (ev.key === 'Escape') { ev.preventDefault(); close(true); } };
+  const m = $('#popm'); if (m && m._esc) { document.removeEventListener('keydown', m._esc, true); m._esc = e => { if (e.key === 'Escape' && $('#popm') === m) { e.stopPropagation(); close(true); } }; document.addEventListener('keydown', m._esc, true); }
+  setTimeout(() => { ta.focus(); ta.select(); }, 0);
+}
+/* İzleme seçenekleri: yön (dikey / yatay / ikisi) ve etiketler (gezinirken, sabit çizgilerde). Tüm grafik sayfalarında ortak, saklanır */
+const XH_DIR = [['v', 'Dikey'], ['h', 'Yatay'], ['b', 'İkisi']];
+function xhSet(o, quiet) {
+  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { if (o.dir && XH_DIR.some(q => q[0] === o.dir)) { P.xhDir = o.dir; P.hoverY = null; } if (o.lab != null) P.xhLab = !!o.lab; if (o.pin != null) { P.xhPinLab = !!o.pin; if (!o.pin) P.pinSel = P._pinHot = null; } P.invalidate(); }
+  if (!quiet) try { localStorage.setItem('mv.xh', JSON.stringify({dir: S.plot.xhDir, lab: S.plot.xhLab, pin: S.plot.xhPinLab})); } catch (_) {} actBar();
+}
+function xhToggleLab() { const v = !S.plot.xhLab; xhSet({lab: v}); toast(v ? 'İzleme etiketi görünür (Shift+X)' : 'İzleme etiketi gizli: gezinirken yalnız çizgi görünür (Shift+X)', 2500); }
+function xhMenu(anchor) {
+  popOpen(anchor, 'İzleme', render => {
+    const P = S.plot, C = curPlot(), chk = (t, on, fn, title) => h('label', {class: 'pmchk', title: title || ''}, h('input', {type: 'checkbox', checked: on, onchange: e => { fn(e.target.checked); render(); }}), t);
+    return [chk('İzleme açık (X)', P.crosshair, v => toggleCrosshair(v)),
+      pmRow('Yön', pmSeg(XH_DIR, P.xhDir, v => { xhSet({dir: v}); if (!P.crosshair) toggleCrosshair(true); render(); })),
+      chk('Gezinirken etiket göster (Shift+X)', P.xhLab, v => xhSet({lab: v}), 'Kapalıyken imleçle birlikte yalnız çizgi hareket eder'),
+      chk('Sabit çizgilerde etiket göster', P.xhPinLab, v => xhSet({pin: v}), 'Kapalıyken sabitlenen çizgiler kutusuz görünür (PNG / SVG çıktısında da)'),
+      h('div', {class: 'pmbtns'}, h('button', {class: 'noic', disabled: !C.pinCount(), onclick: () => { pinsClear(C); actBar(); render(); }}, 'Sabit çizgileri kaldır')),
+      h('div', {class: 'pmnote'}, 'Grafiğe tıklayınca çizgi sabitlenir, çizgiye yeniden tıklayınca kalkar. Dikey çizgi tüm alt grafiklerde, yatay çizgi yalnız tıklanan alt grafiktedir. Etiketler gizliyken imlecin değeri grafiğin sağ üstündeki t / y yazısında görünmeye devam eder.')];
+  });
+}
 function toggleCrosshair(on) {
   const v = on == null ? !S.plot.crosshair : !!on;
-  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; if (!v) { P.hoverX = null; pinsClear(P); } P.invalidate(); }
+  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; if (!v) { P.hoverX = null; P.hoverY = null; pinsClear(P); } P.invalidate(); }
   try { localStorage.setItem('mv.xhair', v ? '1' : '0'); } catch (_) {}
   const b = $('#tb-xhair'); if (b) b.classList.toggle('on', v); actBar();
-  if (on == null) toast(v ? 'Senkron dikey izleme açık (X) — grafiğe tıklayınca o konuma çizgi sabitlenir; sabit çizgiler dışa aktarmada görünür' : 'Senkron dikey izleme kapalı (X)', v ? 3500 : 1500);
+  if (on == null) toast(v ? `İzleme açık (X) · ${XH_DIR.find(q => q[0] === S.plot.xhDir)[1].toLowerCase()} — grafiğe tıklayınca o konuma çizgi sabitlenir; yön ve etiketler: İzleme ▾` : 'İzleme kapalı (X)', v ? 3500 : 1500);
 }
 const SNAP_MODES = [['off', 'Yakalama yok'], ['peak', 'Tepe'], ['valley', 'Çukur'], ['auto', 'Tepe/çukur (otomatik)']];
 function setSnap(m) { for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) P.cursorOpt.snap = m; try { localStorage.setItem('mv.snap', m); } catch (_) {} }
@@ -150,8 +184,9 @@ function cpanRename(P, k) {
   if (prevSet) setMode = function (m) { prevSet(m); try { renderCursorPanel(S.plot); } catch (_) {} };
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
     try { const sn = localStorage.getItem('mv.snap'); if (sn) setSnap(sn); if (localStorage.getItem('mv.xhair') === '1') toggleCrosshair(true); } catch (_) {}
+    try { const o = JSON.parse(localStorage.getItem('mv.xh') || 'null'); if (o) xhSet({dir: o.dir, lab: o.lab !== false, pin: o.pin !== false}, true); } catch (_) {}
     if (typeof switchView === 'function') { const sw = switchView; switchView = function (v) { const r = sw.apply(this, arguments); try { cpanAll(); } catch (_) {} return r; }; }
-    for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { const oc = P.onChange; P.onChange = k => { oc(k); if (k === 'view') updHistBtns(); if (k === 'pin') toast(P.xpins.length ? `İzleme çizgisi: ${P.xpins.length} sabit (dışa aktarmada görünür · kutular sürüklenir, çift tık ya da T: kendi etiketini yaz · ✕ yalnız o grafikteki kutuyu siler · çizgiye tıklayınca kalkar)` : 'Sabit izleme çizgisi kaldırıldı', 2500); if (k === 'pinedit') pinEdit(P); if (/^pin/.test(k || '')) { actBar(); if (k === 'pinbox' || k === 'pinline') toast(k === 'pinbox' ? 'Bu alt grafikteki izleme kutusu silindi' : 'İzleme çizgisi kaldırıldı', 5000, {t: 'Geri al', fn: () => P.undoPinBox()}); } if (k === 'cursor' && P !== S.plot) renderCursorPanel(P); }; }
+    for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { const oc = P.onChange; P.onChange = k => { oc(k); if (k === 'view') updHistBtns(); if (k === 'pin') toast(P.pinCount() ? `İzleme çizgisi: ${P.pinCount()} sabit (dışa aktarmada görünür · kutular sürüklenir, çift tık ya da T: kendi etiketini yaz · ✕ yalnız o grafikteki kutuyu siler · çizgiye tıklayınca kalkar)` : 'Sabit izleme çizgisi kaldırıldı', 2500); if (k === 'pinedit') pinEdit(P); if (/^pin/.test(k || '')) { actBar(); if (k === 'pinbox' || k === 'pinline') toast(k === 'pinbox' ? 'Bu alt grafikteki izleme kutusu silindi' : 'İzleme çizgisi kaldırıldı', 5000, {t: 'Geri al', fn: () => P.undoPinBox()}); } if (k === 'cursor' && P !== S.plot) renderCursorPanel(P); }; }
     updHistBtns();
   }, 0));
 })();

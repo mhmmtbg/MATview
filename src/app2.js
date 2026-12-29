@@ -935,7 +935,7 @@ function chByName(nm) { for (const f of allFiles()) for (const c of f.channels) 
 async function saveSession() {
   const o = {app: 'MATView', v: 2, pins: S.plot.xpins.map(x => ({x, lab: S.plot.pinLab.get(x) || null})), notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
     axes: S.plot.axes.map(ax => ({title: ax.title, ylabel: ax.ylabel, ylabel2: ax.ylabel2 || '', xlim: ax.xlim, ylim: ax.ylim, yAuto: ax.yAuto, ylim2: ax.ylim2, yAuto2: ax.yAuto2 !== false, ylog: ax.ylog, hw: ax.hw,
-      lgMin: !!ax.lgMin, pins: ax.pins ? [...ax.pins].filter(([x]) => S.plot.xpins.includes(x)) : [], front: true, active: ax.active || 0, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
+      lgMin: !!ax.lgMin, pins: ax.pins ? [...ax.pins].filter(([x]) => S.plot.xpins.includes(x)) : [], hpins: ax.hpins || [], front: true, active: ax.active || 0, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
     deletions: {}, timing: S.files.map(f => ({name: f.name, Tpkt: f.Tpkt, baseFs: f.baseFs, off: fileOff(f)})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
   for (const f of allFiles()) for (const c of f.channels) if (c.delCount) o.deletions[c.name] = rle(c.del);
   // türetilmiş kanallar
@@ -972,10 +972,11 @@ async function loadSession(file) {
     }
     clearPlot(); S.plot.linkX = o.linkX !== false; if (o.notes) { S.notes = o.notes; if (typeof noteSave === 'function') noteSave(); S.plot.notes = S.notes; }
     for (const a of o.axes || []) {
-      const ax = S.plot.addAxes({title: a.title, ylabel: a.ylabel, ylabel2: a.ylabel2 || '', ylim: a.ylim, yAuto: a.yAuto, ylim2: a.ylim2 || [0, 1], yAuto2: a.yAuto2 !== false, ylog: a.ylog, xlim: a.xlim}); if (a.hw) ax.hw = a.hw; if (a.hpx) ax.hpx = a.hpx; if (a.wfrac) ax.wfrac = a.wfrac; if (a.lgMin) ax.lgMin = true; if (Array.isArray(a.pins) && a.pins.length) ax.pins = new Map(a.pins);
+      const ax = S.plot.addAxes({title: a.title, ylabel: a.ylabel, ylabel2: a.ylabel2 || '', ylim: a.ylim, yAuto: a.yAuto, ylim2: a.ylim2 || [0, 1], yAuto2: a.yAuto2 !== false, ylog: a.ylog, xlim: a.xlim}); if (a.hw) ax.hw = a.hw; if (a.hpx) ax.hpx = a.hpx; if (a.wfrac) ax.wfrac = a.wfrac; if (a.lgMin) ax.lgMin = true; if (Array.isArray(a.pins) && a.pins.length) ax.pins = new Map(a.pins); if (Array.isArray(a.hpins) && a.hpins.length) ax.hpins = a.hpins.filter(q => q && isFinite(q.y)).map(q => Object.assign({}, q));
       for (const t of a.traces) { const c = chByName(t.name); if (!c) { miss++; continue; } await ensureLoaded(c); ax.traces.push({kind: 'ts', ch: c, label: c.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}); }
       if (a.front) ax.active = Math.min(a.active || 0, Math.max(0, ax.traces.length - 1)); else ax.traces.reverse();   // 2.97 ve öncesi: son iz öndeydi
     }
+    if (S.plot.hpinCount()) toggleCrosshair(true);
     if (Array.isArray(o.pins) && o.pins.length) { toggleCrosshair(true); S.plot.xpins = o.pins.map(p => p.x); S.plot.pinLab = new Map(o.pins.filter(p => p.lab && p.lab.t).map(p => [p.x, p.lab])); }
     for (const nm in o.deletions || {}) { const c = chByName(nm); if (!c) { miss++; continue; } await ensureLoaded(c); const idx = []; for (const [s, e] of o.deletions[nm]) for (let i = s; i < e; i++) idx.push(i); c.applyDelete(Uint32Array.from(idx)); }
     if (Array.isArray(o.profiles) && o.profiles.length) { const have = new Set((S.profiles || []).map(p => p.id || p.name)); for (const p of o.profiles) if (!have.has(p.id || p.name)) S.profiles.push(p); if (typeof saveProfiles === 'function') saveProfiles(); if (typeof refreshUnvPanel === 'function') try { refreshUnvPanel(); } catch (_) {} }
@@ -1075,10 +1076,10 @@ function init() {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); } else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (e.shiftKey && k === 'z'))) { e.preventDefault(); redo(); }
     else if ((k === 'delete' || k === 'backspace') && e.shiftKey) { if (S.plot.sel && S.plot.sel.delHits && S.plot.sel.delHits.length) { e.preventDefault(); restoreSelection(); } }
-    else if ((k === 'delete' || k === 'backspace') && curPlot() && curPlot().pinSel && ['time', 'spec', 'xy'].includes(S.view)) { e.preventDefault(); const P = curPlot(), q = P.pinSel; P.hidePinBox(q.ax, q.xp); }
+    else if ((k === 'delete' || k === 'backspace') && curPlot() && curPlot().pinSel && ['time', 'spec', 'xy'].includes(S.view)) { e.preventDefault(); const P = curPlot(), q = P.pinSel; if (q.hp) P.removeH(q.ax, q.hp); else P.hidePinBox(q.ax, q.xp); }
     else if (k === 'delete' || k === 'backspace') { if (selCount()) { e.preventDefault(); deleteSelection(); } }
     else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); viewHist(e.key === 'ArrowLeft' ? -1 : 1); }
-    else if (k === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey) toggleCrosshair();
+    else if (k === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.shiftKey) xhToggleLab(); else toggleCrosshair(); }
     else if (k === 'escape') { S.plot.clearSelection(); if (S.plot.cursors.length) { S.plot.cursors = []; S.plot.invalidate(); onPlotChange('cursor'); } } else if (k === 'home') curPlot().fitAll(); else if (k === '-' || k === '_') curPlot().zoomOut(); else if (k === '+' || k === '=') curPlot().zoomIn(); else if (k === 'p') setMode('pan'); else if (k === 'z') setMode('zoom'); else if (k === 'c') setMode('cursor'); else if (k === 'b') { setMode('box'); setTab('clean'); } else if (k === 'l') { setMode('lasso'); setTab('clean'); }
   });
   S.specPlot.grms = S.plot.grms; S.plot.onChangeOrig = S.plot.onChange;

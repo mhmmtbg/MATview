@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.04', d: 'İzleme: etiketleri gizle, yatay izleme', items: [
+    'İzleme ▾ menüsü: gezinirken görünen değer etiketi gizlenip gösterilir (kısayol Shift+X); gizliyken imleçle birlikte yalnız çizgi hareket eder. Sabitlenen çizgilerin etiketleri ayrıca gizlenebilir (PNG / SVG çıktısında da)',
+    'Yatay izleme: yön Dikey, Yatay ya da İkisi. Yatay çizgi imlecin olduğu alt grafikte Y değerini gösterir; tıklayınca sabitlenir, kutusu sürüklenir, kendi etiketiniz ve kesin Y değeri yazılabilir (ör. sınır çizgisi). Oturum kaydına ve dışa aktarmaya girer'
+  ]},
   {v: '3.03', d: 'Ad değiştirince kanal ağaçta yerinde kalır', items: [
     'Adı değiştirilen parametre dosyasındaki, cihazındaki ve grubundaki (ör. ivme ▸ X, Y, Z) yerinde kalır ve yeni adıyla yazılır; önce grup içinde eski adı görünmeye devam ediyor ya da kanal grubundan çıkıyordu',
     'Ad değişince parametre soldaki listede bulunduğu yerde açılıp seçilir; bildirimde dosyası ve grubu yazar',
