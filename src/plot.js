@@ -163,7 +163,7 @@ class Plot {
   addAxes(o = {}) {
     const ax = Object.assign({traces: [], xlim: [0, 1], ylim: [0, 1], yAuto: true, ylim2: [0, 1], yAuto2: true, ylabel2: '', xlog: false, ylog: false, ylabel: '', xlabel: '', title: '', active: 0}, o);
     if (this.axes.length && this.linkX) ax.xlim = this.axes[0].xlim.slice();
-    this.axes.push(ax); this.invalidate(); return ax;
+    this.axes.push(ax); this._hn = 0; this.invalidate(); return ax;
   }
   // ---------- çift Y ekseni: tr.yr = true olan izler sağ eksene (ax.ylim2, doğrusal) çizilir ----------
   hasRight(ax) { return ax.traces.some(t => t.yr); }
@@ -185,7 +185,17 @@ class Plot {
   _applyView(st) { st.axes.forEach((a, i) => { if (!this.axes.includes(a)) return; const v = st.v[i]; a.xlim = v.xl.slice(); a.ylim = v.yl.slice(); a.yAuto = v.ya; a.ylim2 = v.yl2.slice(); a.yAuto2 = v.ya2; }); this.invalidate(); this.onChange('view'); }
   viewBack() { const b = this.hist.back; while (b.length && !b[b.length - 1].axes.some(a => this.axes.includes(a))) b.pop(); if (!b.length) return false; const cur = this.viewState(); let st = b.pop(); if (this._sameView(st, cur) && b.length) st = b.pop(); this.hist.fwd.push(cur); this._applyView(st); return true; }
   viewFwd() { const f = this.hist.fwd; if (!f.length) return false; this.hist.back.push(this.viewState()); this._applyView(f.pop()); return true; }
-  removeAxes(ax) { const i = this.axes.indexOf(ax); if (i >= 0) this.axes.splice(i, 1); this.cursors = []; this.sel = null; if (this.active === ax) this.active = null; this.invalidate(); }
+  // Yeniden hesaplamada eksenler silinip yeniden kurulur (Spektrum, Dağılım): yatay çizgiler ve kutu yerleri aynı sıradaki,
+  // aynı Y büyüklüğündeki eksene geri verilir. Y birimi / ölçeği değiştiyse değer anlamsız olacağından beklemede kalır
+  _pinHold(ax, i) {
+    const n = i + (this._hn || 0); this._hn = (this._hn || 0) + 1; if (!(ax.hpins && ax.hpins.length) && !(ax.pins && ax.pins.size)) return;
+    this._hold = (this._hold || []).filter(q => q.i !== n || q.yl !== ax.ylabel); this._hold.push({i: n, src: ax.srcAx, yl: ax.ylabel, h: ax.hpins, p: ax.pins});
+  }
+  _pinTake() {
+    this._hn = 0; if (!this._hold || !this._hold.length) return;
+    this.axes.forEach((ax, i) => { if (!ax.traces.length || ax.hpins || ax.pins) return; const q = this._hold.find(z => z.yl === ax.ylabel && (z.src && ax.srcAx ? z.src === ax.srcAx : z.i === i)); if (!q) return; ax.hpins = q.h; ax.pins = q.p; this._hold = this._hold.filter(z => z !== q); });
+  }
+  removeAxes(ax) { const i = this.axes.indexOf(ax); if (i >= 0 && this.keepPins) this._pinHold(ax, i); if (i >= 0) this.axes.splice(i, 1); this.cursors = []; this.sel = null; if (this.active === ax) this.active = null; this.invalidate(); }
   invalidate() { if (this.dirty && this._raf) return; this.dirty = true; if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = null; this.draw(); }); }
   // Alt grafik sayısı maxVisible'ı aşınca ya da yükseklikler elle büyütülünce tuval görünür alandan uzun olur ve üst öğe kaydırılır.
   resize() {
@@ -318,6 +328,7 @@ class Plot {
     this.layout(W, H);
     for (const ax of this.axes) { this.autoY(ax); this.drawAxes(ctx, ax, T, forExport); }
     // sabitlenen izleme çizgileri: dışa aktarmada da çizilir
+    if (this.keepPins) this._pinTake();
     this._cbx = []; if (!forExport) this._pbx = []; for (const xp of this.xpins) this.drawCrosshair(ctx, T, xp, true);
     for (const ax of this.axes) for (const h of ax.hpins || []) this.drawHLine(ctx, T, ax, h, true);
     const hy = this.hoverY, hv = !forExport && this.crosshair && this.xhDir !== 'v' && hy && this.axes.includes(hy.ax) ? hy : null;   // yatay izleme: yalnız imlecin olduğu alt grafikte

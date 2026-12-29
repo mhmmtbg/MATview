@@ -6,7 +6,7 @@ function viewHist(dir) {
   updHistBtns();
 }
 function updHistBtns() { const P = curPlot(); const b = $('#tb-back'), f = $('#tb-fwd'); if (b) b.disabled = !P || !P.hist.back.length; if (f) f.disabled = !P || !P.hist.fwd.length; }
-function pinsClear(P) { P.xpins = []; P.hoverY = null; P.pinLab.clear(); P.pinSel = P._pinHot = P.pinUndo = null; for (const a of P.axes) { a.pins = null; a.hpins = null; } P.invalidate(); }
+function pinsClear(P) { P.xpins = []; P.hoverY = null; P.pinLab.clear(); P.pinSel = P._pinHot = P.pinUndo = P._hold = null; for (const a of P.axes) { a.pins = null; a.hpins = null; } P.invalidate(); }
 // İzleme kutusuna özel metin: yalnız etiket ya da altında X / parametre değerleri. Yazdıkça grafikte görünür; Esc vazgeçer
 function pinEdit(P) {
   const q = P.pinSel; if (q && q.hp) return pinEditH(P, q); if (!q || !P.xpins.includes(q.xp)) return; const {ax, xp} = q, snap = P._pinSnap(xp), st = P.pinState(ax, xp), own = !!(st && st.lab !== undefined), L0 = P.pinLabel(ax, xp) || {t: '', x: false, v: false};
@@ -47,6 +47,7 @@ function pinEditH(P, q) {
 /* İzleme seçenekleri: yön (dikey / yatay / ikisi) ve etiketler (gezinirken, sabit çizgilerde). Tüm grafik sayfalarında ortak, saklanır */
 const XH_DIR = [['v', 'Dikey'], ['h', 'Yatay'], ['b', 'İkisi']];
 function xhSet(o, quiet) {
+  for (const P of [S.specPlot, S.xyPlot]) if (P) P.keepPins = true;
   for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { if (o.dir && XH_DIR.some(q => q[0] === o.dir)) { P.xhDir = o.dir; P.hoverY = null; } if (o.lab != null) P.xhLab = !!o.lab; if (o.pin != null) { P.xhPinLab = !!o.pin; if (!o.pin) P.pinSel = P._pinHot = null; } P.invalidate(); }
   if (!quiet) try { localStorage.setItem('mv.xh', JSON.stringify({dir: S.plot.xhDir, lab: S.plot.xhLab, pin: S.plot.xhPinLab})); } catch (_) {} actBar();
 }
@@ -55,19 +56,19 @@ function xhMenu(anchor) {
   popOpen(anchor, 'İzleme', render => {
     const P = S.plot, C = curPlot(), chk = (t, on, fn, title) => h('label', {class: 'pmchk', title: title || ''}, h('input', {type: 'checkbox', checked: on, onchange: e => { fn(e.target.checked); render(); }}), t);
     return [chk('İzleme açık (X)', P.crosshair, v => toggleCrosshair(v)),
-      pmRow('Yön', pmSeg(XH_DIR, P.xhDir, v => { xhSet({dir: v}); if (!P.crosshair) toggleCrosshair(true); render(); })),
+      pmRow('Yön', pmSeg(XH_DIR, P.xhDir, v => { xhSet({dir: v}); if (!P.crosshair) toggleCrosshair(true); if (C.mode !== 'pan') setMode('pan'); toast((v === 'v' ? 'Dikey' : v === 'h' ? 'Yatay' : 'Dikey ve yatay') + ' izleme: çizgiyi sabitlemek için grafiğe tıklayın', 3000); render(); })),
       chk('Gezinirken etiket göster (Shift+X)', P.xhLab, v => xhSet({lab: v}), 'Kapalıyken imleçle birlikte yalnız çizgi hareket eder'),
       chk('Sabit çizgilerde etiket göster', P.xhPinLab, v => xhSet({pin: v}), 'Kapalıyken sabitlenen çizgiler kutusuz görünür (PNG / SVG çıktısında da)'),
       h('div', {class: 'pmbtns'}, h('button', {class: 'noic', disabled: !C.pinCount(), onclick: () => { pinsClear(C); actBar(); render(); }}, 'Sabit çizgileri kaldır')),
-      h('div', {class: 'pmnote'}, 'Grafiğe tıklayınca çizgi sabitlenir, çizgiye yeniden tıklayınca kalkar. Dikey çizgi tüm alt grafiklerde, yatay çizgi yalnız tıklanan alt grafiktedir. Etiketler gizliyken imlecin değeri grafiğin sağ üstündeki t / y yazısında görünmeye devam eder.')];
+      h('div', {class: 'pmnote'}, 'Gez aracındayken grafiğe tıklayınca çizgi sabitlenir (dikey de yatay da), çizgiye yeniden tıklayınca kalkar. Dikey çizgi tüm alt grafiklerde, yatay çizgi yalnız tıklanan alt grafiktedir. Etiketler gizliyken imlecin değeri grafiğin sağ üstündeki t / y yazısında görünmeye devam eder.')];
   });
 }
 function toggleCrosshair(on) {
   const v = on == null ? !S.plot.crosshair : !!on;
-  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; if (!v) { P.hoverX = null; P.hoverY = null; pinsClear(P); } P.invalidate(); }
+  for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.crosshair = v; P.keepPins = P !== S.plot; if (!v) { P.hoverX = null; P.hoverY = null; pinsClear(P); } P.invalidate(); }
   try { localStorage.setItem('mv.xhair', v ? '1' : '0'); } catch (_) {}
   const b = $('#tb-xhair'); if (b) b.classList.toggle('on', v); actBar();
-  if (on == null) toast(v ? `İzleme açık (X) · ${XH_DIR.find(q => q[0] === S.plot.xhDir)[1].toLowerCase()} — grafiğe tıklayınca o konuma çizgi sabitlenir; yön ve etiketler: İzleme ▾` : 'İzleme kapalı (X)', v ? 3500 : 1500);
+  if (on == null) toast(v ? `İzleme açık (X) · ${XH_DIR.find(q => q[0] === S.plot.xhDir)[1].toLowerCase()} — ${curPlot().mode === 'pan' ? '' : 'Gez aracındayken '}grafiğe tıklayınca o konuma çizgi sabitlenir; yön ve etiketler: İzleme ▾` : 'İzleme kapalı (X)', v ? 3500 : 1500);
 }
 const SNAP_MODES = [['off', 'Yakalama yok'], ['peak', 'Tepe'], ['valley', 'Çukur'], ['auto', 'Tepe/çukur (otomatik)']];
 function setSnap(m) { for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) P.cursorOpt.snap = m; try { localStorage.setItem('mv.snap', m); } catch (_) {} }

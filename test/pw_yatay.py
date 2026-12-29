@@ -53,6 +53,19 @@ async def main():
         await ev("S.plot.axes[0].traces[0].yr = true; S.plot.fitAll(); 0"); await w(); x, y = await at(0, 1.0, .25); await move(x, y); await w()
         ok(await ev("(() => { const h = S.plot.hoverY; return h.yr && Math.abs(h.y - .5) < .2; })()"), 'sağ eksen değeri ' + str(await ev("JSON.stringify([S.plot.hoverY.y, S.plot.hoverY.yr])")))
         await ev("S.plot.axes[0].traces[0].yr = false; S.plot.axes[2].ylog = true; S.plot.fitAll(); 0"); await w(); x, y = await at(2, 1.0, .3); await pg.mouse.click(x, y); await w(); ok(await ev("((S.plot.axes[2].hpins || [])[0] || {}).y > 0"), 'log eksen')
+        # yön seçimi Gez aracına geçirir; ilk tık sabitler
+        await ev("S.plot.axes[2].ylog = false; pinsClear(S.plot); S.plot.fitAll(); setMode('zoom')"); await pg.click('#tb-xopt'); await pg.click('#popm >> text=Yatay'); await pg.keyboard.press('Escape'); x, y = await at(0, 1.0, .3); await pg.mouse.click(x, y); await pg.wait_for_timeout(500)
+        ok(await ev("S.plot.mode + S.plot.hpinCount()") == 'pan1', 'yön seçince Gez aracı')
+        # spektrum yeniden hesaplanınca yatay çizgiler ve etiketleri kalır; Y ölçeği değişince beklemede
+        await ev("graphSpectrumAll()"); await pg.wait_for_function("S.view === 'spec' && S.specPlot.axes.length === 3"); await pg.wait_for_timeout(500)
+        sp = lambda i, f: ev("([i,f]) => { const P = S.specPlot, a = P.axes[i].rect, r = P.cv.getBoundingClientRect(); return [r.left + a.x + a.w * .3, r.top + a.y + a.h * f]; }", [i, f])
+        for i, f in ((0, .4), (2, .5)): await pg.mouse.click(*await sp(i, f)); await pg.wait_for_timeout(400)
+        cnt = "S.specPlot.axes.map(a => (a.hpins || []).length).join()"; ok(await ev(cnt) == '1,0,1', 'spektrumda sabitle ' + await ev(cnt))
+        v0 = await ev("S.specPlot.axes[2].hpins[0].lab = {t: 'Sınır'}, S.specPlot.axes[2].hpins[0].y"); await ev("graphSpectrumAll()"); await pg.wait_for_timeout(1200)
+        ok(await ev(cnt) == '1,0,1' and await ev("S.specPlot.axes[2].hpins[0].y") == v0 and await ev("S.specPlot.axes[2].hpins[0].lab.t") == 'Sınır', 'yeniden hesapta kalır ' + await ev(cnt))
+        y0 = await ev("$('#spY').value"); await ev("y0 => { const e = $('#spY'); e.value = [...e.options].map(o => o.value).find(v => (v === 'db') !== (y0 === 'db')); return graphSpectrumAll(); }", y0); await pg.wait_for_timeout(1200); ok(await ev(cnt) == '0,0,0', 'farklı ölçekte gösterilmez')
+        await ev("y0 => { $('#spY').value = y0; return graphSpectrumAll(); }", y0); await pg.wait_for_timeout(1200); ok(await ev(cnt) == '1,0,1', 'ölçek dönünce geri gelir ' + await ev(cnt))
+        await ev("pinsClear(S.specPlot); graphSpectrumAll()"); await pg.wait_for_timeout(1200); ok(await ev(cnt) == '0,0,0', 'temizlenen geri gelmez'); await ev("switchView('time')"); await w()
         # 3) ikisi: tek tıkta iki çizgi; ayarlar yeniden açılışta sürer; kapanınca hepsi kalkar
         await ev("S.plot.axes[2].ylog = false; pinsClear(S.plot); xhSet({dir: 'b'}); xhToggleLab()"); x, y = await at(1, 2.2, .35); await pg.mouse.click(x, y); await w(); ok(await ev("[S.plot.xpins.length, S.plot.hpinCount()].join()") == '1,1', 'ikisi birden')
         await pg.screenshot(path='/tmp/yatay.png')

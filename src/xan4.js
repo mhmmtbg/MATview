@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.05', d: 'Yatay izleme çizgileri dikeydekiler gibi kalıcı', items: [
+    'Spektrum ya da Dağılım yeniden hesaplanınca sabit yatay çizgiler, etiketleri ve taşınan kutular yerinde kalır (önceden siliniyordu). Y birimi ya da ölçeği değişirse çizgi gizlenir, eskisine dönünce geri gelir',
+    'İzleme ▾ menüsünden yön seçilince Gez aracına geçilir; böylece ilk tık çizgiyi sabitler. Diğer araçlarda bildirim bunu söyler'
+  ]},
   {v: '3.04', d: 'İzleme: etiketleri gizle, yatay izleme', items: [
     'İzleme ▾ menüsü: gezinirken görünen değer etiketi gizlenip gösterilir (kısayol Shift+X); gizliyken imleçle birlikte yalnız çizgi hareket eder. Sabitlenen çizgilerin etiketleri ayrıca gizlenebilir (PNG / SVG çıktısında da)',
     'Yatay izleme: yön Dikey, Yatay ya da İkisi. Yatay çizgi imlecin olduğu alt grafikte Y değerini gösterir; tıklayınca sabitlenir, kutusu sürüklenir, kendi etiketiniz ve kesin Y değeri yazılabilir (ör. sınır çizgisi). Oturum kaydına ve dışa aktarmaya girer'
