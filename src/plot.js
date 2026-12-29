@@ -23,16 +23,27 @@ const THEMES = {
   dark: {bg: '#16191d', fig: '#0f1114', fg: '#e6e8eb', axis: '#aab0b8', grid: '#2c3137', minor: '#22262b', muted: '#8b929b', box: '#1e2227', sel: '#ff6b6b', acc: '#3b9ae1', del: '#6b7280', rst: '#4caf50', val: '#5fb0f0', dtb: '#6b7280'}
 };
 // lejant / imleç için kısa ad: kanal yolunun son parçası; aynı alt grafikte çakışırsa gerektiği kadar önceki parça, yine çakışırsa dosya adı eklenir
+// Ad yolu "/" (telemetri, TDMS, DXD) ya da "." (.mat yapıları: B.obc.sicaklik) ile ayrılır; "3.5" gibi sayı içindeki nokta ayırmaz.
+// Spektrum / SRS izi kaynağı olan zaman izinin kanalını kullanır; yinelenen adlara eklenen " · dosya" eki kısaltmada atılır (gerekirse sonda eklenir)
+const pathSplit = s => s.split(/\/|\.(?=[^\d\s.])/).filter(Boolean);
+function labelParts(t) {
+  const ch = t.ch || (t.srcTr && t.srcTr.ch), sfx = !t.ch && t.sfx && t.label.endsWith(t.sfx) ? t.sfx : ''; let s = sfx ? t.label.slice(0, -sfx.length) : t.label;
+  if (!ch) return t.unvCh && !/\s/.test(s) ? s.split('/') : [t.label];
+  if (ch.name && s.startsWith(ch.name + ' · ')) s = ch.name; let P;
+  if (!/\s/.test(s)) P = pathSplit(s);
+  else { const r = ch.rest, k = s.length - (r || '').length; P = r && s === ch.name && s.endsWith(r) && k > 1 && /[\/.]/.test(s[k - 1]) ? pathSplit(s.slice(0, k - 1)).concat(r) : [s]; }   // boşluklu ad: yalnız grup öneki ayrılır
+  if (!P.length) P = [s]; P[P.length - 1] += sfx; P.src = s + sfx; return P;
+}
 function shortLabels(traces) {
   const out = new Map(), parts = new Map(), lvl = new Map();
-  for (const t of traces) { const sp = (t.ch || t.unvCh) && !/\s/.test(t.label) ? t.label.split('/') : [t.label]; parts.set(t, sp); lvl.set(t, 1); }
+  for (const t of traces) { const sp = labelParts(t); parts.set(t, sp); lvl.set(t, 1); }
   for (let it = 0; it < 8; it++) {
-    const cnt = new Map(); for (const t of traces) { const sp = parts.get(t), v = sp.slice(-lvl.get(t)).join('/'); out.set(t, v); cnt.set(v, (cnt.get(v) || 0) + 1); }
-    let more = false; for (const t of traces) if (cnt.get(out.get(t)) > 1 && lvl.get(t) < parts.get(t).length) { lvl.set(t, lvl.get(t) + 1); more = true; }
+    const cnt = new Map(); for (const t of traces) { const sp = parts.get(t), k = lvl.get(t), v = sp.src ? sp.src.slice(-(sp.slice(-k).reduce((n, q) => n + q.length + 1, -1))) : sp.slice(-k).join('/'); out.set(t, v); cnt.set(v, (cnt.get(v) || 0) + 1); }
+    let more = false; for (const t of traces) if (cnt.get(out.get(t)) > 1 && lvl.get(t) < parts.get(t).length && traces.some(q => q !== t && out.get(q) === out.get(t) && parts.get(q).join('/') !== parts.get(t).join('/'))) { lvl.set(t, lvl.get(t) + 1); more = true; }
     if (!more) break;
   }
   const cnt = new Map(); for (const t of traces) cnt.set(out.get(t), (cnt.get(out.get(t)) || 0) + 1);
-  for (const t of traces) if (cnt.get(out.get(t)) > 1) { const f = t.ch && t.ch.file; out.set(t, out.get(t) + ' · ' + (f ? (typeof fileShort === 'function' ? fileShort(f) : f.name || '') : '')); }
+  for (const t of traces) if (cnt.get(out.get(t)) > 1) { const c = t.ch || (t.srcTr && t.srcTr.ch), f = c && c.file; out.set(t, out.get(t) + ' · ' + (f ? (typeof fileShort === 'function' ? fileShort(f) : f.name || '') : '')); }
   return out;
 }
 // etiket yeri: adaylardan alt grafik içinde kalan ve lejant / diğer etiketlerle en az örtüşeni (lejant örtüşmesi daha ağır sayılır)

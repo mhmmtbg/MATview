@@ -52,6 +52,9 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.01', d: 'Lejantta kısa ad düzeltmesi', items: [
+    'Lejant ▸ Ad ▸ Kısa artık .mat yapılarındaki noktalı adlarda (B.obc.sicaklik → sicaklik), grup adı boşluk içeren kanallarda, birden çok dosyadan gelen aynı adlı kanallarda ve Spektrum sayfasında da çalışır; önce yalnız “/” ile ayrılan adlar kısalıyordu'
+  ]},
   {v: '3.00', d: 'Parametre etiketleri: kendi kurallarınız', items: [
     'Ayarlar ▸ Parametre etiketleri: ad kalıbına göre etiket (tür) verilir, ör. alpha, beta → Konum/Açı; tsxp → Titreşim. Kurallar eklenir, silinir, düzenlenir, sıralanır; her kuralın açık dosyalarda kaç parametreye uyduğu yazarken görünür',
     'Hazır listede olmayan türler için kendi etiketiniz (ad ve renk) tanımlanır; ağaçta, süzgeçlerde ve Y ekseni adında kullanılır',
