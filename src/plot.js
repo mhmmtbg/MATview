@@ -26,11 +26,18 @@ const THEMES = {
 // Ad yolu "/" (telemetri, TDMS, DXD) ya da "." (.mat yapıları: B.obc.sicaklik) ile ayrılır; "3.5" gibi sayı içindeki nokta ayırmaz.
 // Spektrum / SRS izi kaynağı olan zaman izinin kanalını kullanır; yinelenen adlara eklenen " · dosya" eki kısaltmada atılır (gerekirse sonda eklenir)
 const pathSplit = s => s.split(/\/|\.(?=[^\d\s.])/).filter(Boolean);
+// kanal adında son parçanın başladığı yer: özgün yol korunmuşsa onun ardı, değilse grup önekinin ardı
+function pathHead(ch) {
+  const nm = ch.name, o = ch.origName || nm, r = ch.rest || nm, op = /\s/.test(o) && o.endsWith(r) ? o.length - r.length : o.length - (pathSplit(o).pop() || o).length;
+  if (op > 0 && nm.length > op && nm.startsWith(o.slice(0, op))) return op; return nm.endsWith(r) ? nm.length - r.length : 0;
+}
 function labelParts(t) {
   const ch = t.ch || (t.srcTr && t.srcTr.ch), sfx = !t.ch && t.sfx && t.label.endsWith(t.sfx) ? t.sfx : ''; let s = sfx ? t.label.slice(0, -sfx.length) : t.label;
   if (!ch) return t.unvCh && !/\s/.test(s) ? s.split('/') : [t.label];
   if (ch.name && s.startsWith(ch.name + ' · ')) s = ch.name; let P;
-  if (!/\s/.test(s)) P = pathSplit(s);
+  // adı değiştirilmiş kanal: yazılan ad bölünmez (boşluk, nokta, / içerebilir); yalnız önündeki yol ayrılır
+  if (ch.origName && ch.origName !== ch.name && s === ch.name) { const k = pathHead(ch); P = pathSplit(s.slice(0, k)).concat(s.slice(k)); }
+  else if (!/\s/.test(s)) P = pathSplit(s);
   else { const r = ch.rest, k = s.length - (r || '').length; P = r && s === ch.name && s.endsWith(r) && k > 1 && /[\/.]/.test(s[k - 1]) ? pathSplit(s.slice(0, k - 1)).concat(r) : [s]; }   // boşluklu ad: yalnız grup öneki ayrılır
   if (!P.length) P = [s]; P[P.length - 1] += sfx; P.src = s + sfx; return P;
 }

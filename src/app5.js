@@ -131,10 +131,12 @@ function layerMove(P, ax, tr, ref, after) {
 function legendRename(P, ax, tr) {
   const row = P._ov && [...P._ov.querySelectorAll('.lrow')].find(r => r._tr === tr), nm = row && row.querySelector('.nm'), c = tr.ch || (tr.srcTr && tr.srcTr.ch);
   if (!nm) { if (c) chRenameDlg(c); return; }
-  const cur = c ? chDisplayName(c) : tr.label, inp = h('input', {type: 'text', class: 'lren', value: cur, spellcheck: 'false', 'aria-label': 'Parametre adı', size: Math.max(10, Math.min(40, cur.length + 2))}), drag = row.draggable; let done = false;
+  // Kısa ad açıkken yalnız son parça düzenlenir, yol (ör. B.obc.) korunur; Tam yol'da grup altındaki adın tamamı
+  const rest0 = c ? chDisplayName(c) : '', pre = c && !P.lgFull && c.name.endsWith(rest0) ? rest0.slice(0, Math.max(0, pathHead(c) - (c.name.length - rest0.length))) : '';
+  const cur = c ? rest0.slice(pre.length) : tr.label, inp = h('input', {type: 'text', class: 'lren', value: cur, spellcheck: 'false', 'aria-label': 'Parametre adı', size: Math.max(10, Math.min(40, cur.length + 2))}), drag = row.draggable; let done = false;
   const fin = ok => {
     if (done) return; done = true; const v = inp.value.trim(); inp.replaceWith(nm); row.draggable = drag; if (!ok || !v || v === cur) return;
-    if (c) { chRenameApply([chRenamePlan(c, v)]); return; }
+    if (c) { chRenameApply([chRenamePlan(c, pre + v)]); return; }
     const set = s => { tr.label = s; if (P._ov) P._ov._sig = ''; afterStruct(P); }; set(v); toast(`Ad değişti: ${cur} → ${v}`, 6000, {t: 'Geri al', fn: () => set(cur)});
   };
   row.draggable = false; nm.replaceWith(inp); inp.focus(); inp.select();

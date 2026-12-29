@@ -4307,11 +4307,18 @@ const THEMES = {
 // Ad yolu "/" (telemetri, TDMS, DXD) ya da "." (.mat yapıları: B.obc.sicaklik) ile ayrılır; "3.5" gibi sayı içindeki nokta ayırmaz.
 // Spektrum / SRS izi kaynağı olan zaman izinin kanalını kullanır; yinelenen adlara eklenen " · dosya" eki kısaltmada atılır (gerekirse sonda eklenir)
 const pathSplit = s => s.split(/\/|\.(?=[^\d\s.])/).filter(Boolean);
+// kanal adında son parçanın başladığı yer: özgün yol korunmuşsa onun ardı, değilse grup önekinin ardı
+function pathHead(ch) {
+  const nm = ch.name, o = ch.origName || nm, r = ch.rest || nm, op = /\s/.test(o) && o.endsWith(r) ? o.length - r.length : o.length - (pathSplit(o).pop() || o).length;
+  if (op > 0 && nm.length > op && nm.startsWith(o.slice(0, op))) return op; return nm.endsWith(r) ? nm.length - r.length : 0;
+}
 function labelParts(t) {
   const ch = t.ch || (t.srcTr && t.srcTr.ch), sfx = !t.ch && t.sfx && t.label.endsWith(t.sfx) ? t.sfx : ''; let s = sfx ? t.label.slice(0, -sfx.length) : t.label;
   if (!ch) return t.unvCh && !/\s/.test(s) ? s.split('/') : [t.label];
   if (ch.name && s.startsWith(ch.name + ' · ')) s = ch.name; let P;
-  if (!/\s/.test(s)) P = pathSplit(s);
+  // adı değiştirilmiş kanal: yazılan ad bölünmez (boşluk, nokta, / içerebilir); yalnız önündeki yol ayrılır
+  if (ch.origName && ch.origName !== ch.name && s === ch.name) { const k = pathHead(ch); P = pathSplit(s.slice(0, k)).concat(s.slice(k)); }
+  else if (!/\s/.test(s)) P = pathSplit(s);
   else { const r = ch.rest, k = s.length - (r || '').length; P = r && s === ch.name && s.endsWith(r) && k > 1 && /[\/.]/.test(s[k - 1]) ? pathSplit(s.slice(0, k - 1)).concat(r) : [s]; }   // boşluklu ad: yalnız grup öneki ayrılır
   if (!P.length) P = [s]; P[P.length - 1] += sfx; P.src = s + sfx; return P;
 }
@@ -8463,10 +8470,12 @@ function layerMove(P, ax, tr, ref, after) {
 function legendRename(P, ax, tr) {
   const row = P._ov && [...P._ov.querySelectorAll('.lrow')].find(r => r._tr === tr), nm = row && row.querySelector('.nm'), c = tr.ch || (tr.srcTr && tr.srcTr.ch);
   if (!nm) { if (c) chRenameDlg(c); return; }
-  const cur = c ? chDisplayName(c) : tr.label, inp = h('input', {type: 'text', class: 'lren', value: cur, spellcheck: 'false', 'aria-label': 'Parametre adı', size: Math.max(10, Math.min(40, cur.length + 2))}), drag = row.draggable; let done = false;
+  // Kısa ad açıkken yalnız son parça düzenlenir, yol (ör. B.obc.) korunur; Tam yol'da grup altındaki adın tamamı
+  const rest0 = c ? chDisplayName(c) : '', pre = c && !P.lgFull && c.name.endsWith(rest0) ? rest0.slice(0, Math.max(0, pathHead(c) - (c.name.length - rest0.length))) : '';
+  const cur = c ? rest0.slice(pre.length) : tr.label, inp = h('input', {type: 'text', class: 'lren', value: cur, spellcheck: 'false', 'aria-label': 'Parametre adı', size: Math.max(10, Math.min(40, cur.length + 2))}), drag = row.draggable; let done = false;
   const fin = ok => {
     if (done) return; done = true; const v = inp.value.trim(); inp.replaceWith(nm); row.draggable = drag; if (!ok || !v || v === cur) return;
-    if (c) { chRenameApply([chRenamePlan(c, v)]); return; }
+    if (c) { chRenameApply([chRenamePlan(c, pre + v)]); return; }
     const set = s => { tr.label = s; if (P._ov) P._ov._sig = ''; afterStruct(P); }; set(v); toast(`Ad değişti: ${cur} → ${v}`, 6000, {t: 'Geri al', fn: () => set(cur)});
   };
   row.draggable = false; nm.replaceWith(inp); inp.focus(); inp.select();
@@ -10197,7 +10206,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '3.01';
+const APP_VER = '3.02';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -10651,6 +10660,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.02', d: 'Lejantta ad değiştirince kısa ad', items: [
+    'Lejantta adı değiştirilen parametre (özellikle adında boşluk varsa) Kısa seçiliyken de tam yolla görünüyordu; artık yalnız yazdığınız ad görünür, Tam yol önündeki yolu da gösterir',
+    'Kısa ad açıkken lejantta ad düzenlemek yalnız son parçayı değiştirir, yol korunur'
+  ]},
   {v: '3.01', d: 'Lejantta kısa ad düzeltmesi', items: [
     'Lejant ▸ Ad ▸ Kısa artık .mat yapılarındaki noktalı adlarda (B.obc.sicaklik → sicaklik), grup adı boşluk içeren kanallarda, birden çok dosyadan gelen aynı adlı kanallarda ve Spektrum sayfasında da çalışır; önce yalnız “/” ile ayrılan adlar kısalıyordu'
   ]},

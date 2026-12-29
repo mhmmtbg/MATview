@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.02', d: 'Lejantta ad değiştirince kısa ad', items: [
+    'Lejantta adı değiştirilen parametre (özellikle adında boşluk varsa) Kısa seçiliyken de tam yolla görünüyordu; artık yalnız yazdığınız ad görünür, Tam yol önündeki yolu da gösterir',
+    'Kısa ad açıkken lejantta ad düzenlemek yalnız son parçayı değiştirir, yol korunur'
+  ]},
   {v: '3.01', d: 'Lejantta kısa ad düzeltmesi', items: [
     'Lejant ▸ Ad ▸ Kısa artık .mat yapılarındaki noktalı adlarda (B.obc.sicaklik → sicaklik), grup adı boşluk içeren kanallarda, birden çok dosyadan gelen aynı adlı kanallarda ve Spektrum sayfasında da çalışır; önce yalnız “/” ile ayrılan adlar kısalıyordu'
   ]},
