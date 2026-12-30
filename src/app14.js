@@ -358,6 +358,8 @@ function fontMenu(anchor) {
   });
 }
 function layoutSave(P) { try { localStorage.setItem('mv.layout', JSON.stringify({cols: P.cols || 'auto', cellW: P.cellW || null, cellH: P.cellH || null, sync: !!P.syncSize})); } catch (_) {} }
+// Alt grafikler ekrandan taşınca grafiğin içindeki tekerlek: yakınlaştır (varsayılan) ya da sayfayı kaydır
+function wheelSet(scroll) { for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) P.wheelScroll = !!scroll; try { localStorage.setItem('mv.wheel', scroll ? 'scroll' : 'zoom'); } catch (_) {} }
 function sizeUISync(P) { const m = $('#popm'); if (m && m._size && m._render) m._render(); }
 function sizeMenu(anchor) {
   const P = curPlot();
@@ -371,7 +373,9 @@ function sizeMenu(anchor) {
       pmRow('Sütun', pmSeg([['auto', 'Otomatik'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], P.cols || 'auto', v => { P.cols = v; P.invalidate(); render(); })),
       pmRow('Genişlik (px)', num('cellW', 'otomatik')), pmRow('Yükseklik (px)', num('cellH', 'otomatik')),
       h('label', {class: 'pmchk', title: 'Açıkken herhangi bir alt grafiğin sağ alt köşesinden yapılan boyutlandırma tümüne uygulanır'}, h('input', {type: 'checkbox', checked: !!P.syncSize, onchange: e => { P.syncSize = e.target.checked; render(); }}), 'Köşeden boyutlandırma tüm grafiklere uygulansın'),
+      MVUI.coarse ? '' : pmRow('Taşınca tekerlek', pmSeg([['zoom', 'Yakınlaştır'], ['scroll', 'Kaydır']], P.wheelScroll ? 'scroll' : 'zoom', v => { wheelSet(v === 'scroll'); render(); })),
       h('div', {class: 'pmnote'}, `Şu an ${cols} sütun · ${P.axes.length} alt grafik` + (P.cellW && (P.cols || 'auto') === 'auto' ? ` · bu genişlikte panele ${fit} sütun sığıyor (ızgara ortalanır)` : '') + '. Otomatik sütunda genişlik verilince sığan kadar (en çok 4) yan yana dizilir.'),
+      MVUI.coarse ? '' : h('div', {class: 'pmnote'}, 'Taşınca tekerlek: grafikler ekrana sığmayınca geçerlidir. Alt+tekerlek her zaman kaydırır.'),
       h('div', {class: 'pmbtns'},
         h('button', {class: 'noic', title: 'Sütun, boyut ve eşzamanlı boyutlandırma ayarını yeni açılışlar için varsayılan yap', onclick: () => { layoutSave(P); toast('Varsayılan düzen kaydedildi'); }}, 'Varsayılan yap'),
         h('button', {class: 'noic', title: 'Otomatik sütun, otomatik boyut; alt grafiklerin tek tek boyutları da sıfırlanır', onclick: () => { P.cols = 'auto'; P.cellW = P.cellH = null; for (const a of P.axes) { a.hpx = null; a.wfrac = null; a.hw = 1; } P.invalidate(); render(); }}, 'Sıfırla'))];
@@ -385,6 +389,7 @@ function fitBar(el) {
 (function () {
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
     try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; P.lgFull = !!o.full; P.dtStyle = o.dt || 'mat'; P.curLine = !!o.cl; } } catch (_) {}
+    try { if (localStorage.getItem('mv.wheel') === 'scroll') wheelSet(true); } catch (_) {}
     fzLoad(); for (const P of [S.plot, S.specPlot, S.xyPlot, S.specView]) if (P) P.invalidate();
     try { const o = JSON.parse(localStorage.getItem('mv.layout') || 'null'); if (o && S.plot) { S.plot.cols = o.cols || 'auto'; S.plot.cellW = o.cellW || null; S.plot.cellH = o.cellH || null; S.plot.syncSize = !!o.sync; S.plot.invalidate(); } } catch (_) {}
     // araç satırları tek satır: önce yazılar gizlenir (compact), yetmezse sondan başlayarak "⋯" menüsüne; sayfa yakınlaştırması kapalı

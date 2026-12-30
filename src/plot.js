@@ -702,9 +702,10 @@ class Plot {
   pos(e) { if (e._p) return e._p; const b = this.cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
   hit(e) {
     const [px, py] = this.pos(e);
+    // önce grafik içleri: üstteki grafiğin X ekseni bandı, aralık dar olunca alttaki grafiğin üstüne taşabilir
+    for (const ax of this.axes) { const r = ax.rect; if (r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return {ax, zone: 'plot', px, py}; }
     for (const ax of this.axes) {
       const r = ax.rect; if (!r) continue;
-      if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return {ax, zone: 'plot', px, py};
       if (px < r.x && py >= r.y && py <= r.y + r.h) return {ax, zone: 'y', px, py};
       if (px >= r.x && px <= r.x + r.w && py > r.y + r.h && py < r.y + r.h + fzM().B - 6) return {ax, zone: 'x', px, py};
       if (px > r.x + r.w && px < r.x + r.w + fzM().R2 - 2 && py >= r.y && py <= r.y + r.h && this.hasRight(ax)) return {ax, zone: 'y2', px, py};
@@ -725,15 +726,18 @@ class Plot {
   zoomX(ax, f, cx) { let [a, b] = ax.xlim; if (ax.xlog) { const l0 = Math.log10(a), l1 = Math.log10(b), c = Math.log10(cx); this.setXlim(ax, Math.pow(10, c - (c - l0) * f), Math.pow(10, c + (l1 - c) * f)); } else this.setXlim(ax, cx - (cx - a) * f, cx + (b - cx) * f); }
   zoomY(ax, f, cy) { let [a, b] = ax.ylim; if (ax.ylog) { const l0 = Math.log10(a), l1 = Math.log10(b), c = Math.log10(cy); this.setYlim(ax, Math.pow(10, c - (c - l0) * f), Math.pow(10, c + (l1 - c) * f)); } else this.setYlim(ax, cy - (cy - a) * f, cy + (b - cy) * f); }
   _wheel(e) {
-    if (this.H > (this.Hv || this.H) + 1 && !e.ctrlKey && !e.shiftKey && !e.altKey) return;   // kaydırmalı düzen: tarayıcı kaydırır
-    const h = this.hit(e); if (!h) return; e.preventDefault();
+    // Taşan düzen: eksen kenarında tekerlek hep o ekseni yakınlaştırır; grafiğin içinde wheelScroll seçiliyse sayfa kayar. Alt+tekerlek her yerde kaydırır
+    const over = this.H > (this.Hv || this.H) + 1, par = this.cv.parentElement;
+    if (over && e.altKey && par) { e.preventDefault(); par.scrollTop += e.deltaY * (e.deltaMode === 1 ? 33 : 1); return; }
+    const h = this.hit(e); if (!h) return; const scr = over && this.wheelScroll; if (scr && !e.ctrlKey && !e.shiftKey && (h.zone === 'plot' || (h.zone === 'x' && (!h.ax._xt || performance.now() - (this._scrT || -1e9) < 400)))) { this._scrT = performance.now(); return; }   // kayarken imlecin altından geçen X ekseni yakınlaştırmayı başlatmasın
+    e.preventDefault();
     const now = performance.now(); if (now - this._lastWheel > 600) this.pushView(); this._lastWheel = now;
     const f = Math.pow(1.0018, e.deltaY * (e.deltaMode === 1 ? 33 : 1)), {ax} = h;
     const pyc = Math.min(Math.max(h.py, ax.rect.y), ax.rect.y + ax.rect.h), cx = this.pxX(ax, Math.min(Math.max(h.px, ax.rect.x), ax.rect.x + ax.rect.w)), cy = this.pxY(ax, pyc);
     const right = this.hasRight(ax), cy2 = right ? this._r(ax, () => this.pxY(ax, pyc)) : 0;
     if (h.zone === 'y2') this.zoomY2(ax, f, cy2);
     else if (h.zone === 'y' || (h.zone === 'plot' && e.shiftKey)) { this.zoomY(ax, f, cy); if (right && h.zone === 'plot') this.zoomY2(ax, f, cy2); }
-    else if (h.zone === 'x' || !e.ctrlKey || this.H > (this.Hv || this.H) + 1) this.zoomX(ax, f, cx);
+    else if (h.zone === 'x' || !e.ctrlKey || scr) this.zoomX(ax, f, cx);
     else { this.zoomX(ax, f, cx); this.zoomY(ax, f, cy); if (right) this.zoomY2(ax, f, cy2); }
     this.invalidate(); this.onChange('view');
   }

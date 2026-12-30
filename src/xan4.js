@@ -52,6 +52,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.06', d: 'Alt grafikler taşınca da tekerlekle yakınlaştırma', items: [
+    'Alt grafikler ekrandan taştığında fare tekerleği artık az grafikteki gibi çalışır: grafikte X, Shift ile Y, Ctrl ile ikisi, eksen kenarında yalnız o eksen (önceden yalnız sayfa kayıyordu). Zaman, Spektrum ve Dağılım grafiklerinde geçerli',
+    'Sayfayı kaydırmak için Alt+tekerlek ya da sağdaki kaydırma çubuğu kullanılır. Eski davranışı isteyen Düzen ▾ › Taşınca tekerlek: Kaydır seçebilir; o zaman da Y ekseni kenarında yakınlaştırma çalışır',
+    'Fare lejantın ya da grafik arasındaki boyutlandırma şeridinin üzerindeyken de tekerlek yakınlaştırır'
+  ]},
   {v: '3.05', d: 'Yatay izleme çizgileri dikeydekiler gibi kalıcı', items: [
     'Spektrum ya da Dağılım yeniden hesaplanınca sabit yatay çizgiler, etiketleri ve taşınan kutular yerinde kalır (önceden siliniyordu). Y birimi ya da ölçeği değişirse çizgi gizlenir, eskisine dönünce geri gelir',
     'İzleme ▾ menüsünden yön seçilince Gez aracına geçilir; böylece ilk tık çizgiyi sabitler. Diğer araçlarda bildirim bunu söyler'

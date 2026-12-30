@@ -4983,9 +4983,10 @@ class Plot {
   pos(e) { if (e._p) return e._p; const b = this.cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
   hit(e) {
     const [px, py] = this.pos(e);
+    // önce grafik içleri: üstteki grafiğin X ekseni bandı, aralık dar olunca alttaki grafiğin üstüne taşabilir
+    for (const ax of this.axes) { const r = ax.rect; if (r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return {ax, zone: 'plot', px, py}; }
     for (const ax of this.axes) {
       const r = ax.rect; if (!r) continue;
-      if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return {ax, zone: 'plot', px, py};
       if (px < r.x && py >= r.y && py <= r.y + r.h) return {ax, zone: 'y', px, py};
       if (px >= r.x && px <= r.x + r.w && py > r.y + r.h && py < r.y + r.h + fzM().B - 6) return {ax, zone: 'x', px, py};
       if (px > r.x + r.w && px < r.x + r.w + fzM().R2 - 2 && py >= r.y && py <= r.y + r.h && this.hasRight(ax)) return {ax, zone: 'y2', px, py};
@@ -5006,15 +5007,18 @@ class Plot {
   zoomX(ax, f, cx) { let [a, b] = ax.xlim; if (ax.xlog) { const l0 = Math.log10(a), l1 = Math.log10(b), c = Math.log10(cx); this.setXlim(ax, Math.pow(10, c - (c - l0) * f), Math.pow(10, c + (l1 - c) * f)); } else this.setXlim(ax, cx - (cx - a) * f, cx + (b - cx) * f); }
   zoomY(ax, f, cy) { let [a, b] = ax.ylim; if (ax.ylog) { const l0 = Math.log10(a), l1 = Math.log10(b), c = Math.log10(cy); this.setYlim(ax, Math.pow(10, c - (c - l0) * f), Math.pow(10, c + (l1 - c) * f)); } else this.setYlim(ax, cy - (cy - a) * f, cy + (b - cy) * f); }
   _wheel(e) {
-    if (this.H > (this.Hv || this.H) + 1 && !e.ctrlKey && !e.shiftKey && !e.altKey) return;   // kaydırmalı düzen: tarayıcı kaydırır
-    const h = this.hit(e); if (!h) return; e.preventDefault();
+    // Taşan düzen: eksen kenarında tekerlek hep o ekseni yakınlaştırır; grafiğin içinde wheelScroll seçiliyse sayfa kayar. Alt+tekerlek her yerde kaydırır
+    const over = this.H > (this.Hv || this.H) + 1, par = this.cv.parentElement;
+    if (over && e.altKey && par) { e.preventDefault(); par.scrollTop += e.deltaY * (e.deltaMode === 1 ? 33 : 1); return; }
+    const h = this.hit(e); if (!h) return; const scr = over && this.wheelScroll; if (scr && !e.ctrlKey && !e.shiftKey && (h.zone === 'plot' || (h.zone === 'x' && (!h.ax._xt || performance.now() - (this._scrT || -1e9) < 400)))) { this._scrT = performance.now(); return; }   // kayarken imlecin altından geçen X ekseni yakınlaştırmayı başlatmasın
+    e.preventDefault();
     const now = performance.now(); if (now - this._lastWheel > 600) this.pushView(); this._lastWheel = now;
     const f = Math.pow(1.0018, e.deltaY * (e.deltaMode === 1 ? 33 : 1)), {ax} = h;
     const pyc = Math.min(Math.max(h.py, ax.rect.y), ax.rect.y + ax.rect.h), cx = this.pxX(ax, Math.min(Math.max(h.px, ax.rect.x), ax.rect.x + ax.rect.w)), cy = this.pxY(ax, pyc);
     const right = this.hasRight(ax), cy2 = right ? this._r(ax, () => this.pxY(ax, pyc)) : 0;
     if (h.zone === 'y2') this.zoomY2(ax, f, cy2);
     else if (h.zone === 'y' || (h.zone === 'plot' && e.shiftKey)) { this.zoomY(ax, f, cy); if (right && h.zone === 'plot') this.zoomY2(ax, f, cy2); }
-    else if (h.zone === 'x' || !e.ctrlKey || this.H > (this.Hv || this.H) + 1) this.zoomX(ax, f, cx);
+    else if (h.zone === 'x' || !e.ctrlKey || scr) this.zoomX(ax, f, cx);
     else { this.zoomX(ax, f, cx); this.zoomY(ax, f, cy); if (right) this.zoomY2(ax, f, cy2); }
     this.invalidate(); this.onChange('view');
   }
@@ -7951,7 +7955,7 @@ function timeDialog() {
   modal('Zaman ayarları', body, [{t: 'Uygula', primary: true, fn: () => { for (const {f, t, b} of rows) { f.Tpkt = Math.max(1e-6, parseFloat(t.value) / 1000 || f.Tpkt); f.baseFs = parseFloat(b.value) || f.baseFs; applyTiming(f); } S.plot.fitAll(true); refreshAll(); }}, {t: 'İptal'}]);
 }
 function helpBody() {
-  const body = h('div', {style: 'line-height:1.7'}, h('b', null, 'Fare'), h('br'), 'Tekerlek: X yakınlaştır · Shift+tekerlek: Y · Ctrl+tekerlek: ikisi', h('br'), 'Eksen kenarında sürükle/tekerlek: yalnız o eksen · Çift tık: tümünü sığdır', h('br'), 'Soldan kanal sürükleyip grafiğe bırakın (alt grafiğin üstüne = üst üste, boşluğa = yeni alt grafik)', h('br'), h('br'),
+  const body = h('div', {style: 'line-height:1.7'}, h('b', null, 'Fare'), h('br'), 'Tekerlek: X yakınlaştır · Shift+tekerlek: Y · Ctrl+tekerlek: ikisi', h('br'), 'Eksen kenarında sürükle/tekerlek: yalnız o eksen · Çift tık: tümünü sığdır', h('br'), 'Alt grafikler ekrandan taşınca Alt+tekerlek: sayfayı kaydır', h('br'), 'Soldan kanal sürükleyip grafiğe bırakın (alt grafiğin üstüne = üst üste, boşluğa = yeni alt grafik)', h('br'), h('br'),
     h('b', null, 'Klavye'), h('br'), h('kbd', null, 'P'), ' gez  ', h('kbd', null, 'Z'), ' yakınlaştır  ', h('kbd', null, 'C'), ' veri imleci  ', h('kbd', null, 'B'), ' kutu seç  ', h('kbd', null, 'L'), ' kement', h('br'), h('kbd', null, 'Delete'), ' seçileni sil  ', h('kbd', null, 'Ctrl+Z'), '/', h('kbd', null, 'Ctrl+Y'), ' geri al/yinele  ', h('kbd', null, 'Home'), ' sığdır  ', h('kbd', null, 'Esc'), ' seçimi kaldır', h('br'), h('br'),
     h('b', null, 'Binary'), h('br'), '"Binary aç…": çerçeve matrisini Excel (.xlsx) ile tanımlayın; her hücre 1 bayt, hücredeki ad kanal adıdır (aynı ad tekrar ederse AD_1, AD_2…). Senaryo sayfası: okuma sırası, senkron kelimesi, kare hızı, sayaç alanı. Alanlar sayfası: birleşik değer (u8/i8/u16/i16/u32/i32/f32/f64, BE/LE), bit aralığı ve x ile dönüşüm formülü. Çözülmüş alanlar sol listede dosya başlığındaki .mat düğmesiyle dışa aktarılır.', h('br'), h('br'),
     h('b', null, 'UNV ve profil'), h('br'), 'UNV (dataset 58, ASCII) dosyaları "Dosya aç…" ile açılır; kanal sayısı dosyadan okunur, kompleks kanallar Genlik/Faz/Re/Im gelir. Kanallar Spektrum görünümüne çizilir. "UNV / Profil" sekmesinde profil girilir (frekans–seviye çiftleri, ± tolerans), profille karşılaştırma tablosu alınır.', h('br'), h('br'),
@@ -8557,6 +8561,8 @@ const dragMark = (row, after) => { for (const r of row.parentElement.children) r
 /* ---------- grafik üstü katman: alt grafik düğmeleri, lejant, ayırıcılar ---------- */
 function ensureOv(P) {
   if (P._ov) return P._ov; const ov = h('div', {class: 'pov'}); P.cv.parentElement.append(ov); P._ov = ov; P.domLegend = true;
+  // lejant, araç çubuğu ve boyutlandırma şeridi üzerindeki tekerlek grafiğe geçer (kaydırılabilen uzun lejant listesi kendisi kayar)
+  ov.addEventListener('wheel', e => { const l = e.target.closest && e.target.closest('.lgl'); if (l && l.scrollHeight > l.clientHeight + 1 && !e.ctrlKey && !e.shiftKey && !e.altKey) return; P._wheel(e); }, {passive: false});
   P.cv.parentElement.addEventListener('pointermove', e => { const r = P.cv.getBoundingClientRect(), y = e.clientY - r.top; let hv = null; for (const a of P.axes) if (a.rect && y >= a.rect.y - 4 && y <= a.rect.y + a.rect.h + 4) hv = a; if (hv !== ov._hov) { ov._hov = hv; for (const p of ov._parts || []) p.bar.classList.toggle('show', p.ax === hv); } });
   P.cv.parentElement.addEventListener('pointerleave', () => { ov._hov = null; for (const p of ov._parts || []) p.bar.classList.remove('show'); });
   return ov;
@@ -8723,7 +8729,7 @@ function shortcutsDialog() {
     ['Esc', 'Seçimi kaldır / menüyü kapat'], ['Çift tık (ağaç)', 'Kanalı yeni alt grafiğe ekle (Ayarlar’dan değişir)'], ['Shift + çift tık', 'Tercihin tersi: aktif grafiğe ekle'], ['Shift + tık (ağaç)', 'Aralık seç'], ['Ctrl + tık (ağaç)', 'Çoklu seç'],
     ['Lejanta tık', 'İzi göster / gizle'], ['Lejanta sağ tık', 'Renk, kalınlık, taşı, kaldır'], ['Lejantı sürükle', 'İzi başka alt grafiğe taşı'], ['Alt grafik ayırıcısı', 'Sürükle: yükseklik · çift tık: eşitle'], ['↑ ↓ Enter (ağaç)', 'Klavyeyle gezin / ekle'], ['* (ağaç)', 'Kanalı sık kullanılanlara ekle / çıkar'],
     ['Shift+Delete', 'Seçimdeki silinmiş noktaları geri getir (Temizle › Silinenleri göster)'], ['Alt+← / Alt+→', 'Önceki / sonraki görünüm (yakınlaştırma geçmişi)'], ['X', 'Senkron dikey izleme (tüm alt grafiklerde değerler)'], ['Shift + tık (İmleç)', 'Yeni imleç ekle (çoklu imleç, ölçüm paneli)'], ['Esc', 'İmleçleri temizle'],
-    ['Ctrl+B / Ctrl+Shift+B', 'Sol / sağ paneli gizle-göster'], ['Alt grafik köşesi (sağ alt)', 'Sürükle: o grafiğin yüksekliği / genişliği · çift tık: varsayılan'], ['5+ alt grafik', 'Görünüm dikey kaydırılır: tekerlek kaydırır, Ctrl+tekerlek X yakınlaştırır, Shift+tekerlek Y'], ['Lejant ▾ (araç çubuğu)', 'Göster/gizle, tümünü katla, boyut, konum'], ['Düzen ▾ (araç çubuğu)', 'Sütun (1–4, ızgara), tüm grafiklerin genişlik/yüksekliği, eşzamanlı köşe boyutlandırma'], ['Panel kenarı', 'Sürükle: genişlik · çift tık: varsayılan'], ['F11', 'Tam ekran'], ['?', 'Bu pencere']];
+    ['Ctrl+B / Ctrl+Shift+B', 'Sol / sağ paneli gizle-göster'], ['Alt grafik köşesi (sağ alt)', 'Sürükle: o grafiğin yüksekliği / genişliği · çift tık: varsayılan'], ['5+ alt grafik', 'Ekrana sığmayınca Alt+tekerlek ya da sağdaki çubuk kaydırır; tekerlek yine yakınlaştırır (Düzen ▾ menüsünden değiştirilebilir)'], ['Lejant ▾ (araç çubuğu)', 'Göster/gizle, tümünü katla, boyut, konum'], ['Düzen ▾ (araç çubuğu)', 'Sütun (1–4, ızgara), tüm grafiklerin genişlik/yüksekliği, eşzamanlı köşe boyutlandırma'], ['Panel kenarı', 'Sürükle: genişlik · çift tık: varsayılan'], ['F11', 'Tam ekran'], ['?', 'Bu pencere']];
   modal('Klavye kısayolları ve fare', h('table', {class: 'kv'}, rows.map(r => h('tr', null, h('td', null, h('kbd', null, r[0])), h('td', null, r[1])))), [{t: 'Kapat', primary: true}]);
 }
 function updDblBtn() { const b = $('#btnDbl'); if (!b) return; const s = b.querySelector('.lbltxt') || (() => { const t = h('span', {class: 'lbltxt'}); b.append(t); b.childNodes.forEach(c => { if (c.nodeType === 3) c.remove(); }); return t; })(); s.textContent = 'Çift tık: ' + (S.pref.dbl === 'same' ? 'aktif grafiğe ekle' : 'yeni alt grafik'); }
@@ -10277,7 +10283,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '3.05';
+const APP_VER = '3.06';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -10731,6 +10737,11 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.06', d: 'Alt grafikler taşınca da tekerlekle yakınlaştırma', items: [
+    'Alt grafikler ekrandan taştığında fare tekerleği artık az grafikteki gibi çalışır: grafikte X, Shift ile Y, Ctrl ile ikisi, eksen kenarında yalnız o eksen (önceden yalnız sayfa kayıyordu). Zaman, Spektrum ve Dağılım grafiklerinde geçerli',
+    'Sayfayı kaydırmak için Alt+tekerlek ya da sağdaki kaydırma çubuğu kullanılır. Eski davranışı isteyen Düzen ▾ › Taşınca tekerlek: Kaydır seçebilir; o zaman da Y ekseni kenarında yakınlaştırma çalışır',
+    'Fare lejantın ya da grafik arasındaki boyutlandırma şeridinin üzerindeyken de tekerlek yakınlaştırır'
+  ]},
   {v: '3.05', d: 'Yatay izleme çizgileri dikeydekiler gibi kalıcı', items: [
     'Spektrum ya da Dağılım yeniden hesaplanınca sabit yatay çizgiler, etiketleri ve taşınan kutular yerinde kalır (önceden siliniyordu). Y birimi ya da ölçeği değişirse çizgi gizlenir, eskisine dönünce geri gelir',
     'İzleme ▾ menüsünden yön seçilince Gez aracına geçilir; böylece ilk tık çizgiyi sabitler. Diğer araçlarda bildirim bunu söyler'
@@ -20589,6 +20600,8 @@ function fontMenu(anchor) {
   });
 }
 function layoutSave(P) { try { localStorage.setItem('mv.layout', JSON.stringify({cols: P.cols || 'auto', cellW: P.cellW || null, cellH: P.cellH || null, sync: !!P.syncSize})); } catch (_) {} }
+// Alt grafikler ekrandan taşınca grafiğin içindeki tekerlek: yakınlaştır (varsayılan) ya da sayfayı kaydır
+function wheelSet(scroll) { for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) P.wheelScroll = !!scroll; try { localStorage.setItem('mv.wheel', scroll ? 'scroll' : 'zoom'); } catch (_) {} }
 function sizeUISync(P) { const m = $('#popm'); if (m && m._size && m._render) m._render(); }
 function sizeMenu(anchor) {
   const P = curPlot();
@@ -20602,7 +20615,9 @@ function sizeMenu(anchor) {
       pmRow('Sütun', pmSeg([['auto', 'Otomatik'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], P.cols || 'auto', v => { P.cols = v; P.invalidate(); render(); })),
       pmRow('Genişlik (px)', num('cellW', 'otomatik')), pmRow('Yükseklik (px)', num('cellH', 'otomatik')),
       h('label', {class: 'pmchk', title: 'Açıkken herhangi bir alt grafiğin sağ alt köşesinden yapılan boyutlandırma tümüne uygulanır'}, h('input', {type: 'checkbox', checked: !!P.syncSize, onchange: e => { P.syncSize = e.target.checked; render(); }}), 'Köşeden boyutlandırma tüm grafiklere uygulansın'),
+      MVUI.coarse ? '' : pmRow('Taşınca tekerlek', pmSeg([['zoom', 'Yakınlaştır'], ['scroll', 'Kaydır']], P.wheelScroll ? 'scroll' : 'zoom', v => { wheelSet(v === 'scroll'); render(); })),
       h('div', {class: 'pmnote'}, `Şu an ${cols} sütun · ${P.axes.length} alt grafik` + (P.cellW && (P.cols || 'auto') === 'auto' ? ` · bu genişlikte panele ${fit} sütun sığıyor (ızgara ortalanır)` : '') + '. Otomatik sütunda genişlik verilince sığan kadar (en çok 4) yan yana dizilir.'),
+      MVUI.coarse ? '' : h('div', {class: 'pmnote'}, 'Taşınca tekerlek: grafikler ekrana sığmayınca geçerlidir. Alt+tekerlek her zaman kaydırır.'),
       h('div', {class: 'pmbtns'},
         h('button', {class: 'noic', title: 'Sütun, boyut ve eşzamanlı boyutlandırma ayarını yeni açılışlar için varsayılan yap', onclick: () => { layoutSave(P); toast('Varsayılan düzen kaydedildi'); }}, 'Varsayılan yap'),
         h('button', {class: 'noic', title: 'Otomatik sütun, otomatik boyut; alt grafiklerin tek tek boyutları da sıfırlanır', onclick: () => { P.cols = 'auto'; P.cellW = P.cellH = null; for (const a of P.axes) { a.hpx = null; a.wfrac = null; a.hw = 1; } P.invalidate(); render(); }}, 'Sıfırla'))];
@@ -20616,6 +20631,7 @@ function fitBar(el) {
 (function () {
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => {
     try { const o = JSON.parse(localStorage.getItem('mv.lg') || 'null'); if (o) for (const P of [S.plot, S.specPlot, S.xyPlot]) if (P) { P.lgSize = o.size; P.lgCorner = o.corner; P.lgFull = !!o.full; P.dtStyle = o.dt || 'mat'; P.curLine = !!o.cl; } } catch (_) {}
+    try { if (localStorage.getItem('mv.wheel') === 'scroll') wheelSet(true); } catch (_) {}
     fzLoad(); for (const P of [S.plot, S.specPlot, S.xyPlot, S.specView]) if (P) P.invalidate();
     try { const o = JSON.parse(localStorage.getItem('mv.layout') || 'null'); if (o && S.plot) { S.plot.cols = o.cols || 'auto'; S.plot.cellW = o.cellW || null; S.plot.cellH = o.cellH || null; S.plot.syncSize = !!o.sync; S.plot.invalidate(); } } catch (_) {}
     // araç satırları tek satır: önce yazılar gizlenir (compact), yetmezse sondan başlayarak "⋯" menüsüne; sayfa yakınlaştırması kapalı

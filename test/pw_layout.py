@@ -22,8 +22,25 @@ async def main():
         await pg.evaluate("""async()=>{ for(let k=0;k<7;k++){ const d=new Float64Array(500).map((_,i)=>Math.cos(i/(9+k))); const c=addDerived('alt_'+k,d,null); c.dtS=1/500; await addToNewAxes([c]); } }"""); await pg.wait_for_timeout(400)
         st = await pg.evaluate("(()=>{const v=S.plot.cv.parentElement; return {n:S.plot.axes.length, H:S.plot.H, Hv:S.plot.Hv, sh:v.scrollHeight, ch:v.clientHeight, cls:v.className, hs:S.plot.axes.map(a=>Math.round(a.rect.h))}})()"); print('kaydırma', st)
         assert st['n'] == 8 and st['H'] > st['Hv'] + 100 and st['sh'] > st['ch'] and 'scrolly' in st['cls'] and min(st['hs']) > 80
-        # tekerlek kaydırır, yakınlaştırmaz
+        # tekerlek yakınlaştırır; Düzen ▾ “Kaydır” seçilince grafiğin içinde kaydırır, eksen kenarında yine yakınlaştırır; Alt+tekerlek hep kaydırır
         x0 = await pg.evaluate("S.plot.axes[0].xlim.slice()"); r = await pg.evaluate("(()=>{const r=S.plot.cv.parentElement.getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2]})()")
+        ev = pg.evaluate; lim = "[S.plot.axes[0].xlim.join(), S.plot.axes[1].yAuto ? 'oto' : S.plot.axes[1].ylim.join(), S.plot.cv.parentElement.scrollTop].join('|')"
+        zp = lambda z: ev("z => { if (z === 'lg') { const l = document.querySelectorAll('.lgd')[1].getBoundingClientRect(); return [l.left + l.width / 2, l.top + l.height / 2]; } const a = S.plot.axes[1].rect, b = S.plot.cv.getBoundingClientRect(); return z === 'y' ? [b.left + a.x - 20, b.top + a.y + a.h / 2] : z === 'x' ? [b.left + a.x + a.w / 2, b.top + a.y + a.h + 3] : [b.left + a.x + a.w / 2, b.top + a.y + a.h / 2]; }", z)
+        async def wh(z, key=None, dy=-200):
+            a = (await ev(lim)).split('|'); await pg.mouse.move(*await zp(z))
+            if key: await pg.keyboard.down(key)
+            await pg.mouse.wheel(0, dy); await pg.wait_for_timeout(250)
+            if key: await pg.keyboard.up(key)
+            b2 = (await ev(lim)).split('|'); await ev("S.plot.cv.parentElement.scrollTop = 0; S.plot.fitAll()"); await pg.wait_for_timeout(120); return [u != v for u, v in zip(a, b2)]
+        for m, exp in ((False, {'plot': [1, 0, 0], 'y': [0, 1, 0], 'x': [1, 0, 0]}), (True, {'y': [0, 1, 0]})):
+            await ev("m => wheelSet(m)", m)
+            for z, x in exp.items(): q = await wh(z); print('tekerlek', m, z, q); assert q == [bool(v) for v in x], (m, z, q)
+            if not m: q = await wh('lg'); assert q == [True, False, False], ('lejant', q)
+            q = await wh('plot', 'Shift'); assert q[1] and not q[2], ('shift', q)
+            q = await wh('plot', 'Control'); assert q == [True, not m, False], ('ctrl', q)
+            q = await wh('plot', 'Alt', 300); assert q == [False, False, True], ('alt', q)
+        assert await ev("S.specPlot.wheelScroll && S.xyPlot.wheelScroll && localStorage.getItem('mv.wheel') === 'scroll'")
+        x0 = await ev("S.plot.axes[0].xlim.slice()")
         await pg.mouse.move(*r); await pg.mouse.wheel(0, 600); await pg.wait_for_timeout(300)
         sc = await pg.evaluate("S.plot.cv.parentElement.scrollTop"); x1 = await pg.evaluate("S.plot.axes[0].xlim.slice()"); print('scrollTop', sc); assert sc > 100 and x0 == x1
         # kaydırılmış konumda imleç doğru alt grafiği bulur
