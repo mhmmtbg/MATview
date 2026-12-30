@@ -65,7 +65,10 @@ input[type=color]{width:24px;height:20px;padding:0;border:1px solid var(--border
 #statsbar>.fxi>span.muted{min-width:0;max-width:34ch;overflow:hidden;text-overflow:ellipsis}
 #statsbar b{font-weight:600}
 #status{display:flex;gap:18px;padding:4px 12px;border-top:1px solid var(--border);background:var(--bg);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-#status span:last-child{margin-left:auto}
+#status #st3{margin-left:auto}
+#stNotes{border:none;background:none;color:var(--muted);font-size:12px;line-height:1.2;padding:0 4px;min-height:0;height:auto;white-space:nowrap}#stNotes:hover{color:var(--fg);text-decoration:underline}
+.ntw input{width:100%;margin-bottom:6px}.ntl{height:min(52vh,460px);overflow-y:auto;border:1px solid var(--border);border-radius:4px;margin-bottom:6px}.ntl>.note{padding:10px}
+.ntd{position:sticky;top:0;background:var(--hover);padding:3px 10px;font-size:12px;font-weight:600}.nti{display:flex;gap:10px;padding:5px 10px;border-bottom:1px solid var(--border);line-height:1.45;user-select:text}.nti time{color:var(--muted);font-variant-numeric:tabular-nums;flex:none}.nti span{flex:1;min-width:0;overflow-wrap:anywhere}.nti i{color:var(--muted);font-style:normal;flex:none}
 .rtabs{display:flex;border-bottom:1px solid var(--border)}
 .rtabs button{border:none;border-radius:0;background:none;padding:6px 2px 5px;border-bottom:2px solid transparent;color:var(--muted);flex:1;min-width:0;flex-direction:column;gap:1px;font-size:12px}
 .rtabs button.on{color:var(--fg);border-bottom-color:var(--accent);background:none}

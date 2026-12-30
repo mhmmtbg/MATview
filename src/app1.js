@@ -14,7 +14,33 @@ const S = {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // klavyesi olmayan ekranda kısayol notları gösterilmez: “(Ctrl+Z ile geri alınır)”, “(Delete)”, “(F5)” …
 const noKeys = s => MVUI.coarse && typeof s === 'string' ? s.replace(/\s*\((?:F\d{1,2}|(?:Ctrl|Shift|Alt)[+/][^)]*|Delete|Esc|X)\)/g, '') : s;
-function toast(msg, ms = 3500, act) { msg = noKeys(msg); const t = $('#toast'); t.replaceChildren(msg); if (act) t.append(' ', h('button', {class: 'tact', onclick: () => { t.classList.add('hidden'); act.fn(); }}, act.t)); t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms); }
+/* Bildirim geçmişi: ekranda kısa süre görünen her bildirim saatiyle tutulur (son 300; yalnız bu bilgisayarda, uygulama kapanınca da kalır).
+   Art arda aynı bildirim tek satırda sayılır. NTS.a: [{t: ilk an, l: son an, m, n}], en yeni sonda */
+const NT_MAX = 300, NTS = {a: null, tm: null, draw: null};
+function ntList() { if (!NTS.a) { NTS.a = []; try { const a = JSON.parse(localStorage.getItem('mv.notes') || '[]'); if (Array.isArray(a)) NTS.a = a.filter(q => q && typeof q.m === 'string' && isFinite(q.l)).slice(-NT_MAX); } catch (_) {} } return NTS.a; }
+function ntSave() { clearTimeout(NTS.tm); NTS.tm = null; try { localStorage.setItem('mv.notes', JSON.stringify(ntList())); } catch (_) {} }
+function ntAdd(m) {
+  m = String(m == null ? '' : m).trim(); if (!m) return; const A = ntList(), z = A[A.length - 1], now = Date.now();
+  if (z && z.m === m && now - z.l < 60000) { z.n = (z.n || 1) + 1; z.l = now; } else { A.push({t: now, l: now, m: m.slice(0, 2000), n: 1}); if (A.length > NT_MAX) A.splice(0, A.length - NT_MAX); }
+  if (!NTS.tm) NTS.tm = setTimeout(ntSave, 500); if (NTS.draw) NTS.draw();
+}
+function ntDialog() {
+  const p2 = v => String(v).padStart(2, '0'), day = d => `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}`, clk = d => `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  const q = h('input', {type: 'search', placeholder: 'Bildirimlerde ara…', 'aria-label': 'Bildirimlerde ara'}), box = h('div', {class: 'ntl'});
+  const low = s => s.toLocaleLowerCase('tr'), sel = () => { const s = low(q.value.trim()); return ntList().filter(z => !s || low(z.m).includes(s)).reverse(); };
+  const draw = () => {
+    if (!box.isConnected && NTS.draw === draw && box._on) { NTS.draw = null; return; } const L = sel(), out = []; let g = '';
+    for (const z of L) { const d = new Date(z.l), k = day(d); if (k !== g) { g = k; out.push(h('div', {class: 'ntd'}, k === day(new Date()) ? 'Bugün' : k)); } out.push(h('div', {class: 'nti'}, h('time', null, clk(d)), h('span', null, z.m), z.n > 1 ? h('i', {title: `${z.n} kez`}, '×' + z.n) : null)); }
+    box.replaceChildren(...(out.length ? out : [h('div', {class: 'note'}, q.value.trim() ? 'Aramaya uyan bildirim yok.' : 'Henüz bildirim yok.')]));
+  };
+  q.oninput = draw; draw();
+  const copy = async () => { const s = sel().map(z => `${day(new Date(z.l))} ${clk(new Date(z.l))}\t${z.m}${z.n > 1 ? ` (×${z.n})` : ''}`).join('\n'); try { await navigator.clipboard.writeText(s); toast('Bildirimler panoya kopyalandı'); } catch (_) { toast('Kopyalanamadı'); } };
+  modal('Bildirim geçmişi', h('div', {class: 'ntw'}, q, box, h('div', {class: 'note'}, `Son ${NT_MAX} bildirim yalnız bu cihazda tutulur. Dosya ve kanal adları geçebilir; paylaşmadan önce bakın.`)),
+    [{t: 'Kopyala', noic: true, fn: () => { copy(); return false; }}, {t: 'Temizle', noic: true, fn: () => { NTS.a = []; ntSave(); draw(); return false; }}, {t: 'Kapat', primary: true}]);
+  box._on = true; NTS.draw = draw;
+}
+window.addEventListener('pagehide', () => { if (NTS.tm) ntSave(); });
+function toast(msg, ms = 3500, act) { msg = noKeys(msg); ntAdd(msg); const t = $('#toast'); t.replaceChildren(msg); if (act) t.append(' ', h('button', {class: 'tact', onclick: () => { t.classList.add('hidden'); act.fn(); }}, act.t)); t.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms); }
 function errHint(m) { m = String(m || ''); if (/memory|bellek|allocation|array length/i.test(m)) return ' — Bellek yetmedi: Ayarlar ▸ Belleği boşalt ile kullanılmayan kanalları atıp tekrar deneyin.'; if (/not a valid|geçersiz|unsupported|desteklen/i.test(m)) return ' — Dosya biçimi tanınmadı: .mat (v5/v7.3), .unv ya da Excel çerçeveli binary olmalı.'; return ' — Sorun sürerse dosyayı yeniden açın.'; }
 /* Uzun işler: ilerleme penceresi ve İptal. İptal düğmesi her işte (yarım saniyeden uzun sürerse) görünür; Esc de iptal eder.
    İptal edilince: ilerleme bildirimi (prog) Cancelled fırlatır, DSP işçisi ve kayıtlı iptal kancaları (onCancel) durdurulur.

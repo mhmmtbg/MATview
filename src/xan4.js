@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.08', d: 'Bildirim geçmişi', items: [
+    'Ekranda kısa süre görünen bildirimler artık saatiyle tutulur: sağ alttaki “Bildirimler” ya da Ayarlar ▾ › Bildirim geçmişi. Arama, panoya kopyalama ve temizleme var; art arda aynı bildirim tek satırda sayılır (×3)',
+    'Son 300 bildirim uygulama kapanınca da kalır ve yalnız bu cihazda saklanır'
+  ]},
   {v: '3.07', d: '.fig çizgileri: “x artan olmalı” hatası', items: [
     'Figür › Kanal olarak aç: X ekseninde tekrar eden (single / yuvarlanmış zaman), boş (NaN) ya da tek tük geri giden değer olan çizgiler artık reddedilmez. Eşit aralıklı zamanda örnekler olduğu gibi kalır; yapılan düzeltme bildirimde yazar',
     'Sağdan sola çizilmiş çizgiler çevrilir; NaN ile bölünmüş çizgide boşluk korunur; X geri dönüyorsa (üst üste kayıtlar, çevrim eğrisi) her parça ayrı kanal olur. Aktarılamayan çizginin nedeni bildirilir'
