@@ -52,6 +52,10 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.07', d: '.fig çizgileri: “x artan olmalı” hatası', items: [
+    'Figür › Kanal olarak aç: X ekseninde tekrar eden (single / yuvarlanmış zaman), boş (NaN) ya da tek tük geri giden değer olan çizgiler artık reddedilmez. Eşit aralıklı zamanda örnekler olduğu gibi kalır; yapılan düzeltme bildirimde yazar',
+    'Sağdan sola çizilmiş çizgiler çevrilir; NaN ile bölünmüş çizgide boşluk korunur; X geri dönüyorsa (üst üste kayıtlar, çevrim eğrisi) her parça ayrı kanal olur. Aktarılamayan çizginin nedeni bildirilir'
+  ]},
   {v: '3.06', d: 'Alt grafikler taşınca da tekerlekle yakınlaştırma', items: [
     'Alt grafikler ekrandan taştığında fare tekerleği artık az grafikteki gibi çalışır: grafikte X, Shift ile Y, Ctrl ile ikisi, eksen kenarında yalnız o eksen (önceden yalnız sayfa kayıyordu). Zaman, Spektrum ve Dağılım grafiklerinde geçerli',
     'Sayfayı kaydırmak için Alt+tekerlek ya da sağdaki kaydırma çubuğu kullanılır. Eski davranışı isteyen Düzen ▾ › Taşınca tekerlek: Kaydır seçebilir; o zaman da Y ekseni kenarında yakınlaştırma çalışır',

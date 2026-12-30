@@ -60,4 +60,4 @@ async def main():
         if errs: print(errs); FAIL.append('js')
         if FAIL: print('fig: BAŞARISIZ', FAIL); sys.exit(1)
         print('fig: OK')
-asyncio.run(main())
+if __name__ == '__main__': asyncio.run(main())

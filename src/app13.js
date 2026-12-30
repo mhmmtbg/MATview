@@ -606,12 +606,12 @@ function hgsFigure(root) {
   const fpos = HGS.num(P(fig, 'Position')) || [0, 0, 560, 420];
   const lineOf = (o, t) => {
     let y = HGS.num(P(o, 'YData')); if (!y || !y.length) return null; y = Float64Array.from(y);
-    let x = HGS.num(P(o, 'XData')); x = x && x.length === y.length ? Float64Array.from(x) : null;
+    let x = HGS.num(P(o, 'XData')); const xNo = !!P(o, 'XData') && !(x && x.length === y.length); x = x && x.length === y.length ? Float64Array.from(x) : null;
     const ls = HGS.chr(P(o, 'LineStyle')) || (/scatter/i.test(t) ? 'none' : '-'), mk = HGS.chr(P(o, 'Marker')) || (/scatter/i.test(t) ? 'o' : 'none');
     const lw = (HGS.num(P(o, 'LineWidth')) || [0.5])[0], col = HGS.hex(P(o, 'Color')) || HGS.hex(P(o, 'MarkerFaceColor')) || HGS.hex(P(o, 'CData')) || HGS.hex(P(o, 'MarkerEdgeColor'));
     const mfc = HGS.hex(P(o, 'MarkerFaceColor'));
     const dash = {'--': [6, 4], ':': [2, 3], '-.': [6, 3, 2, 3]}[ls] || null;
-    return {x, y, color: (mk !== 'none' && ls === 'none' && mfc) ? mfc : col, lw: Math.max(1, lw * 1.33), dash, marker: mk !== 'none' ? mk : null, ms: (HGS.num(P(o, 'MarkerSize')) || [6])[0], noLine: ls === 'none', name: HGS.chr(P(o, 'DisplayName')) || ''};
+    return {x, y, xNo, color: (mk !== 'none' && ls === 'none' && mfc) ? mfc : col, lw: Math.max(1, lw * 1.33), dash, marker: mk !== 'none' ? mk : null, ms: (HGS.num(P(o, 'MarkerSize')) || [6])[0], noLine: ls === 'none', name: HGS.chr(P(o, 'DisplayName')) || ''};
   };
   const collect = (o, arr) => { for (const k of HGS.kids(o)) { const t = HGS.type(k);
     if (t === 'line' || /scatter|lineseries|stairseries|errorbarseries|stemseries|areaseries/i.test(t)) { const tr = lineOf(k, t); if (tr) { arr.push(tr); out.nLines++; } }
@@ -731,26 +731,74 @@ function renderFigure() {
   root.append(bar, grid);
   figBuild(grid, f, ps => { CODE.figPlots = ps; });
 }
-// figürdeki çizgileri Zaman sekmesine kanal olarak aktar: x artan ise zaman ekseni; düzensizse düzenli ızgaraya doğrusal aradeğerlenir
+// Figür çizgisinin X'ini zaman eksenine çevirir. MATLAB figürlerinde X her zaman kesin artan değildir: tek duyarlıklı (single) ya da
+// yuvarlanmış zamanda ardışık örnekler aynı değere düşer, NaN çizgiyi böler, tek tük damga geri gider, çizgi sağdan sola çizilmiş olabilir.
+// Döner: {parts: [{y, t0, dt, n}], notes: [...]} ya da {err}
+function figXY(x, y) {
+  const notes = [], n0 = y.length; let n = 0, br = false, gap = false, X = new Float64Array(n0), Y = new Float64Array(n0), B = new Uint8Array(n0);   // B: bu noktadan önce çizgi kopuk (X = NaN)
+  for (let i = 0; i < n0; i++) { if (!isFinite(x[i])) { br = n > 0; continue; } X[n] = x[i]; Y[n] = y[i]; if (br) { B[n] = 1; gap = true; br = false; } n++; }
+  if (n < n0) notes.push('X\'i boş noktalar atlandı');
+  X = X.subarray(0, n); Y = Y.subarray(0, n); B = B.subarray(0, n); if (n < 2) return {err: 'tek nokta'};
+  let up = 0, dn = 0, lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { if (X[i] < lo) lo = X[i]; if (X[i] > hi) hi = X[i]; if (i) { if (X[i] > X[i - 1]) up++; else if (X[i] < X[i - 1]) dn++; } }
+  if (!(hi > lo)) return {err: 'dikey çizgi (X hep aynı)'};
+  if (dn > up) { X.reverse(); Y.reverse(); const b = new Uint8Array(n); for (let i = 1; i < n; i++) if (B[i]) b[n - i] = 1; B = b; [up, dn] = [dn, up]; if (!dn) notes.push('sağdan sola çizilmiş çizgi ters çevrildi'); }
+  const pick = K => { const m = K.length, x2 = new Float64Array(m), y2 = new Float64Array(m), b2 = new Uint8Array(m); let q = 0; for (let k = 0; k < m; k++) { x2[k] = X[K[k]]; y2[k] = Y[K[k]]; if (gap) { for (; q <= K[k]; q++) if (B[q]) b2[k] = 1; if (k === 0) b2[0] = 0; } } X = x2; Y = y2; B = b2; n = m; };
+  if (dn) {
+    let mx = X[0], back = 0; for (let i = 1; i < n; i++) { if (X[i] > mx) mx = X[i]; else if (mx - X[i] > back) back = mx - X[i]; }
+    if (back <= 1e-3 * (hi - lo) && !gap) { const K = new Uint32Array(n); for (let i = 0; i < n; i++) K[i] = i; K.sort((a, b) => X[a] - X[b] || a - b); pick(K); notes.push('sırası karışık X değerleri sıralandı'); }
+    else {
+      // azalmayan en uzun alt dizi: tek tük geri giden / fırlayan damgalar dışarıda kalır
+      const T = new Uint32Array(n), pr = new Int32Array(n); let L = 0;
+      for (let i = 0; i < n; i++) { let a = 0, b = L; while (a < b) { const m = (a + b) >> 1; if (X[T[m]] <= X[i]) a = m + 1; else b = m; } pr[i] = a ? T[a - 1] : -1; T[a] = i; if (a === L) L++; }
+      if (L >= 0.95 * n) { const K = new Uint32Array(L); for (let k = L - 1, i = T[L - 1]; k >= 0; k--) { K[k] = i; i = pr[i]; } notes.push(`X'i geri giden ${n - L} nokta atlandı`); pick(K); }
+      else {
+        // X gerçekten geri dönüyor (üst üste kayıtlar, çevrim eğrisi): her tek yönlü parça ayrı kanal
+        const S2 = []; let a = 0, dir = 0; for (let i = 1; i <= n; i++) { const d = i < n ? Math.sign(X[i] - X[i - 1]) : 0; if (i === n || (d && dir && d !== dir)) { S2.push([a, i]); a = i < n && Math.abs(X[i] - X[i - 1]) > 0.5 * (hi - lo) ? i : i - 1; dir = i < n && a === i - 1 ? d : 0; } else if (d) dir = d; }
+        const ok = S2.filter(q => q[1] - q[0] >= 10); let cov = 0; for (const q of ok) cov += q[1] - q[0]; if (!ok.length || ok.length > 50 || cov < 0.9 * n) return {err: 'X ileri geri gidiyor, zamana çevrilemez'};
+        const parts = [], x0 = X, y0 = Y, b0 = B; for (const [u, v] of ok) { const xs = x0.slice(u, v), ys = y0.slice(u, v); for (let i = 1; i < v - u; i++) if (b0[u + i]) xs[i] = NaN; const r = figXY(xs, ys); if (r.parts) parts.push(...r.parts); }
+        return parts.length ? {parts, notes: [...notes, `X geri döndüğü için ${parts.length} parçaya ayrıldı`]} : {err: 'X ileri geri gidiyor, zamana çevrilemez'};
+      }
+    }
+  }
+  // buradan sonra X azalmaz; eşit değerler olabilir
+  const df = new Float64Array(n - 1); let nd = 0, q = Infinity, stair = true; for (let i = 1; i < n; i++) { const d = X[i] - X[i - 1]; if (d > 0) { df[nd++] = d; if (d < q) q = d; if (Y[i] !== Y[i - 1]) stair = false; } }
+  const dup = n - 1 - nd, dt0 = df.subarray(0, nd).sort()[nd >> 1], out = (y, dt) => ({parts: [{y, t0: X[0], dt, n: y.length}], notes});
+  if (!dup && !gap) { let mx = 0; for (let i = 0; i < n; i++) mx = Math.max(mx, Math.abs(X[i] - (X[0] + i * dt0))); if (mx <= 0.01 * dt0) return out(Y, dt0); }
+  const many = dup > 0.1 * n && !stair; let f32 = true; for (let i = 0; i < n; i++) if (Math.fround(X[i]) !== X[i]) { f32 = false; break; }
+  if ((many || f32) && !gap && n > 2) {   // yuvarlanmış eşit aralıklı zaman: örnekler olduğu gibi kalır, adım doğru uydurmayla bulunur
+    const qq = Math.max(many ? q : 0, f32 ? Math.pow(2, Math.floor(Math.log2(Math.max(Math.abs(lo), Math.abs(hi)))) - 23) : 0), m = (n - 1) / 2; let sx = 0, sxy = 0, sjj = 0;
+    for (let i = 0; i < n; i++) sx += X[i] - X[0]; sx /= n; for (let i = 0; i < n; i++) { sxy += (i - m) * (X[i] - X[0] - sx); sjj += (i - m) * (i - m); } const b = sxy / sjj; let mx = 0;
+    for (let i = 0; i < n; i++) mx = Math.max(mx, Math.abs(X[i] - X[0] - sx - (i - m) * b)); if (b > 0 && mx <= Math.max(0.76 * qq, 0.01 * b)) { if (dup) notes.push('tekrar eden X değerleri eşit aralığa yayıldı'); return out(Y, b); }
+  }
+  if (many) {   // eşit aralıklı değil: aynı damgalı örnekler bir sonraki damgaya kadar yayılır
+    const Z = Float64Array.from(X); for (let i = 0; i < n;) { let e = i + 1; while (e < n && X[e] === X[i]) e++; const w = e < n && !B[e] ? Math.min(X[e] - X[i], dt0 * 4) : dt0; for (let k = i + 1; k < e; k++) Z[k] = X[i] + w * (k - i) / (e - i); i = e; }
+    for (let i = 1; i < n; i++) if (Z[i] < Z[i - 1]) Z[i] = Z[i - 1]; X = Z; notes.push('tekrar eden X değerleri aralarına yayıldı');
+  } else if (dup) notes.push('tekrar eden X değerleri birleştirildi');
+  nd = 0; for (let i = 1; i < n; i++) if (X[i] > X[i - 1]) df[nd++] = X[i] - X[i - 1]; let dt = df.subarray(0, nd).sort()[nd >> 1];
+  const cap = Math.min(2e7, Math.max(5e6, 20 * n)), W = X[n - 1] - X[0]; if (W / dt > cap - 1) { dt = W / (cap - 1); notes.push('çok seyrek aralıklı X için adım büyütüldü'); }
+  const N = Math.floor(W / dt + 1e-9) + 1, D = new Float64Array(N); let j = 0;
+  for (let i = 0; i < N; i++) { const tt = X[0] + i * dt; while (j < n - 1 && X[j + 1] <= tt + 1e-6 * dt) j++; if (j >= n - 1 || tt <= X[j]) D[i] = Y[j]; else if (B[j + 1]) D[i] = NaN; else { const fr = (tt - X[j]) / (X[j + 1] - X[j]); D[i] = Y[j] * (1 - fr) + Y[j + 1] * fr; } }
+  return out(D, dt);
+}
+// figürdeki çizgileri Zaman sekmesine kanal olarak aktar: X zaman ekseni olur; düzensizse düzenli ızgaraya doğrusal aradeğerlenir
 function figToChannels(f) {
   const file = {id: 'f' + (importFile.seq++), name: (String(f.id).match(/\.fig$/i) ? f.id : 'Figür ' + f.id) + ' · çizgiler', table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
-  let skip = 0, minDt = Infinity, maxN = 0; const used = new Set();
+  let minDt = Infinity, maxN = 0, nl = 0; const used = new Set(), skip = new Map(), fix = new Map(), add = (M, k) => M.set(k, (M.get(k) || 0) + 1);
   f.axes.forEach((ax, ai) => ax.traces.forEach((t, k) => {
-    if (!t.y || t.noLeg || ['image', 'surf', 'patch', 'quads', 'text', 'ref'].includes(t.kind)) return; const y = t.y, n = y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; }
-    if (n < 2) { skip++; return; } let inc = true; for (let j = 1; j < n; j++) if (!(x[j] > x[j - 1])) { inc = false; break; } if (!inc) { skip++; return; }
-    const d = []; for (let j = 1; j < n; j++) d.push(x[j] - x[j - 1]); d.sort((a, b) => a - b); const dt = d[d.length >> 1];
-    let mx = 0; for (let j = 0; j < n; j++) mx = Math.max(mx, Math.abs(x[j] - (x[0] + j * dt))); const uni = mx <= 0.01 * dt;
-    const N = uni ? n : Math.min(2e7, Math.floor((x[n - 1] - x[0]) / dt + 1e-9) + 1); let data = y;
-    if (!uni) { data = new Float64Array(N); let j = 0; for (let i = 0; i < N; i++) { const tt = x[0] + i * dt; while (j < n - 2 && x[j + 1] < tt) j++; const fr = Math.max(0, Math.min(1, (tt - x[j]) / (x[j + 1] - x[j]))); data[i] = y[j] * (1 - fr) + y[j + 1] * fr; } }
-    let nm = t.name || ((ax.ylabel || 'çizgi') + ' ' + (k + 1)); while (used.has(nm)) nm += '′'; used.add(nm);
-    const dev = ax.title || (f.axes.length > 1 ? 'Eksen ' + (ai + 1) : 'Figür'), dd = data;
-    const ch = new Channel({name: nm, rest: nm, base: nm, comp: '', dev, kind: 'other', n: N, file, label: nm, varIdx: -1, unit: '', tbl: true, binLoad: async () => dd});
-    ch.dtS = dt; ch.t0 = x[0]; ch.spp = 1; ch.Tpkt = dt; file.channels.push(ch); minDt = Math.min(minDt, dt); maxN = Math.max(maxN, N);
+    if (!t.y || t.noLeg || ['image', 'surf', 'patch', 'quads', 'text', 'ref'].includes(t.kind)) return; const n = t.y.length; let x = t.x; if (!x) { x = new Float64Array(n); for (let j = 0; j < n; j++) x[j] = j + 1; if (t.xNo) add(fix, 'X okunamadı, örnek sırası kullanıldı'); }
+    const r = figXY(x, t.y); if (r.err) { add(skip, r.err); return; } nl++; for (const q of r.notes) add(fix, q);
+    r.parts.forEach((q, pi) => {
+      let nm = (t.name || ((ax.ylabel || 'çizgi') + ' ' + (k + 1))) + (r.parts.length > 1 ? ` (${pi + 1})` : ''); while (used.has(nm)) nm += '′'; used.add(nm);
+      const dev = ax.title || (f.axes.length > 1 ? 'Eksen ' + (ai + 1) : 'Figür'), dd = q.y;
+      const ch = new Channel({name: nm, rest: nm, base: nm, comp: '', dev, kind: 'other', n: q.n, file, label: nm, varIdx: -1, unit: '', tbl: true, binLoad: async () => dd});
+      ch.dtS = q.dt; ch.t0 = q.t0; ch.spp = 1; ch.Tpkt = q.dt; file.channels.push(ch); minDt = Math.min(minDt, q.dt); maxN = Math.max(maxN, q.n);
+    });
   }));
-  if (!file.channels.length) return toast('Aktarılabilecek çizgi yok (x değerleri artan olmalı)');
+  const lst = M => [...M].map(([k, c]) => `${k}: ${c} çizgi`).join(' · ');
+  if (!file.channels.length) return toast('Aktarılabilecek çizgi yok' + (skip.size ? ' — ' + lst(skip) : ''), 7000);
   file.Tpkt = minDt; file.baseFs = 1 / minDt; file.baseN = maxN;
   S.files.push(file); S.fopen.add(file.id); for (const g of new Set(file.channels.map(c => c.dev))) S.open.add(file.id + '/' + g); renderChips(); renderTree();
-  toast(`${file.channels.length} çizgi kanal olarak açıldı (Zaman sekmesi, soldaki listede)` + (skip ? ` · ${skip} çizgi atlandı (x artan değil / tek nokta)` : ''), 7000);
+  toast(`${nl} çizgi kanal olarak açıldı (Zaman sekmesi, soldaki listede)` + (fix.size ? ` · ${lst(fix)}` : '') + (skip.size ? ` · Atlanan — ${lst(skip)}` : ''), fix.size || skip.size ? 10000 : 7000);
 }
 function figPng(f) {
   const cells = [...document.querySelectorAll('#v-fig .figcell canvas')]; if (!cells.length) return;
