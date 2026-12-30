@@ -9,7 +9,7 @@ async function unvOpen(file) {
     const funcs = UNV.parseBytes(new Uint8Array(await file.arrayBuffer()), file.name);
     if (funcs.warn && funcs.warn.length) toast(funcs.warn.join(' · '), 9000);
     if (!funcs.length) throw new Error(funcs.bin58 ? 'İkili UNV (58b) veri kümesi okunamadı.' : 'Dosyada dataset 58 bulunamadı.');
-    const f = {id: 'f' + (importFile.seq++), name: file.name, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, gcache: {}, baseN: 0, unv: true, funcs};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, gcache: {}, baseN: 0, unv: true, funcs};
     funcs.forEach((u, k) => {
       const idx = k + 1, nm = UNV.chanName(u, idx), dev = UNV.FUNC_TYPE[u.func_type] || ('Tip ' + u.func_type);
       const mk = (name, y, unit, sub) => {
@@ -192,12 +192,12 @@ async function lvDetect() {
 async function lvSpectra() {
   if (!S.levels || !S.levels.segs.length) { await lvDetect(); if (!S.levels || !S.levels.segs.length) return; }
   await busy('Seviye başına spektrum…', async () => {
-    const {ch, a, segs, prof} = S.levels, o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: 'psd', maxSeg: 4000}, ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(x => P.removeAxes(x));
+    const {ch, a, segs, prof} = S.levels, o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: 'psd'}, ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(x => P.removeAxes(x));
     const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ch.name + ' — seviye başına PSD'}); sa.isDb = ys === 'db'; const ku = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
     sa.ylabel = ys === 'db' ? `PSD (dB re 1 ${ku}²/Hz)` : `PSD (${ku}²/Hz)`; sa.xlabel = 'Frekans (Hz)';
     const lv = [...new Set(segs.map(s => s.level))].sort((p, q) => p - q), col = L => SUBPAL[lv.indexOf(L) % SUBPAL.length];
     for (const s of segs) {
-      const seg = DSP.segment(ch.data, ch.del, a + s.i0, a + s.i1); if (seg.length < 256) continue; const r = DSP.welch(seg, ch.fs, o);
+      const sg = anaSeg(ch, a + s.i0, a + s.i1), seg = sg.x; if (seg.length < 256) continue; const r = await DSPW.run('welch', [seg, sg.fs, Object.assign({}, o, {bad: sg.bad})]);
       const y = ys === 'db' ? r.y.map(v => 10 * Math.log10(v + 1e-300)) : r.y;
       sa.traces.push({kind: 'xy', x: r.f, y, label: `${lvTxt(s.level)}  (${s.t0.toFixed(1)}–${s.t1.toFixed(1)} s)`, color: col(s.level), width: 1, visible: true, raw: r.y, scale: 'psd', df: r.df, srcKind: ch.kind, level: s.level});
     }

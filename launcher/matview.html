@@ -3085,19 +3085,22 @@ const DSP = (() => {
     const w = window(opt.win || 'hann', nfft);
     let s1 = 0, s2 = 0; for (let i = 0; i < nfft; i++) { s1 += w[i]; s2 += w[i] * w[i]; }
     let hop = Math.max(1, Math.round(nfft * (1 - (opt.overlap ?? 0.5))));
-    const maxSeg = opt.maxSeg || 4000;
+    const maxSeg = opt.maxSeg || Infinity;   // varsayılan: verinin tamamı kullanılır
     if ((x.length - nfft) / hop + 1 > maxSeg) hop = Math.ceil((x.length - nfft) / (maxSeg - 1));
     const nb = Math.floor(nfft / 2) + 1, acc = new Float64Array(nb), last = nfft % 2 === 0 ? nb - 1 : -1;
     const re = new Float64Array(nfft), im = new Float64Array(nfft);
     let nseg = 0;
+    const bad = opt.bad && opt.bad.length === x.length ? opt.bad : null, lim = 0.1 * nfft; let skipped = 0, forced = false;   // bad: doldurulan örnekler; %10'dan fazlası dolgu olan bölüt ortalamaya girmez
+    for (let pass = 0; pass < 2 && !nseg; pass++) { if (pass) { if (!skipped) break; forced = true; skipped = 0; }
     for (let st = 0; st + nfft <= x.length; st += hop) {
+      if (bad && !pass) { let c = 0; for (let i = st; i < st + nfft; i++) c += bad[i]; if (c > lim) { skipped++; continue; } }
       let mean = 0;
       if (opt.detrend !== 'none') { for (let i = 0; i < nfft; i++) mean += x[st + i]; mean /= nfft; }
       for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
       F(re, im, false);
       for (let k = 0; k < nb; k++) acc[k] += re[k] * re[k] + im[k] * im[k];
       nseg++;
-    }
+    } }
     if (!nseg) { // veri nfft'den kısa
       for (let i = 0; i < nfft; i++) { re[i] = (i < x.length ? x[i] : 0) * w[i]; im[i] = 0; }
       F(re, im, false); for (let k = 0; k < nb; k++) acc[k] = re[k] * re[k] + im[k] * im[k]; nseg = 1;
@@ -3114,7 +3117,7 @@ const DSP = (() => {
     // Doğruluk bilgileri: ENBW, etkin ortalama sayısı ve serbestlik derecesi (Welch, örtüşmeli pencere korelasyonu ile)
     const enbw = fs * s2 / (s1 * s1); let K = nseg, ro = 0;
     if (nseg > 1) { let wa = 0; for (let m = 1; m * hop < nfft; m++) { let c = 0; for (let i = 0; i + m * hop < nfft; i++) c += w[i] * w[i + m * hop]; const r = c / s2; if (r < 1e-6) break; wa += 2 * r * r * (1 - m / nseg); } ro = wa; K = nseg / (1 + wa); }
-    return {f, y, nseg, nfft, df: fs / nfft, enbw, keff: K, dof: 2 * K, hop, s1, s2};
+    return {f, y, nseg, nfft, df: fs / nfft, enbw, keff: K, dof: 2 * K, hop, s1, s2, skipped, forced, used: Math.min(1, nseg * Math.min(hop, nfft) / x.length + (nseg ? (nfft - Math.min(hop, nfft)) / x.length : 0))};
   }
   // Ki-kare kuantili (Wilson–Hilferty) ve Welch PSD için %güven aralığı çarpanları [alt, üst]
   function chi2q(p, k) { const z = normQ(p), a = 2 / (9 * k); return k * Math.pow(1 - a + z * Math.sqrt(a), 3); }
@@ -3138,12 +3141,17 @@ const DSP = (() => {
     const nf = Math.max(1, Math.floor((x.length - nfft) / hop) + 1), nb = nfft / 2 + 1;
     const z = new Float32Array(nf * nb);
     const re = new Float64Array(nfft), im = new Float64Array(nfft);
+    // kare adımı pencereden uzunsa (uzun kayıt) aradaki veri atlanmaz: karedeki tüm bölütlerin gücü ortalanır
+    const sub = Math.max(1, Math.round(hop / nfft)), pw = new Float64Array(nb);
     for (let fI = 0; fI < nf; fI++) {
-      const st = fI * hop; let mean = 0;
-      for (let i = 0; i < nfft; i++) mean += x[st + i]; mean /= nfft;
-      for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
-      fft(re, im, false);
-      for (let k = 0; k < nb; k++) z[fI * nb + k] = 10 * Math.log10((re[k] * re[k] + im[k] * im[k]) / (fs * s2) + 1e-30);
+      pw.fill(0); let c = 0;
+      for (let q = 0; q < sub; q++) {
+        const st = fI * hop + Math.floor(q * hop / sub); if (st + nfft > x.length && q) break; let mean = 0; c++;
+        for (let i = 0; i < nfft; i++) mean += x[st + i]; mean /= nfft;
+        for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
+        fft(re, im, false); for (let k = 0; k < nb; k++) pw[k] += re[k] * re[k] + im[k] * im[k];
+      }
+      for (let k = 0; k < nb; k++) z[fI * nb + k] = 10 * Math.log10(pw[k] / c / (fs * s2) + 1e-30);
     }
     return {z, nf, nb, hop, nfft, df: fs / nfft, dt: hop / fs, tStart: (nfft / 2) / fs};
   }
@@ -3414,14 +3422,14 @@ const DSP = (() => {
     return o;
   }
   function stats(x, del, i0, i1) {
-    let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0;
+    let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0, c = NaN;   // c: ilk değer; toplamlar ondan farkla alınır (büyük ofsette std kaybolmaz)
     for (let i = i0; i < i1; i++) {
       if (del && del[i]) { nd++; continue; }
       const v = x[i]; if (!isFinite(v)) continue;
-      n++; s += v; s2 += v * v; if (v < mn) mn = v; if (v > mx) mx = v;
+      if (!n) c = v; n++; const u = v - c; s += u; s2 += u * u; if (v < mn) mn = v; if (v > mx) mx = v;
     }
-    const mean = n ? s / n : NaN, rms = n ? Math.sqrt(s2 / n) : NaN;
-    const std = n > 1 ? Math.sqrt(Math.max(0, (s2 - n * mean * mean) / (n - 1))) : NaN;
+    const du = n ? s / n : NaN, mean = c + du, vr = n ? Math.max(0, s2 / n - du * du) : NaN, rms = n ? Math.sqrt(vr + mean * mean) : NaN;
+    const std = n > 1 ? Math.sqrt(vr * n / (n - 1)) : NaN;
     return {n, mean, rms, std, min: mn, max: mx, p2p: mx - mn, deleted: nd};
   }
   // opt.float: 32-bit IEEE kayan nokta (değerler ölçeklenmeden; ör. Pa), aksi hâlde 16-bit PCM (−1…1)
@@ -3844,7 +3852,7 @@ const DSP = (() => {
   function octaveBands(x, fs, opt) {
     const frac = opt.frac || 3, fmin = opt.fmin || 20, fmax = Math.min(opt.fmax || fs / 2.5, fs / 2.2), ref = opt.ref || 1;
     const nfft = Math.min(131072, Math.max(1024, nextPow2(Math.ceil(fs / (fmin * (frac === 3 ? 0.06 : 0.12))))));
-    const ps = welch(x, fs, {nfft, overlap: opt.overlap ?? 0.5, win: opt.win || 'hann', scale: 'psd', maxSeg: 3000});
+    const ps = welch(x, fs, {nfft, overlap: opt.overlap ?? 0.5, win: opt.win || 'hann', scale: 'psd', bad: opt.bad});
     const df = ps.df, fc = [], L = [], P = [], step = frac === 3 ? 0.1 : 0.3, half = frac === 3 ? 0.05 : 0.15, W = opt.weight || 'Z';
     for (let n = -40; n <= 20; n++) {
       const c = 1000 * 10 ** (n * step), lo = c * 10 ** -half, hi = c * 10 ** half; if (hi < fmin * 0.999 || lo > fmax) continue;
@@ -3853,7 +3861,7 @@ const DSP = (() => {
       fc.push(c); P.push(pw); L.push(10 * Math.log10(pw / (ref * ref) + 1e-300));
     }
     let tot = 0; for (const p of P) tot += p;
-    return {fc: Float64Array.from(fc), L: Float64Array.from(L), power: Float64Array.from(P), overall: 10 * Math.log10(tot / (ref * ref) + 1e-300), nfft, df};
+    return {fc: Float64Array.from(fc), L: Float64Array.from(L), power: Float64Array.from(P), overall: 10 * Math.log10(tot / (ref * ref) + 1e-300), nfft, df, skipped: ps.skipped, forced: ps.forced};
   }
 
   // ---- SRS: Smallwood rampa-değişmez dijital süzgeç, mutlak ivme yanıtı (SDOF) ----
@@ -3876,23 +3884,26 @@ const DSP = (() => {
   // ---- FRF: H1, H2, koherans (x = giriş, y = çıkış) ----
   function frf(x, y, fs, opt) {
     const n0 = Math.min(x.length, y.length), nfft = Math.min(opt.nfft, nextPow2(n0)), w = window(opt.win || 'hann', nfft), nb = nfft / 2 + 1;
-    let hop = Math.max(1, Math.round(nfft * (1 - (opt.overlap ?? 0.5)))); const maxSeg = opt.maxSeg || 4000; if ((n0 - nfft) / hop + 1 > maxSeg) hop = Math.ceil((n0 - nfft) / (maxSeg - 1));
+    let hop = Math.max(1, Math.round(nfft * (1 - (opt.overlap ?? 0.5)))); const maxSeg = opt.maxSeg || Infinity; if ((n0 - nfft) / hop + 1 > maxSeg) hop = Math.ceil((n0 - nfft) / (maxSeg - 1));
     const Sxx = new Float64Array(nb), Syy = new Float64Array(nb), Sr = new Float64Array(nb), Si = new Float64Array(nb);
     const ar = new Float64Array(nfft), ai = new Float64Array(nfft), br = new Float64Array(nfft), bi = new Float64Array(nfft); let nseg = 0;
+    const bad = opt.bad && opt.bad.length === n0 ? opt.bad : null, lim = 0.1 * nfft; let skipped = 0, forced = false;   // bad: doldurulan örnekler; %10'dan fazlası dolgu olan bölüt ortalamaya girmez
+    for (let pass = 0; pass < 2 && !nseg; pass++) { if (pass) { if (!skipped) break; forced = true; skipped = 0; }
     for (let st = 0; st + nfft <= n0; st += hop) {
+      if (bad && !pass) { let c = 0; for (let i = st; i < st + nfft; i++) c += bad[i]; if (c > lim) { skipped++; continue; } }
       let mx = 0, my = 0; for (let i = 0; i < nfft; i++) { mx += x[st + i]; my += y[st + i]; } mx /= nfft; my /= nfft;
       for (let i = 0; i < nfft; i++) { ar[i] = (x[st + i] - mx) * w[i]; ai[i] = 0; br[i] = (y[st + i] - my) * w[i]; bi[i] = 0; }
       fft(ar, ai, false); fft(br, bi, false);
       for (let k = 0; k < nb; k++) { Sxx[k] += ar[k] * ar[k] + ai[k] * ai[k]; Syy[k] += br[k] * br[k] + bi[k] * bi[k]; Sr[k] += ar[k] * br[k] + ai[k] * bi[k]; Si[k] += ar[k] * bi[k] - ai[k] * br[k]; }   // conj(X)*Y
       nseg++;
-    }
+    } }
     if (!nseg) throw new Error('Veri NFFT için çok kısa');
     const f = new Float64Array(nb), h1 = new Float64Array(nb), h2 = new Float64Array(nb), ph = new Float64Array(nb), coh = new Float64Array(nb);
     for (let k = 0; k < nb; k++) {
       f[k] = k * fs / nfft; const sxy2 = Sr[k] * Sr[k] + Si[k] * Si[k], sxy = Math.sqrt(sxy2);
-      h1[k] = sxy / (Sxx[k] || 1e-300); h2[k] = Syy[k] / (sxy || 1e-300); ph[k] = Math.atan2(Si[k], Sr[k]) * 180 / Math.PI; coh[k] = sxy2 / ((Sxx[k] * Syy[k]) || 1e-300);
+      h1[k] = sxy / (Sxx[k] || 1e-300); h2[k] = Syy[k] / (sxy || 1e-300); ph[k] = Math.atan2(Si[k], Sr[k]) * 180 / Math.PI; if (opt.delay) { ph[k] -= 360 * f[k] * opt.delay; ph[k] -= 360 * Math.round(ph[k] / 360); } coh[k] = sxy2 / ((Sxx[k] * Syy[k]) || 1e-300);
     }
-    return {f, h1, h2, phase: ph, coh, nseg, nfft, df: fs / nfft};
+    return {f, h1, h2, phase: ph, coh, nseg, nfft, df: fs / nfft, skipped, forced};
   }
 
 
@@ -4201,7 +4212,7 @@ const EXPR = (() => {
     const red = (a, f) => isV(a) ? f(a.v) : a;
     const sortedMed = v => { const c = Float64Array.from(v).sort(); return c[c.length >> 1]; };
     const F1 = {abs: Math.abs, sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, log: Math.log, log10: Math.log10, sign: Math.sign, round: Math.round, floor: Math.floor, ceil: Math.ceil, asin: Math.asin, acos: Math.acos, atan: Math.atan, deg2rad: x => x * Math.PI / 180, rad2deg: x => x * 180 / Math.PI, db: x => 20 * Math.log10(Math.abs(x) + 1e-30)};
-    const RED = {var: v => { let s = 0, s2 = 0; for (const x of v) { s += x; s2 += x * x; } const n = v.length, m = s / n; return Math.max(0, (s2 - n * m * m) / (n - 1)); }, meanabs: v => { let s = 0; for (const x of v) s += Math.abs(x); return s / v.length; }, count: v => v.length, energy: v => { let s = 0; for (const x of v) s += x * x; return s; }, skew: v => { const n = v.length; let m = 0; for (const x of v) m += x; m /= n; let a = 0, b = 0; for (const x of v) { const d = x - m; a += d * d; b += d * d * d; } return (b / n) / Math.pow(a / n || 1, 1.5); }, kurt: v => { const n = v.length; let m = 0; for (const x of v) m += x; m /= n; let a = 0, b = 0; for (const x of v) { const d = x - m; a += d * d; b += d * d * d * d; } return (b / n) / Math.pow(a / n || 1, 2); }, crest: v => { let s = 0, pk = 0; for (const x of v) { s += x * x; if (Math.abs(x) > pk) pk = Math.abs(x); } return pk / (Math.sqrt(s / v.length) || 1); }, mean: v => { let s = 0; for (const x of v) s += x; return s / v.length; }, std: v => { let s = 0, s2 = 0; for (const x of v) { s += x; s2 += x * x; } const n = v.length, m = s / n; return Math.sqrt(Math.max(0, (s2 - n * m * m) / (n - 1))); }, rms: v => { let s = 0; for (const x of v) s += x * x; return Math.sqrt(s / v.length); }, max: v => { let m = -Infinity; for (const x of v) if (x > m) m = x; return m; }, min: v => { let m = Infinity; for (const x of v) if (x < m) m = x; return m; }, median: sortedMed, sum: v => { let s = 0; for (const x of v) s += x; return s; }, p2p: v => { let a = Infinity, b = -Infinity; for (const x of v) { if (x < a) a = x; if (x > b) b = x; } return b - a; }};
+    const RED = {var: v => { let s = 0, s2 = 0; const c = v.length ? v[0] : 0; for (const x0 of v) { const x = x0 - c; s += x; s2 += x * x; } const n = v.length, m = s / n; return Math.max(0, (s2 - n * m * m) / (n - 1)); }, meanabs: v => { let s = 0; for (const x of v) s += Math.abs(x); return s / v.length; }, count: v => v.length, energy: v => { let s = 0; for (const x of v) s += x * x; return s; }, skew: v => { const n = v.length; let m = 0; for (const x of v) m += x; m /= n; let a = 0, b = 0; for (const x of v) { const d = x - m; a += d * d; b += d * d * d; } return (b / n) / Math.pow(a / n || 1, 1.5); }, kurt: v => { const n = v.length; let m = 0; for (const x of v) m += x; m /= n; let a = 0, b = 0; for (const x of v) { const d = x - m; a += d * d; b += d * d * d * d; } return (b / n) / Math.pow(a / n || 1, 2); }, crest: v => { let s = 0, pk = 0; for (const x of v) { s += x * x; if (Math.abs(x) > pk) pk = Math.abs(x); } return pk / (Math.sqrt(s / v.length) || 1); }, mean: v => { let s = 0; for (const x of v) s += x; return s / v.length; }, std: v => { let s = 0, s2 = 0; for (const x of v) { s += x; s2 += x * x; } const n = v.length, m = s / n; return Math.sqrt(Math.max(0, (s2 - n * m * m) / (n - 1))); }, rms: v => { let s = 0; for (const x of v) s += x * x; return Math.sqrt(s / v.length); }, max: v => { let m = -Infinity; for (const x of v) if (x > m) m = x; return m; }, min: v => { let m = Infinity; for (const x of v) if (x < m) m = x; return m; }, median: sortedMed, sum: v => { let s = 0; for (const x of v) s += x; return s; }, p2p: v => { let a = Infinity, b = -Infinity; for (const x of v) { if (x < a) a = x; if (x > b) b = x; } return b - a; }};
 
     const trapz = a => { const n = a.v.length, o = new Float64Array(n), dt = 1 / a.fs; let s = 0; for (let i = 1; i < n; i++) { const x = a.v[i], y = a.v[i - 1]; s += (isFinite(x) && isFinite(y) ? (x + y) * 0.5 : 0) * dt; o[i] = s; } return o; };
     const mov = (v, w, kind) => {
@@ -4211,7 +4222,7 @@ const EXPR = (() => {
         for (let i = 0; i < n; i++) { const hi = Math.min(n - 1, i - lo0 + w - 1); while (nxt <= hi) { while (tl > hd && (mx ? v[dq[tl - 1]] <= v[nxt] : v[dq[tl - 1]] >= v[nxt])) tl--; dq[tl++] = nxt++; } while (dq[hd] < i - lo0) hd++; o[i] = v[dq[hd]]; }
         return o;
       }
-      const c1 = new Float64Array(n + 1), c2 = new Float64Array(n + 1); for (let i = 0; i < n; i++) { const x = isFinite(v[i]) ? v[i] : 0; c1[i + 1] = c1[i] + x; c2[i + 1] = c2[i] + x * x; }
+      const cc = kind === 'movstd' || kind === 'movvar' ? v.find(q => isFinite(q)) || 0 : 0, c1 = new Float64Array(n + 1), c2 = new Float64Array(n + 1); for (let i = 0; i < n; i++) { const x = isFinite(v[i]) ? v[i] - cc : 0; c1[i + 1] = c1[i] + x; c2[i + 1] = c2[i] + x * x; }
       for (let i = 0; i < n; i++) {
         const lo = Math.max(0, i - lo0), hi = Math.min(n - 1, i - lo0 + w - 1), m = hi - lo + 1, s1 = c1[hi + 1] - c1[lo], s2 = c2[hi + 1] - c2[lo];
         o[i] = kind === 'movrms' ? Math.sqrt(Math.max(0, s2 / m)) : kind === 'movsum' ? s1 : Math.max(0, (s2 - s1 * s1 / m) / Math.max(1, m - 1)) ** (kind === 'movstd' ? 0.5 : 1);
@@ -5996,6 +6007,16 @@ function makeTimeMap(xs0, ys0, info) {
   const lerp = (A, B, v) => { const k = v <= A[0] ? 0 : v >= A[N - 1] ? N - 2 : seg(A, v), d = A[k + 1] - A[k]; return d > 0 ? B[k] + (B[k + 1] - B[k]) * (v - A[k]) / d : B[k]; };
   return Object.assign({xs: Xa, ys: Ya, yr: Float64Array.from(Y0), yc: Yc, kept: cc.ok, zoff: info.zero ? info.off : 0, unit: s0, n: N, drop: bad + cc.glitch, outliers: cc.glitch, resets: cc.resets, bitJumps: cc.bitJumps, lost: cc.lost, slope: m, fwd: x => lerp(Xa, Ya, x), inv: y => lerp(Ya, Xa, y)}, info);
 }
+// eşlemenin genel hızı (gösterilen s / ham s): 200 pencerenin ortancası, aykırı pencereler (boşluk, sıfırlanma) dışarıda
+function mapRate(M) {
+  if (M._rate) return M._rate; const X = M.xs, n = X ? X.length : 0; let r = M.slope > 0 ? M.slope : 1;
+  if (n > 2 && X[n - 1] > X[0]) {
+    const K = Math.min(200, n - 1), h = (X[n - 1] - X[0]) / K, d = []; let p = M.fwd(X[0]); for (let k = 1; k <= K; k++) { const q = M.fwd(X[0] + k * h); d.push(q - p); p = q; }
+    const s = d.slice().sort((a, b) => a - b), md = s[s.length >> 1], dv = d.map(v => Math.abs(v - md)).sort((a, b) => a - b), tol = Math.max(3 * dv[dv.length >> 1], 1e-9 * Math.abs(md)); let sm = 0, c = 0;
+    for (const v of d) if (Math.abs(v - md) <= tol) { sm += v; c++; } if (md > 0 && c) r = sm / c / h;
+  }
+  if (Math.abs(r - 1) < 1e-7) r = 1; M._rate = r; return r;
+}
 // Dosyanın zaman ofseti (s): dosyanın ve ondan aynı zamanla türetilen kanalların paylaştığı küçük nesne {s}
 function offRefOf(f) { return f && !f.derived ? f.offRef || (f.offRef = {s: 0}) : null; }
 const fileOff = f => f && f.offRef ? f.offRef.s : 0;
@@ -6006,8 +6027,10 @@ class Channel {
   constructor(o) {
     Object.assign(this, {t0: 0, data: null, del: null, delCount: 0, pyr: null, derived: false, g: null, spp: 1, Tpkt: 1, dtS: 1, loading: null, uid: Channel.seq++}, o);
   }
-  get fs() { return this.g ? this.spp / this.Tpkt : 1 / this.dtS; }
-  setFs(fs) { if (this.g) this.Tpkt = this.spp / fs; else this.dtS = 1 / fs; }
+  // gerçek hız: zaman ekseni başka parametreye bağlandıysa (tmap) örnekleme hızı da o zamana göredir; fsRaw: dosyanın kendi zamanı
+  get fsRaw() { return this.g ? this.spp / this.Tpkt : 1 / this.dtS; }
+  get fs() { const M = this.tmapOf(); return M ? this.fsRaw / mapRate(M) : this.fsRaw; }
+  setFs(fs) { const M = this.tmapOf(); if (M) fs *= mapRate(M); if (this.g) this.Tpkt = this.spp / fs; else this.dtS = 1 / fs; }
   copyTiming(o) { this.t0 = o.t0; this.g = o.g; this.spp = o.spp; this.Tpkt = o.Tpkt; this.dtS = o.dtS; this.tmap = o.tmapOf(); this.offRef = o.offRef || offRefOf(o.file); }
   tmapOf() { return this.tmap || (this.file && this.file.tmap) || null; }
   // dosyaya "zaman ekseni olarak kullan" ile bir parametrenin zamanı verildiyse (file.tmap): eski zaman → yeni zaman
@@ -6100,7 +6123,7 @@ const DEV_RE = /^([A-Za-z0-9]+?)_([a-z]{2,8})_?(\d+)_(\d+)_(.+)$/;   // <önek>_
 
 async function importFile(file, onProgress) {
   const mat = await MAT.open(file);
-  const f = {id: 'f' + (importFile.seq++), name: file.name, mat, vars: mat.vars, channels: [], mcache: new Map(), Tpkt: DEFAULTS.Tpkt, baseFs: DEFAULTS.baseFs, cnts: {}};
+  const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, mat, vars: mat.vars, channels: [], mcache: new Map(), Tpkt: DEFAULTS.Tpkt, baseFs: DEFAULTS.baseFs, cnts: {}};
   // paket sayaçları
   for (let vi = 0; vi < mat.vars.length; vi++) {
     const v = mat.vars[vi]; const m = /^([A-Za-z0-9]+?)_([a-z]{2,8})_?(\d+)_(\d+)_cnt$/.exec(v.name);
@@ -6324,6 +6347,92 @@ function applyTiming(f) {
     if (gc) { ch.g = gc.g; ch.spp = ch.n / gc.np; ch.Tpkt = f.Tpkt; ch.dtS = ch.Tpkt / ch.spp; }
     else { ch.g = null; ch.dtS = 1 / (f.baseFs * ch.n / (f.baseN || ch.n)); ch.spp = 1; ch.Tpkt = ch.dtS; }
   }
+}
+
+/* ---------- Analizler için gerçek zaman ----------
+   Kanalın örnekleri bellekte art ardadır; kayıp paket, düzensiz zaman ve "dosyanın zaman ekseni yap" eşlemesi yalnız zamanı değiştirir.
+   Spektrum, FRF, SRS … eşit aralıklı veri ister. anaSeg örnekleri gerçek zamanlarına göre ızgaraya yerleştirir: eksik örnekler
+   doğrusal doldurulur ve işaretlenir (bad), Welch çok dolgulu bölütü ortalamaya katmaz. Zaman eşlemesinin kendisi burada DEĞİŞMEZ, yalnız okunur. */
+// [a, b) aralığında örneklerin gerçek hızı ve boşlukları → {fs, runs: [{i0, i1, miss}] (miss: parçadan önceki eksik örnek), lost, irregular}
+function chanRuns(ch, a, b) {
+  const M = ch.tmapOf(), one = {fs: ch.fs, runs: [{i0: a, i1: b, miss: 0}], lost: 0, irregular: false}; if ((!ch.g && !M) || b - a < 3) return one;
+  const spp = ch.g && Number.isInteger(ch.spp) ? ch.spp : 1, k0 = Math.floor(a / spp), k1 = Math.ceil(b / spp), m = k1 - k0, g = ch.g; if (m < 2) return one;
+  const raw = spp > 1 ? k => ch.t0 + g[k] * ch.Tpkt : g && ch.spp === 1 ? k => ch.t0 + g[k] * ch.Tpkt : k => ch.tRaw(k), D = new Float64Array(m - 1);
+  let exact = !M; { let j = 0, prev = 0; const X = M && M.xs, Y = M && M.ys, N = X ? X.length : 0;
+    for (let i = 0; i < m; i++) { let v = raw(k0 + i); if (M) { if (N > 1) { while (j < N - 2 && X[j + 1] <= v) j++; const d = X[j + 1] - X[j]; v = d > 0 ? Y[j] + (Y[j + 1] - Y[j]) * (v - X[j]) / d : Y[j]; } else v = M.fwd(v); } if (i) { D[i - 1] = v - prev; if (exact && spp === 1 && g && !Number.isInteger(g[k0 + i])) exact = false; } prev = v; } }
+  let nom = spp / ch.fs, thr = 0.5 * nom;
+  if (!exact) {
+    const st = Math.max(1, Math.floor(D.length / 100000)), sm = []; for (let i = 0; i < D.length; i += st) sm.push(D[i]); sm.sort((p, q) => p - q); const med = sm[sm.length >> 1], p90 = () => { const r = sm.map(v => Math.abs(v - nom)).sort((p, q) => p - q); return r[Math.floor(r.length * 0.9)]; };
+    nom = med; let J = p90(); if (!(nom > 0) || J > 0.1 * nom) { const W = Math.min(16, D.length), w = []; let s = 0; for (let i = 0; i < D.length; i++) { s += D[i]; if (i >= W) s -= D[i - W]; if (i >= W - 1 && i % st === 0) w.push(s / W); } w.sort((p, q) => p - q); nom = w[w.length >> 1]; if (!(nom > 0)) return Object.assign(one, {irregular: true}); }
+    for (let it = 0; it < 3; it++) { J = p90(); thr = Math.max(0.5 * nom, 1.5 * J); let s = 0, c = 0; for (let i = 0; i < D.length; i++) if (D[i] - nom <= thr) { s += D[i]; c++; } if (!c || !(s > 0)) break; const nx = s / c, done = Math.abs(nx - nom) < 1e-9 * nom; nom = nx; if (done) break; }
+    thr = Math.max(0.5 * nom, 1.5 * p90());
+  }
+  let fs = spp / nom; if (Math.abs(fs / ch.fs - 1) < 1e-5) fs = ch.fs; const runs = []; let i0 = a, miss = 0, lost = 0;
+  for (let i = 0; i < D.length; i++) if (D[i] - nom > thr) { const at = (k0 + i + 1) * spp; if (at <= a || at >= b) continue; const q = Math.round((D[i] - nom) * spp / nom); if (q < 1) continue; runs.push({i0, i1: at, miss}); i0 = at; miss = q; lost += q; }
+  runs.push({i0, i1: b, miss}); return {fs, runs, lost, irregular: runs.length > 50 && runs.length > 0.3 * m};
+}
+// analiz bölümü: {x, fs, t0, bad (Uint8 | null: doldurulan örnek), fill (doldurulan oran), gaps, lost, del, squeezed, pick(y): özgün örneklere dönüş}
+function anaSeg(ch, a, b, opt) {
+  opt = opt || {}; const seg = DSP.segment(ch.data, ch.del, a, b), n = seg.length, R = chanRuns(ch, a, b), d = ch.data, del = ch.del; let nb = 0;
+  for (let i = a; i < b; i++) if ((del && del[i]) || !isFinite(d[i])) nb++;
+  const base = {fs: R.fs, t0: ch.t(a), gaps: R.runs.length - 1, lost: R.lost, del: nb, irregular: R.irregular, name: ch.name}, isBad = i => (del && del[a + i]) || !isFinite(d[a + i]) ? 1 : 0;
+  if (R.runs.length === 1) { let bad = null; if (nb) { bad = new Uint8Array(n); for (let i = 0; i < n; i++) bad[i] = isBad(i); } return Object.assign(base, {x: seg, bad, fill: n ? nb / n : 0, squeezed: false, pick: y => y}); }
+  // çok uzun boşluk belleği doldurmasın: boşluk başına üst sınır (Welch bölütünden uzun kalır, iki yaka aynı bölüte girmez)
+  let cap = opt.cap || 262144, tot = 0; const budget = Math.max(5e6, 3 * n); for (;;) { tot = 0; for (const r of R.runs) tot += Math.min(cap, r.miss); if (tot <= budget || cap <= 16) break; cap = Math.floor(cap / 2); }
+  const N = n + tot, x = new Float64Array(N), bad = new Uint8Array(N), off = []; let p = 0, sq = false;
+  for (const r of R.runs) {
+    const m = Math.min(cap, r.miss); if (m < r.miss) sq = true; const s0 = r.i0 - a, L = r.i1 - r.i0;
+    if (m) { const u = x[p - 1], v = seg[s0]; for (let i = 0; i < m; i++) { x[p + i] = u + (v - u) * (i + 1) / (m + 1); bad[p + i] = 1; } p += m; }
+    x.set(seg.subarray(s0, s0 + L), p); if (nb) for (let i = 0; i < L; i++) bad[p + i] = isBad(s0 + i); off.push([s0, p, L]); p += L;
+  }
+  return Object.assign(base, {x, bad, fill: (tot + nb) / N, squeezed: sq, pick: y => { const o = new Float64Array(n); for (const [s, q, L] of off) o.set(y.subarray(q, q + L), s); return o; }});
+}
+// sonucun yanında gösterilecek veri notu ('' = kusursuz); res: Welch / FRF sonucu
+function anaNote(s, res) {
+  const o = [], pc = v => '%' + (v < 0.001 ? '<0,1' : (100 * v).toFixed(1).replace('.', ',')); if (s.lost) o.push(`${fmtCnt(s.gaps)} zaman boşluğunda ${fmtCnt(s.lost)} eksik örnek`); if (s.del) o.push(`${fmtCnt(s.del)} silinmiş / geçersiz örnek`);
+  if (o.length) o[o.length - 1] += ` (dolgu ${pc(s.fill)})`; if (res && res.skipped) o.push(`${fmtCnt(res.skipped)} bölüt dolgu fazla olduğu için dışarıda`);
+  if (s.irregular) o.push('örnekleme düzensiz'); if (anaPoor(s, res)) o.push('SONUÇ GÜVENİLMEZ'); return o.join(' · ');
+}
+const anaPoor = (s, res) => !!(s.irregular || (res && res.forced));
+function anaWarn(items) {   // [[ad, seg, sonuç]] → tek bildirim
+  const L = items.map(([nm, s, r]) => [nm, anaNote(s, r), anaPoor(s, r)]).filter(q => q[1]); if (!L.length) return;
+  toast((L.some(q => q[2]) ? 'UYARI — ' : 'Eksik veri dikkate alındı — ') + L.slice(0, 3).map(q => q[0] + ': ' + q[1]).join(' | ') + (L.length > 3 ? ` | +${L.length - 3} kanal` : ''), L.some(q => q[2]) ? 10000 : 6000);
+}
+// kanalları ortak gerçek zamanda hizalar: ranges = [[a, b]…] → {segs, n, fs, delay: [ızgara içi kalan gecikme (s)], bad}
+function anaAlign(chs, ranges) {
+  let ts = -Infinity, te = Infinity; chs.forEach((c, i) => { const [a, b] = ranges[i]; ts = Math.max(ts, c.t(a)); te = Math.min(te, c.t(Math.max(a, b - 1))); });
+  if (!(te > ts)) throw new Error('Kanalların ortak zaman aralığı yok: ' + chs.map(c => c.name).join(', '));
+  const delay = [], segs = chs.map((c, i) => { const h = 0.5 / c.fs, a = Math.max(ranges[i][0], Math.ceil(c.timeIdx(ts - h) - 1e-6)), b = Math.min(ranges[i][1], Math.floor(c.timeIdx(te + h) + 1e-6) + 1), s = anaSeg(c, a, b, {cap: 1e8}); if (s.squeezed) throw new Error(c.name + ': kayıtta çok uzun boşluk var; aralığı daraltın'); s.a = a; return s; });
+  const at = segs.map(s => s.t0), t0 = Math.max(...at), fs = segs[0].fs;   // başı eksik olan kanal varsa hepsi oradan başlar
+  segs.forEach((s, i) => { const k = Math.max(0, Math.round((t0 - at[i]) * s.fs)); if (k) { s.x = s.x.subarray(k); if (s.bad) s.bad = s.bad.subarray(k); s.pick = null; } const dl = at[i] + k / s.fs - t0; delay.push(Math.abs(dl) * fs < 1e-6 ? 0 : dl); });
+  const n = Math.min(...segs.map(s => s.x.length)); let bad = null; for (const s of segs) { s.x = s.x.slice(0, n); if (s.bad) { s.bad = s.bad.slice(0, n); if (!bad) bad = new Uint8Array(n); for (let i = 0; i < n; i++) if (s.bad[i]) bad[i] = 1; } }
+  return {segs, n, fs, delay, bad, t0};
+}
+// kaynağın bir bölümünden türetilen kanal: örnekler kaynaktaki gerçek zamanlarını korur (boşluklar ve zaman eşlemesi dahil)
+function derTiming(c, src, i0) {
+  if (!src || (!src.g && !src.tmapOf()) || i0 + c.n > src.n) return; const dt = src.g ? src.Tpkt / src.spp : src.dtS, t0 = src.tRaw(i0), g = new Float64Array(c.n); for (let i = 0; i < c.n; i++) g[i] = (src.tRaw(i0 + i) - t0) / dt;
+  c.t0 = t0; c.g = g; c.spp = 1; c.Tpkt = dt; c.dtS = dt; c.tmap = src.tmapOf(); c.offRef = src.offRef || offRefOf(src.file); c.srcOff = null;
+}
+/* ---------- Oturum: kanalı dosyasıyla birlikte tanıma ---------- */
+function chRef(c) {
+  const f = c.file, same = allFiles().filter(q => q.name === f.name && (q.size || 0) === (f.size || 0)), nm = f.channels.filter(q => q.name === c.name);
+  return {n: c.name, f: f.derived ? null : f.name, z: f.size || 0, o: Math.max(0, same.indexOf(f)), k: Math.max(0, nm.indexOf(c))};
+}
+// kayıttaki dosya → açık dosya: ad + boyut + sıra; boyut tutmuyorsa yalnız adı tek olan
+function fileByRef(r) { const A = allFiles().filter(f => !f.derived && f.name === r.f), B = r.z ? A.filter(f => (f.size || 0) === r.z) : A; return B.length ? B[Math.min(r.o || 0, B.length - 1)] : A.length === 1 ? A[0] : null; }
+// ref (3.09+) ya da yalnız ad (eski oturum); pick: belirsiz adlar için kullanıcının seçtiği dosya
+function chByRef(r, pick) {
+  if (r == null) return null; if (typeof r === 'string') { const A = chAllByName(r); return A.length < 2 ? A[0] || null : pick ? A.find(c => c.file === pick) || null : null; }
+  if (r.f === null) return S.derived ? S.derived.channels.find(c => c.name === r.n) || null : null;
+  const f = fileByRef(r); if (!f) return null; const A = f.channels.filter(c => c.name === r.n || c.origName === r.n); return A[Math.min(r.k || 0, A.length - 1)] || null;
+}
+function chAllByName(nm) { const o = []; for (const f of allFiles()) for (const c of f.channels) if (c.name === nm) o.push(c); return o; }
+// eski oturum + aynı adlı kanallar: hangi dosyaya ait olduğu kayıtta yok → sor
+function sessAsk(names) {
+  const fs_ = [...new Set(names.flatMap(n => chAllByName(n).map(c => c.file)))].filter(f => !f.derived);
+  return new Promise(res => { let done = false; const end = v => { if (!done) { done = true; res(v); } }, sel = h('select', {id: 'sessPick'}, ...fs_.map((f, i) => h('option', {value: i}, f.name)));
+    modal('Oturum hangi dosyaya ait?', h('div', null, h('div', {class: 'note'}, `Bu oturum eski bir sürümde kaydedilmiş ve dosya bilgisini içermiyor. ${names.length} kanal adı birden çok açık dosyada var (${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}). Silinen noktalar ve grafikler seçtiğiniz dosyaya uygulanır.`), fr('Dosya', sel)),
+      [{t: 'Bu dosyaya uygula', primary: true, fn: () => end(fs_[+sel.value])}, {t: 'Bu kanalları atla', fn: () => end(null)}]); const x = $('#mclose').onclick; $('#mclose').onclick = () => { x(); end(null); }; });
 }
 
 /* Parametre etiketleri (tür): Sıcaklık, Titreşim, Konum/Açı … normalde addan / birimden çıkarılır (kindOf, guessKind, tdmsKind).
@@ -7092,17 +7201,18 @@ function updateStats() {
 }
 // büyük aralıkta istatistik parça parça hesaplanır (arayüz donmaz); görünüm değişirse yarıda bırakılır
 async function statsChunked(x, del, i0, i1, tok) {
-  let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0; const CH = 1 << 20;
+  let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0, c = NaN; const CH = 1 << 20;
   for (let a = i0; a < i1; a += CH) {
     const e = Math.min(i1, a + CH);
-    for (let i = a; i < e; i++) { if (del && del[i]) { nd++; continue; } const v = x[i]; if (!isFinite(v)) continue; n++; s += v; s2 += v * v; if (v < mn) mn = v; if (v > mx) mx = v; }
+    for (let i = a; i < e; i++) { if (del && del[i]) { nd++; continue; } const v = x[i]; if (!isFinite(v)) continue; if (!n) c = v; n++; const u = v - c; s += u; s2 += u * u; if (v < mn) mn = v; if (v > mx) mx = v; }
     await new Promise(r => setTimeout(r, 0)); if (S._stTok !== tok) return null;
   }
-  const mean = n ? s / n : NaN, rms = n ? Math.sqrt(s2 / n) : NaN, std = n > 1 ? Math.sqrt(Math.max(0, (s2 - n * mean * mean) / (n - 1))) : NaN;
+  const du = n ? s / n : NaN, mean = c + du, vr = n ? Math.max(0, s2 / n - du * du) : NaN, rms = n ? Math.sqrt(vr + mean * mean) : NaN, std = n > 1 ? Math.sqrt(vr * n / (n - 1)) : NaN;
   return {n, mean, rms, std, min: mn, max: mx, p2p: mx - mn, deleted: nd};
 }
 function paintStats(el, tr, s) {
-  const f = v => fmtNum(v, 6); el.replaceChildren();
+  // büyük ofsette (ör. zaman damgası) Min / Maks / Ort ayırt edilebilsin: basamak sayısı değişime göre
+  const dg = s.p2p > 0 ? Math.max(6, Math.min(15, Math.ceil(Math.log10(Math.max(Math.abs(s.min), Math.abs(s.max)) / s.p2p)) + 4)) : 6, f = v => dg > 6 && Math.abs(v) > 100 * s.p2p ? String(+v.toPrecision(dg)) : fmtNum(v, 6); el.replaceChildren();
     el.append(...[h('span', {class: 'muted'}, 'Görünen aralık · ' + tr.label), h('span', null, h('b', null, 'N '), fmtCnt(s.n)), h('span', null, h('b', null, 'Min '), f(s.min)), h('span', null, h('b', null, 'Maks '), f(s.max)), h('span', null, h('b', null, 'Ort '), f(s.mean)), h('span', null, h('b', null, 'RMS '), f(s.rms)), h('span', null, h('b', null, 'Std '), f(s.std)), h('span', null, h('b', null, 'Tepe-tepe '), f(s.p2p)), s.deleted ? h('span', null, h('b', null, 'Silinen '), fmtCnt(s.deleted)) : null].filter(Boolean));
 }
 
@@ -7243,21 +7353,24 @@ async function computeSpectrum(only, all) {
   if (!axs.length || !axs.some(a => a.traces.length)) return toast('Önce Zaman grafiğine bir iz ekleyin');
   await busy(axs.length > 1 ? `Spektrum hesaplanıyor (${axs.length} alt grafik)…` : 'Spektrum hesaplanıyor…', async prog => {
     const P = S.specPlot; P.axes.slice().forEach(a => P.removeAxes(a));
-    const info = [];
+    const info = [], W = [];
     for (let i = 0; i < axs.length; i++) {
       const ax = axs[i], list = only ? [only] : ax.traces.filter(t => t.ch);
-      const inf = await spectrumOfAxes(ax, list, P);
+      // birimleri farklı izler ayrı eksene (g²/Hz ile Pa²/Hz aynı ölçekte okunmasın); birimi yazılmamış izler ilk gruba katılır
+      const gu = new Map(); for (const t of list.filter(t => t.visible)) { const u = specUnit(t.ch), k = u || [...gu.keys()][0] || ''; if (u && gu.has('') && gu.size === 1) { gu.set(u, gu.get('')); gu.delete(''); } if (!gu.has(k)) gu.set(k, []); gu.get(k).push(t); }
+      const inf = []; for (const L of gu.values()) inf.push(...await spectrumOfAxes(ax, L, P, W));
       if (inf.length) info.push((axs.length > 1 ? `[${i + 1}. grafik${ax.title ? ' · ' + ax.title : ''}]\n` : '') + inf.join('\n'));
       prog((i + 1) / axs.length);
     }
-    $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
+    anaWarn(W); $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
     if (!P.axes.length) return;
     P.active = P.axes[0]; P.fitAll(); for (const sa of P.axes) if (sa.xlog) sa.xlim[0] = Math.max(sa.xlim[0], sa.traces[0].x[1] || 1e-3); harmRefresh(); switchView('spec');
   });
 }
-async function spectrumOfAxes(ax, list, P) {
+const specUnit = ch => ch.unit || (ch.kind === 'vib' ? 'g' : '');
+async function spectrumOfAxes(ax, list, P, W) {
   {
-    const o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: sv('spScale'), maxSeg: 4000}; { const df = num('spDf'); if (df > 0) o.df = df; }
+    const o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: sv('spScale')}; { const df = num('spDf'); if (df > 0) o.df = df; }
     const ys = sv('spY');
     const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ax.title || ''}); sa.topFront = true; sa.srcAx = ax;
     const k0 = list.find(t => t.visible && t.ch), ku = k0 ? (k0.ch.unit || (k0.ch.kind === 'vib' ? 'g' : 'birim')) : 'birim', u2 = ku.length > 1 ? '(' + ku + ')' : ku;
@@ -7267,14 +7380,14 @@ async function spectrumOfAxes(ax, list, P) {
     for (const tr of list) {
       if (!tr.visible) continue; await ensureLoaded(tr.ch); const ch = tr.ch; const [a, b] = specRange(tr, ax, sv('spScope'));
       if (b - a < 64) { toast('Aralık çok kısa: ' + tr.label); continue; }
-      const seg = DSP.segment(ch.data, ch.del, a, b); const res = await DSPW.run('welch', [seg, ch.fs, o]);
+      const sg = anaSeg(ch, a, b), seg = sg.x, res = await DSPW.run('welch', [seg, sg.fs, sg.bad ? Object.assign({}, o, {bad: sg.bad}) : o]), nt = anaNote(sg, res); if (W) W.push([tr.label, sg, res]);
       let y = res.y; if (ys === 'db') { const kf = o.scale === 'psd' ? 10 : 20; y = res.y.map(v => kf * Math.log10(v + 1e-300)); let pk = -Infinity; for (const v of y) if (v > pk) pk = v; y = y.map(v => Math.max(v, pk - 180)); }
       const sd = DSP.stats(seg, null, 0, seg.length); if (!(sd.std > 1e-9 * (Math.abs(sd.mean) + 1e-12))) toast('Uyarı: ' + tr.label + ' seçili aralıkta sabit (değişmiyor), spektrum anlamsız.', 6000);
       const t = {kind: 'xy', x: res.f, y, label: tr.label, color: tr.color, width: 1, visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, pts: true}; specLink(t, tr); if (tr === ax.traces[ax.active || 0]) sa.active = sa.traces.length;
       if (ck('spPeak')) t.peaks = findPeaks(res.f, y, Math.max(1, Math.min(50, Math.round(num('spPkN')) || 3)));
       sa.traces.push(t); const ci = DSP.psdCI(res.dof, 0.95), pw = o.scale === 'psd' ? 1 : 0.5, cl = Math.pow(ci[0], pw), ch_ = Math.pow(ci[1], pw);
       t.ci = {dof: res.dof, lo: cl, hi: ch_}; if (ck('spCI')) for (const [nm, fct] of [['−%95', cl], ['+%95', ch_]]) sa.traces.push(specLink({kind: 'xy', x: res.f, y: ys === 'db' ? y.map(v => v + (o.scale === 'psd' ? 10 : 20) * Math.log10(fct)) : y.map(v => v * fct), label: tr.label + ' ' + nm, color: tr.color, width: 1, dash: [4, 4], visible: true, raw: res.y, scale: o.scale, df: res.df, srcKind: ch.kind, noLegend: true}, tr, ['color'], ' ' + nm));
-      info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0});
+      info.push(`${tr.label}: Δf=${fmtNum(res.df, 4)} Hz · ENBW=${fmtNum(res.enbw, 4)} Hz · ${res.nseg} bölüt (etkin ${fmtNum(res.keff, 3)}) · sd=${fmtNum(res.dof, 3)} · %95 aralık ${(10 * Math.log10(ci[0])).toFixed(2)}/+${(10 * Math.log10(ci[1])).toFixed(2)} dB${nt ? '\n   ⚠ ' + nt : ''}`); (S.methodLog = S.methodLog || []).push({t: Date.now(), op: 'spectrum', label: tr.label, nfft: res.nfft, win: o.win, overlap: o.overlap, scale: o.scale, nseg: res.nseg, dof: res.dof, df: res.df, enbw: res.enbw, del: ch.delCount || 0, fs: sg.fs, note: nt});
     }
     if (!sa.traces.length) P.removeAxes(sa);
     return info;
@@ -7303,9 +7416,9 @@ async function computeSpectrogram() {
   await busy('Spektrogram hesaplanıyor…', async () => {
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('sgScope'));
     if (b - a < +sv('sgN') * 2) throw new Error('Aralık NFFT için çok kısa');
-    const seg = DSP.segment(ch.data, ch.del, a, b);
-    const sp = await DSPW.run('spectrogram', [seg, ch.fs, {nfft: +sv('sgN'), win: sv('sgWin'), overlap: +sv('sgOv'), maxFrames: 1500}], [seg]);
-    S.specView.cmap = sv('sgMap'); S.specView.slices = ck('sgSl'); S.specView.logF = ck('sgLog'); S.specView.setSpec(sp, ch.fs, ch.t(a)); S.specView.chName = ch.name; sgCursorInfo(null);
+    const sg = anaSeg(ch, a, b), seg = sg.x; if (sg.squeezed) toast('Kayıtta çok uzun boşluk var: spektrogramın zaman ekseninde boşluk kısaltıldı; aralığı daraltın', 9000); else anaWarn([[tr.label, sg]]);
+    const sp = await DSPW.run('spectrogram', [seg, sg.fs, {nfft: +sv('sgN'), win: sv('sgWin'), overlap: +sv('sgOv'), maxFrames: 1500}], [seg]);
+    S.specView.cmap = sv('sgMap'); S.specView.slices = ck('sgSl'); S.specView.logF = ck('sgLog'); S.specView.setSpec(sp, sg.fs, ch.t(a)); S.specView.chName = ch.name; sgCursorInfo(null);
     $('#sgLo').value = Math.round(S.specView.clim[0]); $('#sgHi').value = Math.round(S.specView.clim[1]);
     switchView('sgram'); toast(`${sp.nf} kare · Δf=${fmtNum(sp.df, 4)} Hz · Δt=${fmtNum(sp.dt * 1000, 4)} ms`);
   });
@@ -7377,11 +7490,11 @@ async function applyFilterUI() {
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('flScope'));
     const sp = filterSpec(), zero = ck('flZero'); if (sp.type === 'notch') sp.family = sp.family === 'fir' ? 'butter' : 'butter';
     if ((sp.type === 'bp' || sp.type === 'bs') && !(sp.f2 > sp.f1)) throw new Error('f2, f1\'den büyük olmalı');
-    const F = DSP.filterDesign(sp, ch.fs), seg = DSP.segment(ch.data, ch.del, a, b); const y = await DSPW.run('filterApply', [F, seg, zero], [seg]);
+    const sg = anaSeg(ch, a, b), F = DSP.filterDesign(sp, sg.fs); anaWarn([[tr.label, sg]]); const y = sg.pick(await DSPW.run('filterApply', [F, sg.x, zero], [sg.x]));   // boşluklar gerçek süreleriyle süzülür, sonuç özgün örneklere döner
     const nm = {butter: 'Butterworth', cheby1: 'Chebyshev I (' + sp.rp + ' dB)', bessel: 'Bessel', fir: 'FIR ' + (F.b ? F.b.length : '') + ' katsayı ' + sp.win}[sp.family];
     const tag = {lp: 'LP' + sp.f1, hp: 'HP' + sp.f1, bp: 'BP' + sp.f1 + '-' + sp.f2, bs: 'BS' + sp.f1 + '-' + sp.f2, notch: 'N' + sp.f1}[sp.type] + (sp.family === 'butter' ? '' : '_' + {cheby1: 'C1', bessel: 'BE', fir: 'FIR'}[sp.family]);
     S.opDesc = `${nm} ${sp.type.toUpperCase()} ${zero ? 'sıfır faz' : 'tek geçiş'}${sp.family !== 'fir' && sp.type !== 'notch' ? ', derece ' + sp.order : ''}, f1=${sp.f1}${sp.type === 'bp' || sp.type === 'bs' ? ', f2=' + sp.f2 : ''}${sp.type === 'notch' ? ', Q=' + sp.Q : ''} Hz`;
-    const c = addDerived(ch.name + '_' + tag, y, ch, a, a === 0 && b === ch.n); await addDerivedToPlot(c, ax);
+    const c = addDerived(ch.name + '_' + tag, y, ch, a, a === 0 && b === ch.n); if (c.n !== ch.n) derTiming(c, ch, a); await addDerivedToPlot(c, ax);
     toast('Süzülmüş kanal eklendi: ' + c.name);
   });
 }
@@ -7755,7 +7868,7 @@ window.addEventListener('keydown', e => {
 async function acAddClean() {
   await busy('Temizleniyor…', async () => {
     const p = await acPrepare(true); $('#acLog').textContent = p.log.join('\n');
-    S.opDesc = 'akustik otomatik/elle temizleme'; const c = addDerived(p.ch.name + '_temiz', p.y, p.ch, p.a, p.a === 0 && p.b === p.ch.n); c.acClean = true; await addDerivedToPlot(c, p.ax);
+    S.opDesc = 'akustik otomatik/elle temizleme'; const c = addDerived(p.ch.name + '_temiz', p.y, p.ch, p.a, p.a === 0 && p.b === p.ch.n); if (c.n !== p.ch.n) derTiming(c, p.ch, p.a); c.acClean = true; await addDerivedToPlot(c, p.ax);
   });
 }
 async function acCompare() {
@@ -7781,7 +7894,7 @@ async function acAutoRun() {
   await acAuto(false);
   await busy('Temizleniyor…', async () => {
     const o = await acPrepare(false), c = await acPrepare(true), m = acDrawCompare(o, c), p = opts();
-    const ch = c.ch, d = addDerived(ch.name + '_temiz', c.y, ch, c.a, c.a === 0 && c.b === ch.n); d.acClean = true; await addDerivedToPlot(d, c.ax); switchView('spec');
+    const ch = c.ch, d = addDerived(ch.name + '_temiz', c.y, ch, c.a, c.a === 0 && c.b === ch.n); if (d.n !== ch.n) derTiming(d, ch, c.a); d.acClean = true; await addDerivedToPlot(d, c.ax); switchView('spec');
     const lines = [$('#acLog').textContent, '', 'UYGULANAN: ' + [p.dc !== 'none' ? 'DC' : '', p.hp ? 'HP ' + p.hp + ' Hz' : '', p.lp ? 'LP ' + p.lp + ' Hz' : '', p.notch ? 'Notch ' + p.notch + ' Hz×' + p.nh : '', p.click ? 'tık temizleme' : '', p.crackle ? 'çıtırtı bastırma' : '', p.dn ? (p.dnM === 'wiener' ? 'Wiener ' : 'OM-LSA ') + p.dnDb + ' dB' : '', p.protect ? 'olay koruma' : ''].filter(Boolean).join(', '),
       ...c.log, 'ETKİ (ölçülen):', `  Toplam RMS: ${m.rmsO.toPrecision(4)} → ${m.rmsC.toPrecision(4)} (${(100 * (m.rmsC / m.rmsO - 1)).toFixed(1)} %)`, `  Gürültü tabanı (medyan PSD): ${m.floorDb.toFixed(1)} dB`];
     if (p.notch) { let mx = -Infinity; for (let i = 0; i < m.wo.f.length; i++) if (Math.abs(m.wo.f[i] - p.notch) < 1.5) mx = Math.max(mx, 10 * Math.log10(m.wc.y[i] / m.wo.y[i])); if (isFinite(mx)) lines.push(`  ${p.notch} Hz tepesi: ${mx.toFixed(1)} dB`); }
@@ -7915,32 +8028,37 @@ const b64enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s
 const b64dec = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
 function chByName(nm) { for (const f of allFiles()) for (const c of f.channels) if (c.name === nm) return c; return null; }
 async function saveSession() {
-  const o = {app: 'MATView', v: 2, pins: S.plot.xpins.map(x => ({x, lab: S.plot.pinLab.get(x) || null})), notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
+  const o = {app: 'MATView', v: 3, ver: APP_VER, pins: S.plot.xpins.map(x => ({x, lab: S.plot.pinLab.get(x) || null})), notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
     axes: S.plot.axes.map(ax => ({title: ax.title, ylabel: ax.ylabel, ylabel2: ax.ylabel2 || '', xlim: ax.xlim, ylim: ax.ylim, yAuto: ax.yAuto, ylim2: ax.ylim2, yAuto2: ax.yAuto2 !== false, ylog: ax.ylog, hw: ax.hw,
-      lgMin: !!ax.lgMin, pins: ax.pins ? [...ax.pins].filter(([x]) => S.plot.xpins.includes(x)) : [], hpins: ax.hpins || [], front: true, active: ax.active || 0, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
-    deletions: {}, timing: S.files.map(f => ({name: f.name, Tpkt: f.Tpkt, baseFs: f.baseFs, off: fileOff(f)})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
-  for (const f of allFiles()) for (const c of f.channels) if (c.delCount) o.deletions[c.name] = rle(c.del);
+      lgMin: !!ax.lgMin, pins: ax.pins ? [...ax.pins].filter(([x]) => S.plot.xpins.includes(x)) : [], hpins: ax.hpins || [], front: true, active: ax.active || 0, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, ref: chRef(t.ch), color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
+    deletions: {}, log: (S.methodLog || []).slice(-2000), timing: S.files.map(f => ({name: f.name, ref: {f: f.name, z: f.size || 0, o: S.files.filter(q => q.name === f.name && (q.size || 0) === (f.size || 0)).indexOf(f)}, tmap: f.tmap && f.tmap.chan ? {ref: chRef(f.tmap.chan), scale: f.tmap.scale, zero: !!f.tmap.zero} : null, Tpkt: f.Tpkt, baseFs: f.baseFs, off: fileOff(f)})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
+  for (const f of allFiles()) for (const c of f.channels) if (c.delCount) (o.dels = o.dels || []).push({ref: chRef(c), rle: rle(c.del)});
   // türetilmiş kanallar
   o.derived = [];
   for (const c of (S.derived ? S.derived.channels : [])) {
     if (!c.data) continue; const d = c.data instanceof Float64Array ? c.data : Float64Array.from(c.data), big = d.length > 4e6 && c.formula;
     const e = {name: c.name, kind: c.kind, unit: c.unit || '', desc: c.desc || '', formula: c.formula || '', src: c.srcName || '', n: d.length};
-    if (c.g && c.srcName && chByName(c.srcName) && chByName(c.srcName).n === d.length) e.timing = 'src'; else e.timing = {t0: c.t(0), dt: d.length > 1 ? (c.t(d.length - 1) - c.t(0)) / (d.length - 1) : (c.dtS || 1)};
+    if (c.g && c.srcName && chAllByName(c.srcName).length === 1 && chByName(c.srcName).n === d.length) e.timing = 'src'; else if (c.g || c.tmapOf()) { const T = new Float64Array(d.length); for (let i = 0; i < T.length; i++) T[i] = c.t(i); e.timing = {t: b64enc(new Uint8Array(T.buffer))}; } else e.timing = {t0: c.t(0), dt: d.length > 1 ? (c.t(d.length - 1) - c.t(0)) / (d.length - 1) : (c.dtS || 1)};
     if (!big) e.data = b64enc(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
     o.derived.push(e);
   }
-  if (S.levels && S.levels.ch) { const L = S.levels; o.phases = {ch: L.ch.name, a: L.a, ref: L.ref, prof: L.prof ? L.prof.id || L.prof.name : null, segs: L.segs.map(s => ({level: s.level, t0: s.t0, t1: s.t1, i0: s.i0, i1: s.i1, grms: s.grms, db: s.db}))}; }
+  if (S.levels && S.levels.ch) { const L = S.levels; o.phases = {ch: L.ch.name, ref: chRef(L.ch), a: L.a, ref: L.ref, prof: L.prof ? L.prof.id || L.prof.name : null, segs: L.segs.map(s => ({level: s.level, t0: s.t0, t1: s.t1, i0: s.i0, i1: s.i1, grms: s.grms, db: s.db}))}; }
   o.profiles = S.profiles || [];
-  o.roles = {ctl: (S.roles.ctl || []).map(chByUid).filter(Boolean).map(c => c.name), resp: (S.roles.resp || []).map(chByUid).filter(Boolean).map(c => c.name)};
+  o.roles = {ctl: (S.roles.ctl || []).map(chByUid).filter(Boolean).map(chRef), resp: (S.roles.resp || []).map(chByUid).filter(Boolean).map(chRef)};
   if (typeof REP !== 'undefined') { repIds(); o.report = {items: REP.items, meta: REP.meta}; }
   await saveBlob(new Blob([JSON.stringify(o)], {type: 'application/json'}), 'oturum.json');
 }
 async function loadSession(file) {
   const o = JSON.parse(await file.text()); let miss = 0, nd = 0;
+  // 3.08 ve öncesi: yalnız kanal adı kayıtlı. Aynı ad birden çok açık dosyadaysa tahmin etme, sor
+  let pick = null; if (!(o.v >= 3)) { const nm = new Set([...Object.keys(o.deletions || {}), ...(o.axes || []).flatMap(a => (a.traces || []).map(t => t.name)), ...(o.phases ? [o.phases.ch] : [])]), amb = [...nm].filter(n => chAllByName(n).length > 1); if (amb.length) pick = await sessAsk(amb); }
+  const R = r => chByRef(r, pick), maps = [];
   await busy('Oturum yükleniyor…', async () => {
-    for (const t of o.timing || []) { const f = S.files.find(x => x.name === t.name); if (f) { f.Tpkt = t.Tpkt; f.baseFs = t.baseFs; applyTiming(f); if (isFinite(t.off)) offRefOf(f).s = +t.off; } }
+    for (const t of o.timing || []) { const f = t.ref ? fileByRef(t.ref) : S.files.find(x => x.name === t.name); if (f) { f.Tpkt = t.Tpkt; f.baseFs = t.baseFs; applyTiming(f); if (isFinite(t.off)) offRefOf(f).s = +t.off; if (t.tmap) maps.push([f, t.tmap]); } }
     // kanal ad değişiklikleri (izler yeni adlarla kayıtlı)
     if (o.renames && typeof chRenamesRestore === 'function') chRenamesRestore(o.renames);
+    // zaman ekseni eşlemesi: aynı parametreyle yeniden kurulur
+    for (const [f, m] of maps) { const c = R(m.ref); if (!c || c.file !== f) { miss++; continue; } if (f.tmap && f.tmap.chan === c && f.tmap.scale === m.scale) continue; f.tmap = await timeFromChannel(c, m.scale, m.zero ? 'zero' : 'keep'); }
     // türetilmiş kanallar (önce: grafik izleri bunlara başvurabilir)
     for (const e of o.derived || []) {
       if (chByName(e.name)) continue; let data = null; const src = e.src ? chByName(e.src) : null;
@@ -7949,21 +8067,22 @@ async function loadSession(file) {
       if (!data) { miss++; continue; }
       if (src) await ensureLoaded(src);
       S.opDesc = e.desc || ''; const c = addDerived(e.name, data, e.timing === 'src' ? src : null, 0, e.timing === 'src' && !!src);
-      if (e.timing !== 'src' || !src) { c.g = null; c.dtS = e.timing && e.timing.dt || 1; c.t0 = e.timing && e.timing.t0 || 0; }
+      if (e.timing !== 'src' || !src) { c.g = null; c.dtS = e.timing && e.timing.dt || 1; c.t0 = e.timing && e.timing.t0 || 0; if (e.timing && e.timing.t) { const T = new Float64Array(b64dec(e.timing.t).buffer), m = T.length; if (m === c.n && m > 1) { const df = Float64Array.from({length: Math.min(m - 1, 100000)}, (_, i) => { const q = Math.floor(i * (m - 1) / Math.min(m - 1, 100000)); return T[q + 1] - T[q]; }).sort(), dt = df[df.length >> 1] || (T[m - 1] - T[0]) / (m - 1); c.t0 = T[0]; c.Tpkt = c.dtS = dt; c.spp = 1; c.g = T.map(v => (v - T[0]) / dt); } } }
       c.kind = e.kind || c.kind; c.unit = e.unit || ''; c.formula = e.formula || ''; c.srcName = e.src || ''; c.desc = e.desc || ''; nd++;
     }
     clearPlot(); S.plot.linkX = o.linkX !== false; if (o.notes) { S.notes = o.notes; if (typeof noteSave === 'function') noteSave(); S.plot.notes = S.notes; }
     for (const a of o.axes || []) {
       const ax = S.plot.addAxes({title: a.title, ylabel: a.ylabel, ylabel2: a.ylabel2 || '', ylim: a.ylim, yAuto: a.yAuto, ylim2: a.ylim2 || [0, 1], yAuto2: a.yAuto2 !== false, ylog: a.ylog, xlim: a.xlim}); if (a.hw) ax.hw = a.hw; if (a.hpx) ax.hpx = a.hpx; if (a.wfrac) ax.wfrac = a.wfrac; if (a.lgMin) ax.lgMin = true; if (Array.isArray(a.pins) && a.pins.length) ax.pins = new Map(a.pins); if (Array.isArray(a.hpins) && a.hpins.length) ax.hpins = a.hpins.filter(q => q && isFinite(q.y)).map(q => Object.assign({}, q));
-      for (const t of a.traces) { const c = chByName(t.name); if (!c) { miss++; continue; } await ensureLoaded(c); ax.traces.push({kind: 'ts', ch: c, label: c.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}); }
+      for (const t of a.traces) { const c = R(t.ref || t.name); if (!c) { miss++; continue; } await ensureLoaded(c); ax.traces.push({kind: 'ts', ch: c, label: c.name, color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}); }
       if (a.front) ax.active = Math.min(a.active || 0, Math.max(0, ax.traces.length - 1)); else ax.traces.reverse();   // 2.97 ve öncesi: son iz öndeydi
     }
     if (S.plot.hpinCount()) toggleCrosshair(true);
     if (Array.isArray(o.pins) && o.pins.length) { toggleCrosshair(true); S.plot.xpins = o.pins.map(p => p.x); S.plot.pinLab = new Map(o.pins.filter(p => p.lab && p.lab.t).map(p => [p.x, p.lab])); }
-    for (const nm in o.deletions || {}) { const c = chByName(nm); if (!c) { miss++; continue; } await ensureLoaded(c); const idx = []; for (const [s, e] of o.deletions[nm]) for (let i = s; i < e; i++) idx.push(i); c.applyDelete(Uint32Array.from(idx)); }
+    for (const [r, L] of [...Object.entries(o.deletions || {}), ...(o.dels || []).map(q => [q.ref, q.rle])]) { const c = R(r); if (!c) { miss++; continue; } await ensureLoaded(c); if (L.length && L[L.length - 1][1] > c.n) { miss++; continue; } const idx = []; for (const [s, e] of L) for (let i = s; i < e; i++) idx.push(i); c.applyDelete(Uint32Array.from(idx)); }
     if (Array.isArray(o.profiles) && o.profiles.length) { const have = new Set((S.profiles || []).map(p => p.id || p.name)); for (const p of o.profiles) if (!have.has(p.id || p.name)) S.profiles.push(p); if (typeof saveProfiles === 'function') saveProfiles(); if (typeof refreshUnvPanel === 'function') try { refreshUnvPanel(); } catch (_) {} }
-    if (o.roles) { S.roles = {ctl: o.roles.ctl.map(chByName).filter(Boolean).map(c => c.uid), resp: o.roles.resp.map(chByName).filter(Boolean).map(c => c.uid)}; if (typeof roleRender === 'function') roleRender(); }
-    if (o.phases) { const ch = chByName(o.phases.ch); if (ch) { await ensureLoaded(ch); const prof = o.phases.prof != null ? (S.profiles || []).find(p => (p.id || p.name) === o.phases.prof) || null : null; S.levels = {ch, a: o.phases.a, ref: o.phases.ref, prof, segs: o.phases.segs.map(s => Object.assign({}, s))}; if (typeof phBands === 'function') phBands(); if (typeof phaseTable === 'function') try { phaseTable(); } catch (_) {} } else miss++; }
+    if (o.roles) { S.roles = {ctl: o.roles.ctl.map(R).filter(Boolean).map(c => c.uid), resp: o.roles.resp.map(R).filter(Boolean).map(c => c.uid)}; if (typeof roleRender === 'function') roleRender(); }
+    if (o.phases) { const ch = R(o.phases.ref || o.phases.ch); if (ch) { await ensureLoaded(ch); const prof = o.phases.prof != null ? (S.profiles || []).find(p => (p.id || p.name) === o.phases.prof) || null : null; S.levels = {ch, a: o.phases.a, ref: o.phases.ref, prof, segs: o.phases.segs.map(s => Object.assign({}, s))}; if (typeof phBands === 'function') phBands(); if (typeof phaseTable === 'function') try { phaseTable(); } catch (_) {} } else miss++; }
+    if (Array.isArray(o.log)) { const now = S.methodLog || []; S.methodLog = o.log.concat(now.filter(q => q.op !== 'derived')); }   // rapor yöntem metni oturumla sürer
     if (o.report && typeof REP !== 'undefined') { const hv = new Set(REP.items.map(x => x.id)), nw = (o.report.items || []).filter(x => !x.id || !hv.has(x.id)); REP.items = REP.items.concat(nw); if (o.report.meta) REP.meta = o.report.meta; if (typeof repRefreshList === 'function') repRefreshList(); }
     S.plot.active = S.plot.axes[0] || null; renderTree(); refreshAll(); refreshCleanInfo();
   });
@@ -8183,7 +8302,7 @@ async function binOpen(file, d, withRaw) {
         if (cg.lost) { sc.g = cg.g; sc.lost += cg.lost; }
       }
     }
-    const Tp = 1 / d.fps, f = {id: 'f' + (importFile.seq++), name: file.name, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: Tp, baseFs: d.fps, cnts: {}, gcache: {}, baseN: sc.frames, binary: true, bin: {lay, sc, def: JSON.parse(JSON.stringify(d)), u8, stream, file}};
+    const Tp = 1 / d.fps, f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: Tp, baseFs: d.fps, cnts: {}, gcache: {}, baseN: sc.frames, binary: true, bin: {lay, sc, def: JSON.parse(JSON.stringify(d)), u8, stream, file}};
     const byName = new Map(), active = new Set();
     const mk = (name, dev, kind, sp, expr, unit, per, ph) => {
       per = Math.max(1, per | 0 || 1); const idx = per > 1 ? BIN.subIdx(sc.frames, sc.g, per, ph | 0) : null, pos = idx ? Float64Array.from(idx, i => sc.pos[i]) : sc.pos, gg = sc.g ? (idx ? Float64Array.from(idx, i => sc.g[i] / per) : sc.g) : null, nn = idx ? idx.length : sc.frames;
@@ -8228,7 +8347,7 @@ async function unvOpen(file) {
     const funcs = UNV.parseBytes(new Uint8Array(await file.arrayBuffer()), file.name);
     if (funcs.warn && funcs.warn.length) toast(funcs.warn.join(' · '), 9000);
     if (!funcs.length) throw new Error(funcs.bin58 ? 'İkili UNV (58b) veri kümesi okunamadı.' : 'Dosyada dataset 58 bulunamadı.');
-    const f = {id: 'f' + (importFile.seq++), name: file.name, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, gcache: {}, baseN: 0, unv: true, funcs};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, gcache: {}, baseN: 0, unv: true, funcs};
     funcs.forEach((u, k) => {
       const idx = k + 1, nm = UNV.chanName(u, idx), dev = UNV.FUNC_TYPE[u.func_type] || ('Tip ' + u.func_type);
       const mk = (name, y, unit, sub) => {
@@ -8411,12 +8530,12 @@ async function lvDetect() {
 async function lvSpectra() {
   if (!S.levels || !S.levels.segs.length) { await lvDetect(); if (!S.levels || !S.levels.segs.length) return; }
   await busy('Seviye başına spektrum…', async () => {
-    const {ch, a, segs, prof} = S.levels, o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: 'psd', maxSeg: 4000}, ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(x => P.removeAxes(x));
+    const {ch, a, segs, prof} = S.levels, o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: 'psd'}, ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(x => P.removeAxes(x));
     const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ch.name + ' — seviye başına PSD'}); sa.isDb = ys === 'db'; const ku = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
     sa.ylabel = ys === 'db' ? `PSD (dB re 1 ${ku}²/Hz)` : `PSD (${ku}²/Hz)`; sa.xlabel = 'Frekans (Hz)';
     const lv = [...new Set(segs.map(s => s.level))].sort((p, q) => p - q), col = L => SUBPAL[lv.indexOf(L) % SUBPAL.length];
     for (const s of segs) {
-      const seg = DSP.segment(ch.data, ch.del, a + s.i0, a + s.i1); if (seg.length < 256) continue; const r = DSP.welch(seg, ch.fs, o);
+      const sg = anaSeg(ch, a + s.i0, a + s.i1), seg = sg.x; if (seg.length < 256) continue; const r = await DSPW.run('welch', [seg, sg.fs, Object.assign({}, o, {bad: sg.bad})]);
       const y = ys === 'db' ? r.y.map(v => 10 * Math.log10(v + 1e-300)) : r.y;
       sa.traces.push({kind: 'xy', x: r.f, y, label: `${lvTxt(s.level)}  (${s.t0.toFixed(1)}–${s.t1.toFixed(1)} s)`, color: col(s.level), width: 1, visible: true, raw: r.y, scale: 'psd', df: r.df, srcKind: ch.kind, level: s.level});
     }
@@ -9237,7 +9356,7 @@ function featAdd(list) {
 async function wavOpen(file) {
   await busy('WAV okunuyor: ' + file.name, async () => {
     const w = DSP.parseWav(new Uint8Array(await file.arrayBuffer())), n = w.channels[0].length;
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1 / w.rate, baseFs: w.rate, cnts: {}, baseN: n, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1 / w.rate, baseFs: w.rate, cnts: {}, baseN: n, cols: []};
     w.channels.forEach((v, i) => { const nm = w.channels.length === 1 ? 'ses' : 'kanal_' + (i + 1), ch = new Channel({name: nm, rest: nm, base: nm, comp: '', dev: 'Sütunlar', kind: 'other', n, file: f, label: nm, varIdx: -1, unit: '', tbl: true, binLoad: async () => v});
       ch.dtS = 1 / w.rate; ch.t0 = 0; ch.spp = 1; ch.Tpkt = 1 / w.rate; ch.data = v; f.channels.push(ch); f.cols.push({name: nm, unit: '', data: v}); });
     S.files.push(f); S.fopen.add(f.id); S.open.add(f.id + '/Sütunlar'); renderChips(); renderTree(); if (!S.plot.axes.length) addToNewAxes(f.channels.slice(0, 4), false);
@@ -9250,7 +9369,7 @@ function tdmsKind(u) { u = String(u || '').toLowerCase(); if (/^(g|m\/s2|m\/s²)
 async function tdmsOpen(file) {
   await busy('TDMS okunuyor: ' + file.name, async () => {
     let r; try { r = TDMS.parse(new Uint8Array(await file.arrayBuffer())); } catch (e) { toast('TDMS okunamadı: ' + (e.message || e), 8000); return; }
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, tdms: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, tdms: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0;
     for (const g of r.groups) for (const c of g.channels) {
       if (c.dtype === 'string' || c.dtype === 'time' || !c.n) continue;
@@ -9277,7 +9396,7 @@ async function dxdOpen(file) {
   await busy('Dewesoft dosyası okunuyor: ' + file.name, async () => {
     // dosya belleğe alınmaz: yalnız dizin / kurulum / blok dizini okunur, kanal verisi istenince diskten parça parça gelir
     let r; try { r = await DXD.read(file); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irr = 0, empty = 0;
     const grp = c => c.name.includes('/') ? c.name.split('/')[0] : c.kind === 'sync' ? 'Senkron' : 'Asenkron';
     for (const c of r.channels) {
@@ -9321,7 +9440,7 @@ async function mdfOpen(file) {
   await busy('MDF okunuyor: ' + file.name, async () => {
     if (file.size > 1.9e9) { toast('MDF dosyası çok büyük (>1,9 GB); tarayıcı belleğine sığmaz', 8000); return; }
     let r; try { r = await MDF.open(await file.arrayBuffer()); } catch (e) { toast('MDF okunamadı: ' + (e.message || e), 8000); return; }
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, mdf: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, mdf: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irregular = 0, notime = 0;
     for (const g of r.groups) {
       if (!g.channels.length) continue; let t = null; try { t = await r.time(g); } catch (e) { r.warn.push('Zaman kanalı okunamadı (' + g.name + '): ' + e.message); }
@@ -9395,35 +9514,35 @@ function specAxesReset(o) { const P = S.specPlot; P.axes.slice().forEach(a => P.
 async function computeOctave() {
   const ax = activeAxes(); if (!ax || !ax.traces.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
   await busy('Bant seviyeleri hesaplanıyor…', async prog => {
-    const frac = +sv('ocFrac'), W = sv('ocW'), ref = +sv('ocRef'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: false, title: ax.title || ''}); let k = 0; const info = [];
+    const W_ = [], frac = +sv('ocFrac'), W = sv('ocW'), ref = +sv('ocRef'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: false, title: ax.title || ''}); let k = 0; const info = [];
     sa.ylabel = `Seviye (dB${W !== 'Z' ? W : ''} re ${ref === 2e-5 ? '20 µPa' : ref})`; sa.xlabel = (frac === 3 ? '1/3 oktav' : 'Oktav') + ' merkez frekansı (Hz)';
     const list = ax.traces.filter(t => t.ch && t.visible);
     for (const tr of list) {
       await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('ocScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; }
-      const seg = DSP.segment(tr.ch.data, tr.ch.del, a, b), r = DSP.octaveBands(seg, tr.ch.fs, {frac, fmin: num('ocF1'), fmax: num('ocF2'), ref, weight: W});
+      const sg = anaSeg(tr.ch, a, b), r = await DSPW.run('octaveBands', [sg.x, sg.fs, {frac, fmin: num('ocF1'), fmax: num('ocF2'), ref, weight: W, bad: sg.bad}]); W_.push([tr.label, sg, r]);
       sa.traces.push({kind: 'xy', x: r.fc, y: r.L, label: tr.label, color: tr.color, width: 1, visible: true, raw: r.L, scale: 'db', df: r.df, srcKind: tr.ch.kind}); specLink(sa.traces[sa.traces.length - 1], tr);
       info.push(`${tr.label}: genel ${fmtNum(r.overall, 4)} dB${W !== 'Z' ? W : ''} · ${r.fc.length} bant · Δf=${fmtNum(r.df, 3)} Hz`); prog(++k / list.length);
     }
-    $('#ocInfo').textContent = info.join('\n'); $('#ocInfo').style.whiteSpace = 'pre-line';
+    anaWarn(W_); $('#ocInfo').textContent = info.join('\n'); $('#ocInfo').style.whiteSpace = 'pre-line';
     if (!sa.traces.length) { P.removeAxes(sa); return; } P.fitAll(); switchView('spec');
   });
 }
 async function computeSRS() {
   const ax = activeAxes(); if (!ax || !ax.traces.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
   await busy('SRS hesaplanıyor…', async prog => {
-    const Q = num('srQ'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: ax.title || ''}); let k = 0; const info = [];
+    const W_ = [], Q = num('srQ'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: ax.title || ''}); let k = 0; const info = [];
     const list = ax.traces.filter(t => t.ch && t.visible);
     for (const tr of list) {
       await ensureLoaded(tr.ch); const ch = tr.ch, [a, b] = specRange(tr, ax, sv('srScope')); if (b - a < 16) continue;
       const fmax = Math.min(num('srF2'), ch.fs / 6), freqs = DSP.srsFreqs(Math.max(0.1, num('srF1')), fmax, Math.max(1, num('srPpo')));
       if (freqs.length < 2) { toast('Frekans aralığı geçersiz (f max ≤ fs/6 = ' + fmtNum(ch.fs / 6, 4) + ' Hz)'); continue; }
-      const seg = DSP.segment(ch.data, ch.del, a, b), r = await DSPW.run('srs', [seg, ch.fs, freqs, Q], [seg]), u = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
+      const sg = anaSeg(ch, a, b), r = await DSPW.run('srs', [sg.x, sg.fs, freqs, Q], [sg.x]), u = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
       const mk = (y, lab, col) => ({kind: 'xy', x: r.f, y, label: lab, color: col, width: 1.5, visible: true, raw: y, scale: 'srs', srcKind: ch.kind});
       if (sv('srShow') === 'mm') sa.traces.push(specLink(mk(r.maximax, tr.label, tr.color), tr)); else { sa.traces.push(specLink(mk(r.pos, tr.label + ' (+)', tr.color), tr, null, ' (+)')); const t2 = specLink(mk(r.neg, tr.label + ' (−)', tr.color), tr, ['color', 'width'], ' (−)'); t2.dash = [5, 3]; sa.traces.push(t2); }
       let pk = 0, pf = 0; for (let i = 0; i < r.f.length; i++) if (r.maximax[i] > pk) { pk = r.maximax[i]; pf = r.f[i]; }
-      sa.ylabel = `Yanıt ivmesi (${u}), Q=${Q}`; info.push(`${tr.label}: tepe ${fmtNum(pk, 4)} ${u} @ ${fmtNum(pf, 4)} Hz`); prog(++k / list.length);
+      sa.ylabel = `Yanıt ivmesi (${u}), Q=${Q}`; W_.push([tr.label, sg]); info.push(`${tr.label}: tepe ${fmtNum(pk, 4)} ${u} @ ${fmtNum(pf, 4)} Hz` + (fmax < num('srF2') ? ` · istenen ${fmtNum(num('srF2'), 5)} Hz yerine ${fmtNum(fmax, 5)} Hz'e kadar (fs/6)` : '')); prog(++k / list.length);
     }
-    sa.xlabel = 'Doğal frekans (Hz)'; $('#srInfo').textContent = info.join('\n'); $('#srInfo').style.whiteSpace = 'pre-line';
+    anaWarn(W_); sa.xlabel = 'Doğal frekans (Hz)'; $('#srInfo').textContent = info.join('\n'); $('#srInfo').style.whiteSpace = 'pre-line';
     if (!sa.traces.length) { P.removeAxes(sa); return; } P.fitAll(); switchView('spec');
   });
 }
@@ -9431,11 +9550,11 @@ async function computeFRF() {
   const ax = activeAxes(); if (!ax) return toast('Önce Zaman grafiğine iki iz ekleyin'); refreshFrfPick();
   const tr = byAdd(ax).filter(t => t.ch), ti = tr[+sv('frIn')], to = tr[+sv('frOut')]; if (!ti || !to || ti === to) return toast('Farklı bir giriş ve çıkış izi seçin');
   await busy('FRF hesaplanıyor…', async () => {
-    await ensureLoaded(ti.ch); await ensureLoaded(to.ch); if (Math.abs(ti.ch.fs - to.ch.fs) > 1e-6 * ti.ch.fs) throw new Error('Örnekleme hızları farklı: ' + fmtNum(ti.ch.fs, 6) + ' ve ' + fmtNum(to.ch.fs, 6) + ' Hz');
+    await ensureLoaded(ti.ch); await ensureLoaded(to.ch); if (Math.abs(ti.ch.fs - to.ch.fs) > 1e-5 * ti.ch.fs) throw new Error('Örnekleme hızları farklı: ' + fmtNum(ti.ch.fs, 6) + ' ve ' + fmtNum(to.ch.fs, 6) + ' Hz');
     const [a, b] = specRange(ti, ax, sv('frScope')), [a2, b2] = specRange(to, ax, sv('frScope')), n = Math.min(b - a, b2 - a2); if (n < 256) throw new Error('Aralık çok kısa');
     // silinen noktalar her iki kanalda da çıkarılır (aynı indisler)
-    const xs = DSP.segment(ti.ch.data, ti.ch.del, a, a + n), ys = DSP.segment(to.ch.data, to.ch.del, a2, a2 + n), m = Math.min(xs.length, ys.length);
-    const r = await DSPW.run('frf', [xs.subarray(0, m), ys.subarray(0, m), ti.ch.fs, {nfft: +sv('frN'), win: sv('frWin'), overlap: +sv('frOv')}]);
+    const A = anaAlign([ti.ch, to.ch], [[a, b], [a2, b2]]); if (A.n < 256) throw new Error('Kanalların ortak zaman aralığı çok kısa');   // aynı an ile aynı an: başlangıcı ya da kaybı farklı kanallar hizalanır
+    const r = await DSPW.run('frf', [A.segs[0].x, A.segs[1].x, A.fs, {nfft: +sv('frN'), win: sv('frWin'), overlap: +sv('frOv'), bad: A.bad, delay: A.delay[1] - A.delay[0]}]); anaWarn([[ti.label, A.segs[0], r], [to.label, A.segs[1], r]]);
     const P = specAxesReset(), mode = sv('frH'), lab = `${to.label} / ${ti.label}`;
     const aM = P.addAxes({xlog: true, ylog: true, title: 'FRF genliği'}), aP = P.addAxes({xlog: true, ylog: false, title: 'Faz'}), aC = P.addAxes({xlog: true, ylog: false, title: 'Koherans'});
     aM.hw = 2; aM.ylabel = 'Genlik |H|'; aP.ylabel = 'Faz (°)'; aC.ylabel = 'γ²'; aC.xlabel = 'Frekans (Hz)';
@@ -10313,7 +10432,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '3.08';
+const APP_VER = '3.09';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -10354,39 +10473,48 @@ function cpFillProf() { const sel = $('#cpProf'); if (!sel) return; const v = se
 function cpTolAt(t, f) { return f <= t.split ? t.b : t.a; }   // [alt, üst] dB
 // aralıkları birleştir: dev(i) tolerans dışı ise
 function cpRanges(f, dev, tol, t) { const out = []; let cur = null; for (let i = 0; i < f.length; i++) { const [lo, hi] = cpTolAt(t, f[i]), bad = dev[i] > hi ? 1 : dev[i] < -lo ? -1 : 0; if (bad) { if (cur && cur.dir === bad) { cur.f1 = f[i]; cur.max = Math.max(cur.max, Math.abs(dev[i])); } else { if (cur) out.push(cur); cur = {f0: f[i], f1: f[i], dir: bad, max: Math.abs(dev[i])}; } } else if (cur) { out.push(cur); cur = null; } } if (cur) out.push(cur); return out; }
+// Karar: tolerans dışı → KALDI; ölçüm şartnamenin tamamını / istenen güveni karşılamıyorsa → YETERSİZ VERİ (GEÇTİ sayılmaz)
+// q: {f1, f2 (şartname bandı), fa0, fa1 (değerlendirilen), df, dfReq, dof, dofReq, pass, poor}
+function specVerdict(q) {
+  const why = [], eps = Math.max(1.01 * q.df, 1e-9); let hard = false;
+  if (q.fa1 < q.f2 - eps) why.push(`${fmtNum(q.fa1, 5)}–${fmtNum(q.f2, 5)} Hz ölçülmedi`); if (q.fa0 > q.f1 + eps) why.push(`${fmtNum(q.f1, 5)}–${fmtNum(q.fa0, 5)} Hz ölçülmedi`);
+  if (q.dofReq && q.dof < q.dofReq) { why.push(`serbestlik derecesi ${q.dof.toFixed(0)} < ${q.dofReq}`); hard = true; } if (q.dfReq && q.df > q.dfReq * 1.001) { why.push(`Δf ${fmtNum(q.df, 3)} > ${fmtNum(q.dfReq, 3)} Hz`); hard = true; } if (q.poor) { why.push('eksik örnek çok fazla'); hard = true; }
+  return {verdict: !q.pass && !hard ? 'KALDI' : why.length ? 'YETERSİZ VERİ' : q.pass ? 'GEÇTİ' : 'KALDI', why: why.join('; ')};
+}
 async function complianceRun() {
   const prof = S.profiles.find(p => p.id === sv('cpProf')); if (!prof) return toast('Önce bir profil seçin (UNV sekmesinden profil girin)'); const t = tolFromUI(), mode = sv('cpMode');
   const ax = activeAxes(); if (!ax) return toast('Önce Zaman grafiğine kontrol/ölçüm kanalını ekleyin'); let trs = ax.traces.filter(x => x.ch && x.visible); if (mode === 'one') trs = [activeTrace()].filter(Boolean); if (!trs.length) return toast('Görünür iz yok');
   await busy('Şartname uygunluk hesaplanıyor…', async prog => {
     const f1 = prof.pts[0][0], f2 = prof.pts[prof.pts.length - 1][0], dfReq = f1 <= 25 ? t.dfL : t.dfH, phases = (S.levels && trs.some(x => x.ch === S.levels.ch)) ? S.levels.segs.map(s => ({level: s.level, a: S.levels.a + s.i0, b: S.levels.a + s.i1, name: lvTxt(s.level) + ' (' + s.t0.toFixed(0) + '–' + s.t1.toFixed(0) + ' s)'})) : null;
-    const lvl0 = num('cpLevel') || 0, results = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Şartname uygunluk — ' + prof.name}); sa.ylabel = 'PSD (' + (trs[0].ch.unit || 'g') + '²/Hz)'; sa.xlabel = 'Frekans (Hz)'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
+    const W_ = [], lvl0 = num('cpLevel') || 0, results = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Şartname uygunluk — ' + prof.name}); sa.ylabel = 'PSD (' + (trs[0].ch.unit || 'g') + '²/Hz)'; sa.xlabel = 'Frekans (Hz)'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
     const list = phases || [{level: lvl0, a: null, b: null, name: lvl0 ? lvTxt(lvl0) : 'seviye 0 dB'}], groups = mode === 'avg' ? [trs] : trs.map(x => [x]); let step = 0; const tot = list.length * groups.length;
     for (const ph of list) for (const gr of groups) {
-      const spec = []; let fs = 0; for (const tr of gr) { const ch = tr.ch; await ensureLoaded(ch); fs = ch.fs; let a, b; if (ph.a != null && ch === S.levels.ch) { a = ph.a; b = ph.b; } else [a, b] = specRange(tr, ax, sv('cpScope'));
-        const seg = DSP.segment(ch.data, ch.del, a, b); if (seg.length < 512) { toast('Aralık çok kısa: ' + tr.label); continue; } const nfft = Math.min(DSP.nextPow2(Math.ceil(fs / dfReq)), DSP.nextPow2(seg.length)); spec.push(await DSPW.run('welch', [seg, fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 8000}])); }
+      const spec = []; let fs = 0, poor = false; for (const tr of gr) { const ch = tr.ch; await ensureLoaded(ch); let a, b; if (ph.a != null && ch === S.levels.ch) { a = ph.a; b = ph.b; } else [a, b] = specRange(tr, ax, sv('cpScope'));
+        const sg = anaSeg(ch, a, b), seg = sg.x; fs = sg.fs; if (seg.length < 512) { toast('Aralık çok kısa: ' + tr.label); continue; } const nfft = Math.min(DSP.nextPow2(Math.ceil(fs / dfReq)), DSP.nextPow2(seg.length)); spec.push(await DSPW.run('welch', [seg, fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}])); const rr = spec[spec.length - 1]; if (anaPoor(sg, rr)) poor = true; W_.push([tr.label, sg, rr]); }
       if (!spec.length) continue; const r0 = spec[0]; let y = r0.y; if (spec.length > 1) { y = new Float64Array(r0.y.length); for (const s of spec) for (let i = 0; i < y.length; i++) y[i] += s.y[i] / spec.length; }
       const sc = Math.pow(10, ph.level / 10), fa = [], dev = [], me = [], ta = []; let sm = 0, st = 0, n = 0;
       for (let i = 0; i < r0.f.length; i++) { const f = r0.f[i]; if (f < f1 || f > f2 || !(y[i] > 0)) continue; const tg = profAt(prof.pts, f) * sc; fa.push(f); me.push(y[i]); ta.push(tg); dev.push(10 * Math.log10(y[i] / tg)); sm += y[i] * r0.df; st += tg * r0.df; n++; }
       if (!n) continue; let outN = 0, maxDev = 0, fMax = 0; for (let i = 0; i < n; i++) { const [lo, hi] = cpTolAt(t, fa[i]); if (dev[i] > hi || dev[i] < -lo) outN++; if (Math.abs(dev[i]) > Math.abs(maxDev)) { maxDev = dev[i]; fMax = fa[i]; } }
       const gm = Math.sqrt(sm), gt = Math.sqrt(st), gpct = 100 * (gm / gt - 1), outPct = 100 * outN / n, gOk = gpct <= t.gHi && gpct >= -t.gLo, sOk = outPct <= t.pctOut, dofOk = !t.dof || r0.dof >= t.dof, rng = cpRanges(fa, dev, null, t).sort((p, q) => q.max - p.max).slice(0, 6);
-      const name = gr.length > 1 ? 'ortalama(' + gr.length + ' kanal)' : gr[0].label; results.push({name, ph: ph.name, level: ph.level, gm, gt, gpct, outPct, maxDev, fMax, gOk, sOk, dofOk, dof: r0.dof, df: r0.df, ok: gOk && sOk, rng});
+      const name = gr.length > 1 ? 'ortalama(' + gr.length + ' kanal)' : gr[0].label; results.push({name, ph: ph.name, level: ph.level, gm, gt, gpct, outPct, maxDev, fMax, gOk, sOk, dofOk, dof: r0.dof, df: r0.df, ...(() => { const v = specVerdict({f1, f2, fa0: fa[0], fa1: fa[n - 1], df: r0.df, dfReq, dof: r0.dof, dofReq: t.dof, pass: gOk && sOk, poor}); return {verdict: v.verdict, why: v.why, ok: v.verdict === 'GEÇTİ'}; })(), rng});
       const col = gr[0].color; sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(me), label: name + ' · ' + ph.name, color: col, width: 1.2, visible: true, raw: Float64Array.from(me), scale: 'psd', df: r0.df, srcKind: gr[0].ch.kind});
       if (gr === groups[0]) { const tg = {kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ta), label: 'Hedef ' + ph.name, color: '#222', width: 2, visible: true, profileId: prof.id}; const up = fa.map((f, i) => ta[i] * Math.pow(10, cpTolAt(t, f)[1] / 10)), lo = fa.map((f, i) => ta[i] / Math.pow(10, cpTolAt(t, f)[0] / 10));
         sa.traces.push(tg, {kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(up), label: 'Üst tolerans', color: '#c0392b', width: 1, dash: [5, 4], visible: true, noLegend: true, profileId: prof.id}, {kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(lo), label: 'Alt tolerans', color: '#c0392b', width: 1, dash: [5, 4], visible: true, noLegend: true, profileId: prof.id}); }
       prog(++step / tot); await sleep(0);
     }
     if (!results.length) { P.removeAxes(sa); return toast('Hesaplanacak veri bulunamadı'); }
-    S.compliance = {t, prof, results, when: Date.now()}; logOp('compliance', {tpl: t.name, prof: prof.name, n: results.length, pass: results.filter(r => r.ok).length, df: results[0].df, dof: results[0].dof}); P.fitAll(); switchView('spec'); cpShow();
+    anaWarn(W_); S.compliance = {t, prof, results, when: Date.now()}; logOp('compliance', {tpl: t.name, prof: prof.name, n: results.length, pass: results.filter(r => r.ok).length, short: results.filter(r => r.verdict === 'YETERSİZ VERİ').length, why: [...new Set(results.map(r => r.why).filter(Boolean))].slice(0, 5).join(' | '), df: results[0].df, dof: results[0].dof}); P.fitAll(); switchView('spec'); cpShow();
   });
 }
 function cpShow() {
   const C = S.compliance, box = $('#cpBox'); if (!box || !C) return; box.replaceChildren(); const f = (v, d = 3) => Number.isFinite(v) ? fmtNum(v, d) : '-';
-  const rows = C.results.map(r => ({cls: r.ok ? '' : 'q2', cells: [r.name, r.ph, f(r.gm, 4), f(r.gt, 4), (r.gpct > 0 ? '+' : '') + r.gpct.toFixed(1) + ' %', r.outPct.toFixed(1) + ' %', (r.maxDev > 0 ? '+' : '') + r.maxDev.toFixed(1) + ' dB @ ' + fmtNum(r.fMax, 5) + ' Hz', r.dof.toFixed(0) + (r.dofOk ? '' : ' (yetersiz)'), r.ok ? (r.dofOk ? 'GEÇTİ' : 'GEÇTİ (SD uyarısı)') : 'KALDI']}));
-  const ok = C.results.filter(r => r.ok).length; box.append(h('div', {class: 'note'}, `${C.t.name} · ${C.prof.name}: ${ok}/${C.results.length} sonuç geçti`), h('div', {style: 'max-height:36vh;overflow:auto'}, tblEl(['İz', 'Faz', 'Grms (ölçüm)', 'Grms (hedef)', 'Fark', 'Tol. dışı', 'En büyük sapma', 'SD', 'Karar'], rows)));
+  const rows = C.results.map(r => ({cls: r.ok ? '' : 'q2', cells: [r.name, r.ph, f(r.gm, 4), f(r.gt, 4), (r.gpct > 0 ? '+' : '') + r.gpct.toFixed(1) + ' %', r.outPct.toFixed(1) + ' %', (r.maxDev > 0 ? '+' : '') + r.maxDev.toFixed(1) + ' dB @ ' + fmtNum(r.fMax, 5) + ' Hz', r.dof.toFixed(0) + (r.dofOk ? '' : ' (yetersiz)'), r.verdict]}));
+  const ok = C.results.filter(r => r.ok).length, sh = C.results.filter(r => r.verdict === 'YETERSİZ VERİ').length; box.append(h('div', {class: 'note'}, `${C.t.name} · ${C.prof.name}: ${ok}/${C.results.length} sonuç geçti${sh ? `, ${sh} sonuçta veri yetersiz` : ''}`), h('div', {style: 'max-height:36vh;overflow:auto'}, tblEl(['İz', 'Faz', 'Grms (ölçüm)', 'Grms (hedef)', 'Fark', 'Tol. dışı', 'En büyük sapma', 'SD', 'Karar'], rows)));
+  const wy = C.results.filter(r => r.why); if (wy.length) box.append(h('div', {class: 'note', style: 'white-space:pre-line'}, 'Karar için eksik olan:\n' + wy.map(r => r.name + ' · ' + r.ph + ': ' + r.why).join('\n')));
   const bad = C.results.filter(r => r.rng.length); if (bad.length) box.append(h('div', {class: 'note', style: 'white-space:pre-line'}, 'İhlal bölgeleri:\n' + bad.map(r => r.name + ' · ' + r.ph + ': ' + r.rng.map(g => `${fmtNum(g.f0, 5)}–${fmtNum(g.f1, 5)} Hz (${g.dir > 0 ? 'üst' : 'alt'} ${g.max.toFixed(1)} dB)`).join(', ')).join('\n')));
 }
 function cpToReport() { const C = S.compliance; if (!C) return toast('Önce uygunluk hesaplayın'); const f = (v, d = 3) => Number.isFinite(v) ? fmtNum(v, d) : '-';
-  REP.items.push({type: 'table', title: `Şartname uygunluk — ${C.prof.name}`, head: ['İz', 'Faz', 'Grms ölçüm', 'Grms hedef', 'Fark %', 'Tol. dışı %', 'En büyük sapma (dB)', 'Karar'], rows: C.results.map(r => [r.name, r.ph, f(r.gm, 4), f(r.gt, 4), r.gpct.toFixed(1), r.outPct.toFixed(1), r.maxDev.toFixed(1) + ' @ ' + fmtNum(r.fMax, 5) + ' Hz', r.ok ? 'GEÇTİ' : 'KALDI']),
+  REP.items.push({type: 'table', title: `Şartname uygunluk — ${C.prof.name}`, head: ['İz', 'Faz', 'Grms ölçüm', 'Grms hedef', 'Fark %', 'Tol. dışı %', 'En büyük sapma (dB)', 'Karar'], rows: C.results.map(r => [r.name, r.ph, f(r.gm, 4), f(r.gt, 4), r.gpct.toFixed(1), r.outPct.toFixed(1), r.maxDev.toFixed(1) + ' @ ' + fmtNum(r.fMax, 5) + ' Hz', r.verdict + (r.why ? ' — ' + r.why : '')]),
     note: `Tolerans kümesi: ${C.t.name}. ASD: ${C.t.split < 1e8 ? `f ≤ ${C.t.split} Hz: −${C.t.b[0]}/+${C.t.b[1]} dB; f > ${C.t.split} Hz: −${C.t.a[0]}/+${C.t.a[1]} dB` : `−${C.t.b[0]}/+${C.t.b[1]} dB`}; Grms −%${C.t.gLo}/+%${C.t.gHi}; bant genişliğinin en çok %${C.t.pctOut}’i tolerans dışı olabilir. Welch (Hann, %50 örtüşme), Δf ≈ ${f(C.results[0].df, 3)} Hz.`}); repRefreshList(); toast('Rapora eklendi'); }
 
 function buildTest() {
@@ -10412,10 +10540,10 @@ function methodText() {
   const files = allFiles().filter(f => !f.derived); if (files.length) out.push('Kaynak dosyalar: ' + files.map(f => f.name).join(', ') + '.');
   const dels = []; for (const f of allFiles()) for (const c of f.channels) if (c.delCount) dels.push(`${c.name}: ${c.delCount} nokta`); if (dels.length) out.push('Elle/otomatik silinen (maskelenen) noktalar — özgün veri değiştirilmedi, maske olarak uygulandı: ' + dels.join('; ') + '.');
   const der = L.filter(x => x.op === 'derived'); if (der.length) out.push('Türetilmiş kanallar: ' + der.map(x => `${x.name}${x.src ? ' (kaynak: ' + x.src + ')' : ''}${x.desc ? ' — ' + x.desc : ''}`).join('; ') + '.');
-  const sp = [], seen = new Set(); for (const x of L.filter(y => y.op === 'spectrum')) { const k = [x.nfft, x.win, x.overlap, x.scale].join('|'); if (seen.has(k)) continue; seen.add(k); sp.push(`Welch ortalamalı spektrum: NFFT ${x.nfft}, ${x.win === 'hann' ? 'Hann' : x.win} penceresi, %${Math.round(x.overlap * 100)} örtüşme, ölçek ${x.scale === 'psd' ? 'PSD (birim²/Hz)' : x.scale}, Δf = ${fmtNum(x.df, 4)} Hz, ENBW = ${fmtNum(x.enbw, 4)} Hz, serbestlik derecesi ≈ ${fmtNum(x.dof, 3)}; her bölüt ortalaması çıkarılır (detrend), pencere periyodik (scipy/MATLAB pwelch ile uyumlu).`); } out.push(...sp);
+  const sp = [], seen = new Set(); for (const x of L.filter(y => y.op === 'spectrum')) { const k = [x.nfft, x.win, x.overlap, x.scale].join('|'); if (seen.has(k)) continue; seen.add(k); sp.push(`Welch ortalamalı spektrum: NFFT ${x.nfft}, ${x.win === 'hann' ? 'Hann' : x.win} penceresi, %${Math.round(x.overlap * 100)} örtüşme, ölçek ${x.scale === 'psd' ? 'PSD (birim²/Hz)' : x.scale}, Δf = ${fmtNum(x.df, 4)} Hz, ENBW = ${fmtNum(x.enbw, 4)} Hz, serbestlik derecesi ≈ ${fmtNum(x.dof, 3)}; her bölüt ortalaması çıkarılır (detrend), pencere periyodik (scipy/MATLAB pwelch ile uyumlu).`); } { const nt = [...new Map(L.filter(y => y.op === 'spectrum' && y.note).map(y => [y.label, y.note]))]; if (nt.length) sp.push('Eksik örnekler gerçek zamanlarına göre yerleştirilip doğrusal dolduruldu, dolgusu %10\'u aşan bölütler ortalamaya alınmadı — ' + nt.map(q => q.join(': ')).join('; ') + '.'); } out.push(...sp);
   for (const x of L.filter(y => y.op === 'levels').slice(-1)) out.push(`Test fazları otomatik tespit edildi (${x.ch}): adım ${x.step} dB, en az ${x.minDur} s plato, ${x.win} s pencere; ${x.n} faz.`);
   const q = L.filter(y => y.op === 'quality').slice(-1)[0]; if (q) out.push(`Veri kalitesi denetimi yapıldı (${q.n} kanal): kırpılma sınırı %${q.cfg.clip}, sıçrama eşiği ${q.cfg.jump}×σΔ, kayıp paket sınırı ${q.cfg.lost}.`);
-  const cp = L.filter(y => y.op === 'compliance').slice(-1)[0]; if (cp) out.push(`Şartname uygunluk: ${cp.tpl}; profil “${cp.prof}”; ${cp.pass}/${cp.n} sonuç geçti. PSD: Welch, Hann, %50 örtüşme, Δf = ${fmtNum(cp.df, 3)} Hz, serbestlik derecesi ≈ ${fmtNum(cp.dof, 3)}.`);
+  const cp = L.filter(y => y.op === 'compliance').slice(-1)[0]; if (cp) out.push(`Şartname uygunluk: ${cp.tpl}; profil “${cp.prof}”; ${cp.pass}/${cp.n} sonuç geçti${cp.short ? `, ${cp.short} sonuçta veri yetersiz (${cp.why})` : ''}. PSD: Welch, Hann, %50 örtüşme, Δf = ${fmtNum(cp.df, 3)} Hz, serbestlik derecesi ≈ ${fmtNum(cp.dof, 3)}.`);
   for (const x of L.filter(y => !['spectrum', 'levels', 'quality', 'compliance', 'derived', 'delete'].includes(y.op))) out.push(`${x.op}: ${Object.entries(x).filter(([k]) => k !== 'op' && k !== 't').map(([k, v]) => k + '=' + (typeof v === 'object' ? JSON.stringify(v) : v)).join(', ')}.`);
   return out;
 }
@@ -10437,8 +10565,8 @@ async function controlRun() {
   await busy('Kontrol / cevap analizi…', async prog => {
     const all = [...ctl, ...resp], ax = activeAxes(), sc = sv('ctScope'); for (const c of all) await ensureLoaded(c);
     const fs = ctl[0].fs; for (const c of all) if (Math.abs(c.fs - fs) > 1e-4 * fs) throw new Error(`Örnekleme hızları aynı olmalı: ${ctl[0].name} ${fmtNum(fs, 6)} Hz, ${c.name} ${fmtNum(c.fs, 6)} Hz (Araçlar ▸ yeniden örnekleme ile eşitleyin)`);
-    const segs = all.map(c => { const [a, b] = ctRange(c, ax, sc); return DSP.segment(c.data, c.del, a, b); }); const m = Math.min(...segs.map(s => s.length)); if (m < 512) throw new Error('Aralık çok kısa'); if (segs.some(s => s.length !== segs[0].length)) toast('Uyarı: silinen noktalar nedeniyle kanal uzunlukları farklı; en kısaya göre kırpıldı', 6000);
-    const nfft = Math.min(+sv('ctN'), DSP.nextPow2(m)), f1 = num('ctF1'), f2 = num('ctF2'), o = {nfft, win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 8000};
+    const AL = anaAlign(all, all.map(c => ctRange(c, ax, sc))), segs = AL.segs.map(s => s.x), m = AL.n; if (m < 512) throw new Error('Ortak zaman aralığı çok kısa'); anaWarn(all.map((c, i) => [c.name, AL.segs[i]]));
+    const nfft = Math.min(+sv('ctN'), DSP.nextPow2(m)), f1 = num('ctF1'), f2 = num('ctF2'), o = {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: AL.bad};
     const cp = []; for (let i = 0; i < ctl.length; i++) cp.push(await DSPW.run('welch', [segs[i].subarray(0, m), fs, o])); const nb = cp[0].f.length, avg = new Float64Array(nb), mn = new Float64Array(nb).fill(Infinity), mx = new Float64Array(nb);
     for (const r of cp) for (let k = 0; k < nb; k++) { avg[k] += r.y[k] / cp.length; if (r.y[k] < mn[k]) mn[k] = r.y[k]; if (r.y[k] > mx[k]) mx[k] = r.y[k]; }
     const P = specAxesReset(), ku = ctl[0].unit || 'g', aC = P.addAxes({xlog: true, ylog: true, title: 'Kontrol PSD'}); aC.xlim = [1, 1000]; aC.ylim = [1e-8, 1]; aC.ylabel = `PSD (${ku}²/Hz)`; aC.xlabel = 'Frekans (Hz)';
@@ -10454,7 +10582,7 @@ async function controlRun() {
       const useH1 = sv('ctMeth') === 'h1', aCo = useH1 ? P.addAxes({xlog: true, ylog: false, title: 'Koherans'}) : null; if (aCo) { aCo.ylabel = 'γ²'; aCo.xlabel = 'Frekans (Hz)'; } else aT.xlabel = 'Frekans (Hz)';
       let k2 = 0; for (let j = 0; j < resp.length; j++) {
         const y = segs[ctl.length + j].subarray(0, m), col = SUBPAL[(j + 3) % SUBPAL.length]; let f, T, coh = null;
-        if (useH1) { const r = await DSPW.run('frf', [xavg, y, fs, {nfft, win: 'hann', overlap: 0.5}]); f = r.f; T = r.h1; coh = r.coh; } else { const r = DSP.welch(y, fs, o); f = r.f; T = new Float64Array(nb); for (let k = 0; k < nb; k++) T[k] = Math.sqrt(r.y[k] / (avg[k] || 1e-300)); }
+        if (useH1) { const r = await DSPW.run('frf', [xavg, y, fs, {nfft, win: 'hann', overlap: 0.5, bad: AL.bad}]); f = r.f; T = r.h1; coh = r.coh; } else { const r = DSP.welch(y, fs, o); f = r.f; T = new Float64Array(nb); for (let k = 0; k < nb; k++) T[k] = Math.sqrt(r.y[k] / (avg[k] || 1e-300)); }
         const rp = DSP.welch(y, fs, o), gR = bandGrms(rp.f, rp.y, f1, f2); aT.traces.push({kind: 'xy', x: f, y: T, label: resp[j].name, color: col, width: 1.2, visible: true, raw: T, scale: 'frf', srcKind: 'frf'}); if (aCo) aCo.traces.push({kind: 'xy', x: f, y: coh, label: resp[j].name, color: col, width: 1, visible: true, raw: coh, scale: 'frf', srcKind: 'frf'});
         const Tb = new Float64Array(f.length); for (let k = 0; k < f.length; k++) Tb[k] = f[k] >= f1 && f[k] <= f2 ? T[k] : 0; const pk = findPeaks(f, Tb, 3).filter(p => p.y > 0), cm = coh ? (() => { let s = 0, n = 0; for (let k = 0; k < f.length; k++) if (f[k] >= f1 && f[k] <= f2) { s += coh[k]; n++; } return s / (n || 1); })() : null;
         rowsT.push([resp[j].name, fmtNum(gR, 4), (gR / gAvg).toFixed(2), pk.map(p => fmtNum(p.x, 5) + ' Hz → ' + p.y.toFixed(2)).join('; ') || '-', cm == null ? '-' : cm.toFixed(2)]); prog(++k2 / resp.length);
@@ -10490,7 +10618,7 @@ async function acTableRun() {
   const ax = activeAxes(); if (!ax) return toast('Önce Zaman grafiğine mikrofon kanallarını ekleyin'); const trs = ax.traces.filter(t => t.ch && t.visible); if (!trs.length) return toast('Görünür iz yok');
   await busy('Akustik bant tablosu…', async prog => {
     const frac = +sv('atFrac'), W = sv('atW'), ref = +sv('atRef'), f1 = num('atF1'), f2 = num('atF2'), res = []; let k = 0;
-    for (const tr of trs) { await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('atScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; } const seg = DSP.segment(tr.ch.data, tr.ch.del, a, b); res.push({tr, r: DSP.octaveBands(seg, tr.ch.fs, {frac, fmin: f1, fmax: f2, ref, weight: W})}); prog(++k / trs.length); await sleep(0); }
+    for (const tr of trs) { await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('atScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; } const sg = anaSeg(tr.ch, a, b); anaWarn([[tr.label, sg]]); res.push({tr, r: await DSPW.run('octaveBands', [sg.x, sg.fs, {bad: sg.bad, frac, fmin: f1, fmax: f2, ref, weight: W}])}); prog(++k / trs.length); await sleep(0); }
     if (!res.length) return; const fc = res[0].r.fc, nb = fc.length; for (const x of res) if (x.r.fc.length !== nb) throw new Error('Kanalların bant sayısı farklı (örnekleme hızları farklı olabilir)');
     const avg = new Float64Array(nb); for (let i = 0; i < nb; i++) { let s = 0; for (const x of res) s += Math.pow(10, x.r.L[i] / 10); avg[i] = 10 * Math.log10(s / res.length); } let oa = 0; for (const x of res) oa += Math.pow(10, x.r.overall / 10); oa = 10 * Math.log10(oa / res.length);
     const spec = specInterp(sv('atSpec').split('\n'), Array.from(fc)), tol = num('atTol'), oaSpec = num('atOA'), oaTol = num('atOATol');
@@ -10558,7 +10686,7 @@ async function alignGrid(chs, scope, fsT) {
   if (!(te > ts)) throw new Error('Kanalların ortak zaman aralığı yok');
   const fs = fsT || Math.min(...chs.map(c => c.fs)), n = Math.floor((te - ts) * fs) + 1; if (n < 4) throw new Error('Ortak aralık çok kısa'); if (n > 60e6) throw new Error('Ortak ızgara çok büyük; hızı düşürün veya aralığı daraltın');
   const out = [];
-  for (const c of chs) { let d = fillGaps(c.data, c.del); if (c.fs > fs * 1.05) { d = DSP.filtfilt(DSP.design('lp', {order: 4, f1: 0.4 * fs}, c.fs), d); } const y = new Float64Array(n);
+  for (const c of chs) { let d = fillGaps(c.data, c.del); if (c.fs > fs * 1.05) { d = DSP.filtfilt(DSP.design('lp', {order: 8, f1: 0.4 * fs}, c.fs), d); } const y = new Float64Array(n);
     for (let k = 0; k < n; k++) { const p = c.timeIdx(ts + k / fs), i0 = Math.max(0, Math.min(c.n - 1, Math.floor(p))), i1 = Math.min(c.n - 1, i0 + 1), fr = Math.max(0, Math.min(1, p - i0)); y[k] = d[i0] * (1 - fr) + d[i1] * fr; } out.push(y); await sleep(0); }
   return {fs, t0: ts, n, arr: out};
 }
@@ -10622,8 +10750,8 @@ function evShow(total) { const b = $('#evBox'); if (!b) return; if (!_ev.length)
 function evToReport() { if (!_ev.length) return toast('Olay yok'); REP.items.push({type: 'table', title: 'Olay / anomali listesi', head: ['Tür', 'Kanal', 'Başlangıç (s)', 'Bitiş (s)', 'Değer'], rows: _ev.slice(0, 200).map(e => [e.type, e.ch, fmtNum(e.t0, 7), fmtNum(e.t1, 7), fmtNum(e.val, 5)]), note: _ev.length > 200 ? 'İlk 200 olay.' : ''}); repRefreshList(); toast('Rapora eklendi'); }
 function evNotes() { if (!_ev.length) return; for (const e of _ev.slice(0, 50)) S.notes.push({t0: e.t0, t1: e.t1, text: e.type + ' — ' + e.ch, color: '#b45309'}); S.notes.sort((a, b) => a.t0 - b.t0); noteSave(); toast('İlk ' + Math.min(50, _ev.length) + ' olay nota eklendi'); }
 async function tonalRun() {
-  const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin'); await busy('Tonal bileşenler…', async () => { const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('evRange')); const seg = DSP.segment(ch.data, ch.del, a, b); if (seg.length < 1024) throw new Error('Aralık çok kısa');
-    const r = DSP.welch(seg, ch.fs, {nfft: Math.min(8192, DSP.nextPow2(seg.length)), win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 4000}), L = Array.from(r.y, v => 10 * Math.log10(v + 1e-300)), prom = num('evProm') || 10, R = 20, pk = [];
+  const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin'); await busy('Tonal bileşenler…', async () => { const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('evRange')); const sg = anaSeg(ch, a, b), seg = sg.x; anaWarn([[tr.label, sg]]); if (seg.length < 1024) throw new Error('Aralık çok kısa');
+    const r = await DSPW.run('welch', [seg, sg.fs, {nfft: Math.min(8192, DSP.nextPow2(seg.length)), win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}]), L = Array.from(r.y, v => 10 * Math.log10(v + 1e-300)), prom = num('evProm') || 10, R = 20, pk = [];
     for (let i = 3; i < L.length - 3; i++) { if (!(L[i] > L[i - 1] && L[i] >= L[i + 1])) continue; const lo = Math.max(0, i - R), hi = Math.min(L.length, i + R + 1), nb = Array.from(L.slice(lo, hi)).sort((x, y) => x - y), med = nb[nb.length >> 1]; if (L[i] - med >= prom) pk.push({f: r.f[i], L: L[i], prom: L[i] - med}); }
     pk.sort((x, y) => y.prom - x.prom); const top = pk.slice(0, 15); _ev = top.map(p => ({type: 'tonal', ch: tr.label, t0: p.f, t1: p.f, val: p.prom})); logOp('tonal', {ch: ch.name, prom, n: pk.length});
     $('#evBox').replaceChildren(h('div', {class: 'note'}, `${tr.label}: ${pk.length} tonal bileşen (komşu medyana göre ≥ ${prom} dB); Δf = ${fmtNum(r.df, 4)} Hz`), tblEl(['Frekans (Hz)', 'PSD (dB re 1 birim²/Hz)', 'Belirginlik (dB)'], top.map(p => [fmtNum(p.f, 5), p.L.toFixed(1), p.prom.toFixed(1)]))); _ev = []; });
@@ -10649,7 +10777,7 @@ let _sh = null;
 async function shockRun() {
   const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin (ivme kanalı)');
   await busy('Şok darbesi analiz ediliyor…', async () => {
-    const ch = tr.ch; await ensureLoaded(ch); const fs = ch.fs, [a0, b0] = specRange(tr, ax, sv('shScope')), n = b0 - a0; if (n < 64) throw new Error('Aralık çok kısa'); const d = DSP.segment(ch.data, ch.del, a0, b0), N = d.length;
+    const ch = tr.ch; await ensureLoaded(ch); const [a0, b0] = specRange(tr, ax, sv('shScope')), n = b0 - a0; if (n < 64) throw new Error('Aralık çok kısa'); const AS = anaSeg(ch, a0, b0), fs = AS.fs, d = AS.x, N = d.length, tAt = i => AS.t0 + i / fs; if (AS.squeezed) throw new Error('Aralıkta çok uzun boşluk var; darbeye yakınlaştırın'); anaWarn([[tr.label, AS]]);
     // taban çizgisi: aralığın ilk %10'u (darbe öncesi) medyanı
     const pre = Array.from(d.subarray(0, Math.max(8, Math.floor(N * 0.1)))).sort((x, y) => x - y), base = pre[pre.length >> 1], x = Float64Array.from(d, v => v - base);
     let pk = 0; for (let i = 0; i < N; i++) if (Math.abs(x[i]) > Math.abs(x[pk])) pk = i; const A = Math.abs(x[pk]); let pos = -Infinity, neg = Infinity, ip = 0, in_ = 0; for (let i = 0; i < N; i++) { if (x[i] > pos) { pos = x[i]; ip = i; } if (x[i] < neg) { neg = x[i]; in_ = i; } }
@@ -10667,10 +10795,11 @@ async function shockRun() {
     const mk = (y, label, col, wd, dash) => ({kind: 'xy', x: Float64Array.from(S_.f), y, label, color: col, width: wd, dash, visible: true, raw: y, scale: 'srs', srcKind: 'srs'}); sx.traces.push(mk(S_.maximax, 'SRS (maksimaks)', tr.color, 2)); sx.traces.push(mk(S_.pos, 'Pozitif', '#2b6cb0', 1, [4, 3]), mk(S_.neg, 'Negatif', '#c05621', 1, [4, 3]));
     let srsVerdict = '-'; const sg_ = specInterpLin(sv('shSpec').split('\n'), Array.from(S_.f)); if (sg_.some(isFinite)) { const okI = [...S_.f].map((f, i) => i).filter(i => isFinite(sg_[i])); const xs = Float64Array.from(okI.map(i => S_.f[i]));
       sx.traces.push({kind: 'xy', x: xs, y: Float64Array.from(okI.map(i => sg_[i])), label: 'Şartname SRS', color: '#c0392b', width: 2, visible: true}, {kind: 'xy', x: xs, y: Float64Array.from(okI.map(i => sg_[i] * Math.pow(10, tolU / 20))), label: 'Üst tol.', color: '#c0392b', width: 1, dash: [5, 4], visible: true, noLegend: true}, {kind: 'xy', x: xs, y: Float64Array.from(okI.map(i => sg_[i] / Math.pow(10, tolL / 20))), label: 'Alt tol.', color: '#c0392b', width: 1, dash: [5, 4], visible: true, noLegend: true});
-      let out = 0, mxd = -1e9, mnd = 1e9; for (const i of okI) { const dd = 20 * Math.log10(S_.maximax[i] / sg_[i]); mxd = Math.max(mxd, dd); mnd = Math.min(mnd, dd); if (dd > tolU || dd < -tolL) out++; } srsVerdict = `${out ? 'KALDI' : 'GEÇTİ'} (${okI.length} nokta, ${out} dışarıda; fark ${mnd.toFixed(1)}…+${mxd.toFixed(1)} dB)`; }
+      let out = 0, mxd = -1e9, mnd = 1e9; for (const i of okI) { const dd = 20 * Math.log10(S_.maximax[i] / sg_[i]); mxd = Math.max(mxd, dd); mnd = Math.min(mnd, dd); if (dd > tolU || dd < -tolL) out++; } const sf = sv('shSpec').split('\n').map(l => parseFloat(l.trim().replace(',', '.'))).filter(v => v > 0), st12 = 2 ** (1 / 12), sf1 = Math.min(...sf), sf2 = Math.max(...sf), fL = S_.f[okI[0]], fH = S_.f[okI[okI.length - 1]], why = []; if (sf2 > fH * st12 * 1.001) why.push(`${fmtNum(fH, 5)}–${fmtNum(sf2, 5)} Hz hesaplanmadı` + (fs / 6 < sf2 ? ` (örnekleme ${fmtNum(fs, 5)} Hz, en çok fs/6)` : ' (SRS f2)')); if (sf1 < fL / st12 / 1.001) why.push(`${fmtNum(sf1, 5)}–${fmtNum(fL, 5)} Hz hesaplanmadı`);
+      srsVerdict = `${out ? 'KALDI' : why.length ? 'YETERSİZ VERİ' : 'GEÇTİ'}${why.length ? ' — ' + why.join('; ') : ''} (${okI.length} nokta, ${out} dışarıda; fark ${mnd.toFixed(1)}…+${mxd.toFixed(1)} dB)`; }
     P.fitAll(); sx.xlog = true; switchView('spec'); const u = ch.unit || 'g';
-    rows = [['Pozitif tepe', fmtNum(pos, 5) + ' ' + u + ' @ ' + fmtNum(ch.t(a0 + ip), 7) + ' s'], ['Negatif tepe', fmtNum(neg, 5) + ' ' + u + ' @ ' + fmtNum(ch.t(a0 + in_), 7) + ' s'], ['Tepe-tepe', fmtNum(pos - neg, 5) + ' ' + u], ['Süre (%10 zarf)', fmtNum(dur * 1000, 5) + ' ms'], ['Yükselme (%10→%90)', fmtNum(riseA * 1000, 4) + ' ms'], ['Tepeye kadar süre', fmtNum(rise * 1000, 4) + ' ms'], ['Hız değişimi ΔV', g === 1 ? fmtNum(dv, 5) + ' ' + u + '·s' : fmtNum(dv, 5) + ' m/s'], ['En uygun şekil', fit[0][0] + ' (hata %' + (fit[0][1] * 100).toFixed(0) + ')'], ['Diğer şekiller', fit.slice(1).map(f => f[0] + ' %' + (f[1] * 100).toFixed(0)).join(', ')], ['SRS vs şartname', srsVerdict]];
-    _sh = {rows, ch: tr.label, f1, f2, Q, tolU, tolL}; logOp('shock', {ch: ch.name, Q, band: f1 + '-' + f2, env: num('shEnv')}); $('#shBox').replaceChildren(tblEl(['Parametre', 'Değer'], rows), h('div', {class: 'note'}, 'Zaman: darbe aralığı için “Zaman” görünümüne dönüp bu aralığı yakınlaştırabilirsiniz.')); const t0 = ch.t(a0 + s10), t1 = ch.t(a0 + e10); S.plot.bands = [{x0: t0, x1: t1, color: '#e07a5f'}]; S.plot.invalidate();
+    rows = [['Pozitif tepe', fmtNum(pos, 5) + ' ' + u + ' @ ' + fmtNum(tAt(ip), 7) + ' s'], ['Negatif tepe', fmtNum(neg, 5) + ' ' + u + ' @ ' + fmtNum(tAt(in_), 7) + ' s'], ['Tepe-tepe', fmtNum(pos - neg, 5) + ' ' + u], ['Süre (%10 zarf)', fmtNum(dur * 1000, 5) + ' ms'], ['Yükselme (%10→%90)', fmtNum(riseA * 1000, 4) + ' ms'], ['Tepeye kadar süre', fmtNum(rise * 1000, 4) + ' ms'], ['Hız değişimi ΔV', g === 1 ? fmtNum(dv, 5) + ' ' + u + '·s' : fmtNum(dv, 5) + ' m/s'], ['En uygun şekil', fit[0][0] + ' (hata %' + (fit[0][1] * 100).toFixed(0) + ')'], ['Diğer şekiller', fit.slice(1).map(f => f[0] + ' %' + (f[1] * 100).toFixed(0)).join(', ')], ['SRS vs şartname', srsVerdict]];
+    _sh = {rows, ch: tr.label, f1, f2, Q, tolU, tolL}; logOp('shock', {ch: ch.name, Q, band: f1 + '-' + f2, env: num('shEnv')}); $('#shBox').replaceChildren(tblEl(['Parametre', 'Değer'], rows), h('div', {class: 'note'}, 'Zaman: darbe aralığı için “Zaman” görünümüne dönüp bu aralığı yakınlaştırabilirsiniz.')); const t0 = tAt(s10), t1 = tAt(e10); S.plot.bands = [{x0: t0, x1: t1, color: '#e07a5f'}]; S.plot.invalidate();
   });
 }
 function specInterpLin(lines, fs_) { const pts = lines.map(l => l.trim().split(/[\s;,]+/).map(Number)).filter(p => p.length >= 2 && p.every(isFinite) && p[0] > 0 && p[1] > 0).sort((a, b) => a[0] - b[0]); if (pts.length < 2) return fs_.map(() => NaN); return fs_.map(f => { if (f < pts[0][0] * 0.999 || f > pts[pts.length - 1][0] * 1.001) return NaN; let i = 0; while (i + 2 < pts.length && f > pts[i + 1][0]) i++; const [a, p1] = pts[i], [b, p2] = pts[i + 1]; return p1 * Math.pow(p2 / p1, Math.log(f / a) / Math.log(b / a)); }); }
@@ -10688,7 +10817,7 @@ async function thermRun() {
   await busy('Termal analiz…', async prog => {
     const smooth = num('thSm') || 10, slope = num('thSlope') || 60, tgt = parseFloat(sv('thTgt')), tol = num('thTol') || 2, dwell = num('thDwell') || 60, ramp = num('thRamp') || 0.5, rows = []; let k = 0;
     for (const c of chs) { await ensureLoaded(c); const [a, b] = sv('thRange') === 'vis' && ax ? [Math.max(0, Math.floor(c.timeIdx(ax.xlim[0]))), Math.min(c.n, Math.ceil(c.timeIdx(ax.xlim[1])) + 1)] : [0, c.n];
-      const dd = c.data.subarray(a, b), dl = c.del ? c.del.subarray(a, b) : null, bm = blockMean(dd, dl, c.fs, Math.max(1 / c.fs, Math.min(1, smooth / 5))), y = bm.y, dt = bm.dt, m = y.length; if (m < 4) { rows.push([c.name, 'veri kısa']); continue; }
+      const sg = anaSeg(c, a, b, {cap: 1e7}), bm = blockMean(sg.x, sg.bad, sg.fs, Math.max(1 / sg.fs, Math.min(1, smooth / 5))), y = bm.y, dt = bm.dt, m = y.length; if (m < 4) { rows.push([c.name, 'veri kısa']); continue; }
       let mn = Infinity, mx = -Infinity, s = 0, cnt = 0; for (const v of y) if (isFinite(v)) { if (v < mn) mn = v; if (v > mx) mx = v; s += v; cnt++; }
       const hw = Math.max(1, Math.round(slope / dt / 2)); let up = 0, dn = 0, tup = 0, tdn = 0, rs = 0, rc = 0; const roc = new Float64Array(m).fill(NaN);
       for (let i = hw; i < m - hw; i++) { const r = (y[i + hw] - y[i - hw]) / (2 * hw * dt) * 60; roc[i] = r; if (r > up) { up = r; tup = i; } if (r < dn) { dn = r; tdn = i; } if (Math.abs(r) >= ramp) { rs += Math.abs(r); rc++; } }
@@ -10700,7 +10829,7 @@ async function thermRun() {
       const ax2 = activeAxes() || S.plot.addAxes(); for (const [nm, arr] of [['Termal_min', mnA], ['Termal_ort', av], ['Termal_maks', mxA]]) { const d = addDerived(nm, arr, null, 0, true); d.kind = 'temp'; d.unit = chs[0].unit; d.dtS = 1 / g.fs; d.t0 = g.t0; ax2.traces.push(makeTrace(d)); } refreshAll(); } catch (e) { toast('Zarf oluşturulamadı: ' + e.message); }
     // profil (zaman dk, sıcaklık) karşılaştırması
     const prof = sv('thProf').split('\n').map(l => l.trim().split(/[\s;,]+/).map(Number)).filter(p => p.length >= 2 && p.every(isFinite)).sort((p, q) => p[0] - q[0]); let profRows = [];
-    if (prof.length >= 2) for (const c of chs) { const a = sv('thRange') === 'vis' && ax ? Math.max(0, Math.floor(c.timeIdx(ax.xlim[0]))) : 0, t0 = c.t(a) + (num('thOff') || 0) * 60, bm = blockMean(c.data.subarray(a), c.del ? c.del.subarray(a) : null, c.fs, 1 / c.fs * Math.max(1, Math.round(c.fs / 1))); let dmax = 0, ss = 0, nn = 0, tm = 0; for (let i = 0; i < bm.y.length; i++) { const tmin = (i * bm.dt + (c.t(a) - t0 + (num('thOff') || 0) * 60) * 0) / 60 - 0; const tt = i * bm.dt / 60; if (tt < prof[0][0] || tt > prof[prof.length - 1][0] || !isFinite(bm.y[i])) continue; let q = 0; while (q + 2 < prof.length && tt > prof[q + 1][0]) q++; const [t1, T1] = prof[q], [t2, T2] = prof[q + 1], Tp = T1 + (T2 - T1) * (tt - t1) / (t2 - t1), e = bm.y[i] - Tp; if (Math.abs(e) > Math.abs(dmax)) { dmax = e; tm = tt; } ss += e * e; nn++; void tmin; } profRows.push([c.name, nn ? dmax.toFixed(2) + ' °C @ ' + tm.toFixed(1) + ' dk' : '-', nn ? Math.sqrt(ss / nn).toFixed(2) + ' °C' : '-']); }
+    if (prof.length >= 2) for (const c of chs) { const a = sv('thRange') === 'vis' && ax ? Math.max(0, Math.floor(c.timeIdx(ax.xlim[0]))) : 0, t0 = c.t(a) + (num('thOff') || 0) * 60, sg = anaSeg(c, a, c.n, {cap: 1e7}), bm = blockMean(sg.x, sg.bad, sg.fs, 1 / c.fs * Math.max(1, Math.round(c.fs / 1))); let dmax = 0, ss = 0, nn = 0, tm = 0; for (let i = 0; i < bm.y.length; i++) { const tmin = (i * bm.dt + (c.t(a) - t0 + (num('thOff') || 0) * 60) * 0) / 60 - 0; const tt = i * bm.dt / 60; if (tt < prof[0][0] || tt > prof[prof.length - 1][0] || !isFinite(bm.y[i])) continue; let q = 0; while (q + 2 < prof.length && tt > prof[q + 1][0]) q++; const [t1, T1] = prof[q], [t2, T2] = prof[q + 1], Tp = T1 + (T2 - T1) * (tt - t1) / (t2 - t1), e = bm.y[i] - Tp; if (Math.abs(e) > Math.abs(dmax)) { dmax = e; tm = tt; } ss += e * e; nn++; void tmin; } profRows.push([c.name, nn ? dmax.toFixed(2) + ' °C @ ' + tm.toFixed(1) + ' dk' : '-', nn ? Math.sqrt(ss / nn).toFixed(2) + ' °C' : '-']); }
     _th = {rows, profRows, smooth, slope, tgt, tol, dwell}; logOp('thermal', {n: chs.length, smooth, slope, tgt: isFinite(tgt) ? tgt : '-', tol, dwell}); const bx = $('#thBox');
     bx.replaceChildren(h('div', {style: 'max-height:40vh;overflow:auto'}, tblEl(['Kanal', 'Min', 'Maks', 'Ort.', 'En hızlı ısınma (°C/dk)', 'En hızlı soğuma (°C/dk)', 'Ort. rampa hızı (°C/dk)', 'Kararlılığa süre', 'Hedefte kalma'], rows)), ...(profRows.length ? [h('div', {style: 'height:6px'}), tblEl(['Kanal', 'Profil sapması (maks)', 'RMS sapma'], profRows)] : []));
   });
@@ -10767,6 +10896,15 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.09', d: 'Veri güvenilirliği: sessiz hatalar kapatıldı', items: [
+    'Oturum: silinen noktalar, izler, fazlar ve roller artık kanalın dosyasıyla birlikte saklanır; aynı adlı kanalı olan dosyalar karışmaz. Eski oturumda ad belirsizse hangi dosyaya ait olduğu sorulur. Zaman ekseni eşlemesi ve işlem geçmişi de oturuma yazılır',
+    'Spektrum, oktav, SRS, FRF, uygunluk, şok, toplu özet, süzgeç ve spektrogram gerçek zamanı kullanır: kayıp paketler doğru yerine konur, “dosyanın zaman ekseni yap” ile verilen zamandaki örnekleme hızı geçerlidir. Zaman eşlemesinin kendisi değişmedi',
+    'Dolgusu %10’u aşan bölütler ortalamaya girmez; eksik örnek sayısı sonucun yanında ve rapor yöntem metninde yazar',
+    'FRF ve kontrol / cevap: başlangıcı ya da kaybı farklı kanallar ortak zamana hizalanır',
+    'Uygunluk, toplu özet ve şok kararında üçüncü sonuç: YETERSİZ VERİ — ölçülmeyen bant, düşük serbestlik derecesi, kaba Δf ya da çok eksik örnek varken GEÇTİ denmez; nedeni yazılır',
+    'Uzun kayıtta spektrum verinin tamamını kullanır (önceden 4000 bölütten sonrası seyreltiliyordu); spektrogram kareleri de aradaki veriyi atlamaz',
+    'Büyük ofsetli kanalda standart sapma, Min / Maks / Ort doğru ve yeterli basamakla gösterilir; birimleri farklı izlerin spektrumu ayrı eksene çizilir'
+  ]},
   {v: '3.08', d: 'Bildirim geçmişi', items: [
     'Ekranda kısa süre görünen bildirimler artık saatiyle tutulur: sağ alttaki “Bildirimler” ya da Ayarlar ▾ › Bildirim geçmişi. Arama, panoya kopyalama ve temizleme var; art arda aynı bildirim tek satırda sayılır (×3)',
     'Son 300 bildirim uygulama kapanınca da kalır ve yalnız bu cihazda saklanır'
@@ -11406,27 +11544,27 @@ async function batchRun() {
   const todo = []; for (const f of files) for (const c of f.channels) if (re.test(c.name) && (!onlyVib || c.kind === 'vib') && c.n >= 512) todo.push([f, c]);
   if (!todo.length) return toast('Kalıba uyan kanal bulunamadı');
   await busy('Toplu özet hesaplanıyor…', async prog => {
-    const rows = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Toplu özet — PSD karşılaştırması'}); sa.xlabel = 'Frekans (Hz)'; sa.ylabel = 'PSD'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
+    const W_ = [], rows = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Toplu özet — PSD karşılaştırması'}); sa.xlabel = 'Frekans (Hz)'; sa.ylabel = 'PSD'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
     let k = 0, tgDone = false; const fcol = new Map();
     for (const [f, c] of todo) {
-      await ensureLoaded(c); const seg = DSP.segment(c.data, c.del, 0, c.n); if (seg.length < 512) { prog(++k / todo.length); continue; }
-      const nfft = Math.min(DSP.nextPow2(Math.ceil(c.fs / dfReq)), DSP.nextPow2(seg.length)), r = await DSPW.run('welch', [seg, c.fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 8000}]), st = DSP.stats(seg, null, 0, seg.length);
+      await ensureLoaded(c); const sg = anaSeg(c, 0, c.n), seg = sg.x; if (seg.length < 512) { prog(++k / todo.length); continue; }
+      const nfft = Math.min(DSP.nextPow2(Math.ceil(sg.fs / dfReq)), DSP.nextPow2(seg.length)), r = await DSPW.run('welch', [seg, sg.fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}]), st = DSP.stats(c.data, c.del, 0, c.n); W_.push([c.name, sg, r]);
       const f1 = prof ? prof.pts[0][0] : (num('batF1') || 1), f2 = prof ? prof.pts[prof.pts.length - 1][0] : (num('batF2') || c.fs / 2.56); let sm = 0, sT = 0, nb = 0, outN = 0, maxDev = 0, fMax = 0; const fa = [], ya = [], ta = [];
       for (let i = 0; i < r.f.length; i++) { const fq = r.f[i]; if (fq < f1 || fq > f2 || !(r.y[i] > 0)) continue; sm += r.y[i] * r.df; nb++; fa.push(fq); ya.push(r.y[i]);
         if (prof) { const tg = profAt(prof.pts, fq) * Math.pow(10, lvl / 10); sT += tg * r.df; ta.push(tg); const dv = 10 * Math.log10(r.y[i] / tg), [lo, hi] = cpTolAt(t, fq); if (dv > hi || dv < -lo) outN++; if (Math.abs(dv) > Math.abs(maxDev)) { maxDev = dv; fMax = fq; } } }
-      const row = {file: f.name, ch: c.name, unit: c.unit || '', dur: c.n / c.fs, fs: c.fs, rms: st.std, peak: Math.max(Math.abs(st.min), Math.abs(st.max)), gm: Math.sqrt(sm), dof: r.dof, df: r.df};
-      if (prof) { row.gt = Math.sqrt(sT); row.gpct = 100 * (row.gm / row.gt - 1); row.outPct = nb ? 100 * outN / nb : 0; row.maxDev = maxDev; row.fMax = fMax; row.gOk = row.gpct <= t.gHi && row.gpct >= -t.gLo; row.sOk = row.outPct <= t.pctOut; row.ok = row.gOk && row.sOk; }
+      const row = {file: f.name, ch: c.name, unit: c.unit || '', dur: seg.length / sg.fs, fs: sg.fs, rms: st.std, peak: Math.max(Math.abs(st.min), Math.abs(st.max)), gm: Math.sqrt(sm), dof: r.dof, df: r.df};
+      if (prof) { row.gt = Math.sqrt(sT); row.gpct = 100 * (row.gm / row.gt - 1); row.outPct = nb ? 100 * outN / nb : 0; row.maxDev = maxDev; row.fMax = fMax; row.gOk = row.gpct <= t.gHi && row.gpct >= -t.gLo; row.sOk = row.outPct <= t.pctOut; { const v = specVerdict({f1, f2, fa0: fa[0], fa1: fa[nb - 1], df: r.df, dfReq, dof: r.dof, dofReq: t.dof, pass: row.gOk && row.sOk, poor: anaPoor(sg, r)}); row.verdict = nb ? v.verdict : 'YETERSİZ VERİ'; row.why = nb ? v.why : 'bant ölçülmedi'; row.ok = row.verdict === 'GEÇTİ'; } }
       rows.push(row); if (!fcol.has(f.name)) fcol.set(f.name, SUBPAL[fcol.size % SUBPAL.length]);
       sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ya), label: `${f.name} · ${c.name}`, color: fcol.get(f.name), width: 1.1, visible: true, raw: Float64Array.from(ya), scale: 'psd', df: r.df, srcKind: c.kind});
       if (prof && !tgDone) { tgDone = true; sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ta), label: 'Hedef ' + prof.name, color: '#222', width: 2, visible: true, profileId: prof.id}); }
       prog(++k / todo.length); await sleep(0);
     }
     if (!rows.length) { P.removeAxes(sa); return toast('Hesaplanacak veri yok'); }
-    _bat = {rows, prof, t, lvl, when: Date.now()}; logOp('batch', {files: new Set(rows.map(r => r.file)).size, n: rows.length, prof: prof ? prof.name : '-', tol: t ? t.name : '-', df: dfReq}); P.fitAll(); switchView('spec'); batShow();
+    anaWarn(W_); _bat = {rows, prof, t, lvl, when: Date.now()}; logOp('batch', {files: new Set(rows.map(r => r.file)).size, n: rows.length, prof: prof ? prof.name : '-', tol: t ? t.name : '-', df: dfReq}); P.fitAll(); switchView('spec'); batShow();
   });
 }
 function batHead() { return _bat.prof ? ['Dosya', 'Kanal', 'Süre (s)', 'RMS', 'Tepe', 'Grms (bant)', 'Grms (hedef)', 'Fark', 'Tol. dışı', 'En büyük sapma', 'SD', 'Karar'] : ['Dosya', 'Kanal', 'Süre (s)', 'RMS', 'Tepe', 'Grms (bant)', 'SD']; }
-function batCells(r) { const f = (v, d = 4) => Number.isFinite(v) ? fmtNum(v, d) : '-'; const b = [r.file, r.ch + (r.unit ? ' [' + r.unit + ']' : ''), f(r.dur, 5), f(r.rms), f(r.peak), f(r.gm)]; return _bat.prof ? [...b, f(r.gt), (r.gpct > 0 ? '+' : '') + r.gpct.toFixed(1) + ' %', r.outPct.toFixed(1) + ' %', (r.maxDev > 0 ? '+' : '') + r.maxDev.toFixed(1) + ' dB @ ' + fmtNum(r.fMax, 5) + ' Hz', r.dof.toFixed(0), r.ok ? 'GEÇTİ' : 'KALDI'] : [...b, r.dof.toFixed(0)]; }
+function batCells(r) { const f = (v, d = 4) => Number.isFinite(v) ? fmtNum(v, d) : '-'; const b = [r.file, r.ch + (r.unit ? ' [' + r.unit + ']' : ''), f(r.dur, 5), f(r.rms), f(r.peak), f(r.gm)]; return _bat.prof ? [...b, f(r.gt), (r.gpct > 0 ? '+' : '') + r.gpct.toFixed(1) + ' %', r.outPct.toFixed(1) + ' %', (r.maxDev > 0 ? '+' : '') + r.maxDev.toFixed(1) + ' dB @ ' + fmtNum(r.fMax, 5) + ' Hz', r.dof.toFixed(0), r.verdict + (r.why ? ' — ' + r.why : '')] : [...b, r.dof.toFixed(0)]; }
 function batShow() {
   const box = $('#batBox'); if (!box || !_bat) return; const B = _bat, ok = B.rows.filter(r => r.ok).length;
   box.replaceChildren(h('div', {class: 'note'}, `${new Set(B.rows.map(r => r.file)).size} dosya, ${B.rows.length} kanal` + (B.prof ? ` · ${B.t.name} · ${B.prof.name}: ${ok}/${B.rows.length} geçti` : '')), h('div', {style: 'max-height:36vh;overflow:auto'}, tblEl(batHead(), B.rows.map(r => ({cls: B.prof && !r.ok ? 'q2' : '', cells: batCells(r)})))));
@@ -11597,7 +11735,7 @@ async function frmOpen(file) {
     const plan = FRM.plan(def), byKey = new Map(), byName = new Map();
     for (const p of plan) { byKey.set(p.sheet + '/' + p.name, p); if (!byName.has(p.name)) byName.set(p.name, p); }
     const rtErr = new Set();
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, frm: {def, T, frames}, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: T, baseFs: 1 / T, cnts: {}, baseN: frames, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, frm: {def, T, frames}, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: T, baseFs: 1 / T, cnts: {}, baseN: frames, cols: []};
     const rawOf = async p => {   // formülsüz ham değerler {v, ok, g}
       if (p.v.stream) { const s = streams.get(p.sheet + '\u0000' + p.v.stream); return FRM.streamPackets(s.slot, s.pos, s.st.win, p); }
       if (whole) return FRM.extractFrames(u8, 0, frames, L, p, LY, 0);

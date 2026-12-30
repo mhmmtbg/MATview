@@ -67,19 +67,22 @@ const DSP = (() => {
     const w = window(opt.win || 'hann', nfft);
     let s1 = 0, s2 = 0; for (let i = 0; i < nfft; i++) { s1 += w[i]; s2 += w[i] * w[i]; }
     let hop = Math.max(1, Math.round(nfft * (1 - (opt.overlap ?? 0.5))));
-    const maxSeg = opt.maxSeg || 4000;
+    const maxSeg = opt.maxSeg || Infinity;   // varsayılan: verinin tamamı kullanılır
     if ((x.length - nfft) / hop + 1 > maxSeg) hop = Math.ceil((x.length - nfft) / (maxSeg - 1));
     const nb = Math.floor(nfft / 2) + 1, acc = new Float64Array(nb), last = nfft % 2 === 0 ? nb - 1 : -1;
     const re = new Float64Array(nfft), im = new Float64Array(nfft);
     let nseg = 0;
+    const bad = opt.bad && opt.bad.length === x.length ? opt.bad : null, lim = 0.1 * nfft; let skipped = 0, forced = false;   // bad: doldurulan örnekler; %10'dan fazlası dolgu olan bölüt ortalamaya girmez
+    for (let pass = 0; pass < 2 && !nseg; pass++) { if (pass) { if (!skipped) break; forced = true; skipped = 0; }
     for (let st = 0; st + nfft <= x.length; st += hop) {
+      if (bad && !pass) { let c = 0; for (let i = st; i < st + nfft; i++) c += bad[i]; if (c > lim) { skipped++; continue; } }
       let mean = 0;
       if (opt.detrend !== 'none') { for (let i = 0; i < nfft; i++) mean += x[st + i]; mean /= nfft; }
       for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
       F(re, im, false);
       for (let k = 0; k < nb; k++) acc[k] += re[k] * re[k] + im[k] * im[k];
       nseg++;
-    }
+    } }
     if (!nseg) { // veri nfft'den kısa
       for (let i = 0; i < nfft; i++) { re[i] = (i < x.length ? x[i] : 0) * w[i]; im[i] = 0; }
       F(re, im, false); for (let k = 0; k < nb; k++) acc[k] = re[k] * re[k] + im[k] * im[k]; nseg = 1;
@@ -96,7 +99,7 @@ const DSP = (() => {
     // Doğruluk bilgileri: ENBW, etkin ortalama sayısı ve serbestlik derecesi (Welch, örtüşmeli pencere korelasyonu ile)
     const enbw = fs * s2 / (s1 * s1); let K = nseg, ro = 0;
     if (nseg > 1) { let wa = 0; for (let m = 1; m * hop < nfft; m++) { let c = 0; for (let i = 0; i + m * hop < nfft; i++) c += w[i] * w[i + m * hop]; const r = c / s2; if (r < 1e-6) break; wa += 2 * r * r * (1 - m / nseg); } ro = wa; K = nseg / (1 + wa); }
-    return {f, y, nseg, nfft, df: fs / nfft, enbw, keff: K, dof: 2 * K, hop, s1, s2};
+    return {f, y, nseg, nfft, df: fs / nfft, enbw, keff: K, dof: 2 * K, hop, s1, s2, skipped, forced, used: Math.min(1, nseg * Math.min(hop, nfft) / x.length + (nseg ? (nfft - Math.min(hop, nfft)) / x.length : 0))};
   }
   // Ki-kare kuantili (Wilson–Hilferty) ve Welch PSD için %güven aralığı çarpanları [alt, üst]
   function chi2q(p, k) { const z = normQ(p), a = 2 / (9 * k); return k * Math.pow(1 - a + z * Math.sqrt(a), 3); }
@@ -120,12 +123,17 @@ const DSP = (() => {
     const nf = Math.max(1, Math.floor((x.length - nfft) / hop) + 1), nb = nfft / 2 + 1;
     const z = new Float32Array(nf * nb);
     const re = new Float64Array(nfft), im = new Float64Array(nfft);
+    // kare adımı pencereden uzunsa (uzun kayıt) aradaki veri atlanmaz: karedeki tüm bölütlerin gücü ortalanır
+    const sub = Math.max(1, Math.round(hop / nfft)), pw = new Float64Array(nb);
     for (let fI = 0; fI < nf; fI++) {
-      const st = fI * hop; let mean = 0;
-      for (let i = 0; i < nfft; i++) mean += x[st + i]; mean /= nfft;
-      for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
-      fft(re, im, false);
-      for (let k = 0; k < nb; k++) z[fI * nb + k] = 10 * Math.log10((re[k] * re[k] + im[k] * im[k]) / (fs * s2) + 1e-30);
+      pw.fill(0); let c = 0;
+      for (let q = 0; q < sub; q++) {
+        const st = fI * hop + Math.floor(q * hop / sub); if (st + nfft > x.length && q) break; let mean = 0; c++;
+        for (let i = 0; i < nfft; i++) mean += x[st + i]; mean /= nfft;
+        for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
+        fft(re, im, false); for (let k = 0; k < nb; k++) pw[k] += re[k] * re[k] + im[k] * im[k];
+      }
+      for (let k = 0; k < nb; k++) z[fI * nb + k] = 10 * Math.log10(pw[k] / c / (fs * s2) + 1e-30);
     }
     return {z, nf, nb, hop, nfft, df: fs / nfft, dt: hop / fs, tStart: (nfft / 2) / fs};
   }
@@ -396,14 +404,14 @@ const DSP = (() => {
     return o;
   }
   function stats(x, del, i0, i1) {
-    let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0;
+    let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0, c = NaN;   // c: ilk değer; toplamlar ondan farkla alınır (büyük ofsette std kaybolmaz)
     for (let i = i0; i < i1; i++) {
       if (del && del[i]) { nd++; continue; }
       const v = x[i]; if (!isFinite(v)) continue;
-      n++; s += v; s2 += v * v; if (v < mn) mn = v; if (v > mx) mx = v;
+      if (!n) c = v; n++; const u = v - c; s += u; s2 += u * u; if (v < mn) mn = v; if (v > mx) mx = v;
     }
-    const mean = n ? s / n : NaN, rms = n ? Math.sqrt(s2 / n) : NaN;
-    const std = n > 1 ? Math.sqrt(Math.max(0, (s2 - n * mean * mean) / (n - 1))) : NaN;
+    const du = n ? s / n : NaN, mean = c + du, vr = n ? Math.max(0, s2 / n - du * du) : NaN, rms = n ? Math.sqrt(vr + mean * mean) : NaN;
+    const std = n > 1 ? Math.sqrt(vr * n / (n - 1)) : NaN;
     return {n, mean, rms, std, min: mn, max: mx, p2p: mx - mn, deleted: nd};
   }
   // opt.float: 32-bit IEEE kayan nokta (değerler ölçeklenmeden; ör. Pa), aksi hâlde 16-bit PCM (−1…1)
@@ -826,7 +834,7 @@ const DSP = (() => {
   function octaveBands(x, fs, opt) {
     const frac = opt.frac || 3, fmin = opt.fmin || 20, fmax = Math.min(opt.fmax || fs / 2.5, fs / 2.2), ref = opt.ref || 1;
     const nfft = Math.min(131072, Math.max(1024, nextPow2(Math.ceil(fs / (fmin * (frac === 3 ? 0.06 : 0.12))))));
-    const ps = welch(x, fs, {nfft, overlap: opt.overlap ?? 0.5, win: opt.win || 'hann', scale: 'psd', maxSeg: 3000});
+    const ps = welch(x, fs, {nfft, overlap: opt.overlap ?? 0.5, win: opt.win || 'hann', scale: 'psd', bad: opt.bad});
     const df = ps.df, fc = [], L = [], P = [], step = frac === 3 ? 0.1 : 0.3, half = frac === 3 ? 0.05 : 0.15, W = opt.weight || 'Z';
     for (let n = -40; n <= 20; n++) {
       const c = 1000 * 10 ** (n * step), lo = c * 10 ** -half, hi = c * 10 ** half; if (hi < fmin * 0.999 || lo > fmax) continue;
@@ -835,7 +843,7 @@ const DSP = (() => {
       fc.push(c); P.push(pw); L.push(10 * Math.log10(pw / (ref * ref) + 1e-300));
     }
     let tot = 0; for (const p of P) tot += p;
-    return {fc: Float64Array.from(fc), L: Float64Array.from(L), power: Float64Array.from(P), overall: 10 * Math.log10(tot / (ref * ref) + 1e-300), nfft, df};
+    return {fc: Float64Array.from(fc), L: Float64Array.from(L), power: Float64Array.from(P), overall: 10 * Math.log10(tot / (ref * ref) + 1e-300), nfft, df, skipped: ps.skipped, forced: ps.forced};
   }
 
   // ---- SRS: Smallwood rampa-değişmez dijital süzgeç, mutlak ivme yanıtı (SDOF) ----
@@ -858,23 +866,26 @@ const DSP = (() => {
   // ---- FRF: H1, H2, koherans (x = giriş, y = çıkış) ----
   function frf(x, y, fs, opt) {
     const n0 = Math.min(x.length, y.length), nfft = Math.min(opt.nfft, nextPow2(n0)), w = window(opt.win || 'hann', nfft), nb = nfft / 2 + 1;
-    let hop = Math.max(1, Math.round(nfft * (1 - (opt.overlap ?? 0.5)))); const maxSeg = opt.maxSeg || 4000; if ((n0 - nfft) / hop + 1 > maxSeg) hop = Math.ceil((n0 - nfft) / (maxSeg - 1));
+    let hop = Math.max(1, Math.round(nfft * (1 - (opt.overlap ?? 0.5)))); const maxSeg = opt.maxSeg || Infinity; if ((n0 - nfft) / hop + 1 > maxSeg) hop = Math.ceil((n0 - nfft) / (maxSeg - 1));
     const Sxx = new Float64Array(nb), Syy = new Float64Array(nb), Sr = new Float64Array(nb), Si = new Float64Array(nb);
     const ar = new Float64Array(nfft), ai = new Float64Array(nfft), br = new Float64Array(nfft), bi = new Float64Array(nfft); let nseg = 0;
+    const bad = opt.bad && opt.bad.length === n0 ? opt.bad : null, lim = 0.1 * nfft; let skipped = 0, forced = false;   // bad: doldurulan örnekler; %10'dan fazlası dolgu olan bölüt ortalamaya girmez
+    for (let pass = 0; pass < 2 && !nseg; pass++) { if (pass) { if (!skipped) break; forced = true; skipped = 0; }
     for (let st = 0; st + nfft <= n0; st += hop) {
+      if (bad && !pass) { let c = 0; for (let i = st; i < st + nfft; i++) c += bad[i]; if (c > lim) { skipped++; continue; } }
       let mx = 0, my = 0; for (let i = 0; i < nfft; i++) { mx += x[st + i]; my += y[st + i]; } mx /= nfft; my /= nfft;
       for (let i = 0; i < nfft; i++) { ar[i] = (x[st + i] - mx) * w[i]; ai[i] = 0; br[i] = (y[st + i] - my) * w[i]; bi[i] = 0; }
       fft(ar, ai, false); fft(br, bi, false);
       for (let k = 0; k < nb; k++) { Sxx[k] += ar[k] * ar[k] + ai[k] * ai[k]; Syy[k] += br[k] * br[k] + bi[k] * bi[k]; Sr[k] += ar[k] * br[k] + ai[k] * bi[k]; Si[k] += ar[k] * bi[k] - ai[k] * br[k]; }   // conj(X)*Y
       nseg++;
-    }
+    } }
     if (!nseg) throw new Error('Veri NFFT için çok kısa');
     const f = new Float64Array(nb), h1 = new Float64Array(nb), h2 = new Float64Array(nb), ph = new Float64Array(nb), coh = new Float64Array(nb);
     for (let k = 0; k < nb; k++) {
       f[k] = k * fs / nfft; const sxy2 = Sr[k] * Sr[k] + Si[k] * Si[k], sxy = Math.sqrt(sxy2);
-      h1[k] = sxy / (Sxx[k] || 1e-300); h2[k] = Syy[k] / (sxy || 1e-300); ph[k] = Math.atan2(Si[k], Sr[k]) * 180 / Math.PI; coh[k] = sxy2 / ((Sxx[k] * Syy[k]) || 1e-300);
+      h1[k] = sxy / (Sxx[k] || 1e-300); h2[k] = Syy[k] / (sxy || 1e-300); ph[k] = Math.atan2(Si[k], Sr[k]) * 180 / Math.PI; if (opt.delay) { ph[k] -= 360 * f[k] * opt.delay; ph[k] -= 360 * Math.round(ph[k] / 360); } coh[k] = sxy2 / ((Sxx[k] * Syy[k]) || 1e-300);
     }
-    return {f, h1, h2, phase: ph, coh, nseg, nfft, df: fs / nfft};
+    return {f, h1, h2, phase: ph, coh, nseg, nfft, df: fs / nfft, skipped, forced};
   }
 
 

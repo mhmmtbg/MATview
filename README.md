@@ -138,6 +138,7 @@ Telemetri görünümü tek panel: **üst çubukta** dosyadan canlı oynatma (▶
 - **İzleme (X):** açıkken grafiğe tık o konuma izleme çizgisi sabitler (değer kutularıyla); sabit çizgiler PNG / SVG / rapor çıktısına girer. Değer kutuları sürüklenerek taşınır ; çift tık ya da T ile kendi etiketiniz yazılır (yalnız metin ya da altında X / parametre değerleri); kutunun ✕ düğmesi ya da Delete yalnız o alt grafikteki kutuyu siler.
 - **İzleme ▾:** yön (dikey / yatay / ikisi) ve etiketleri gizleme (Shift+X: gezinirken görünen etiket). Yatay çizgi tıklanan alt grafikte sabitlenir; çift tıkla etiketi ve kesin Y değeri yazılır.
 - **Bildirim geçmişi:** sağ alttaki *Bildirimler* ya da *Ayarlar ▾*; son 300 bildirim saatiyle, yalnız bu cihazda tutulur.
+- **Eksik veri ve gerçek zaman:** analizler `src/ctime.js` ile kayıp örnekleri gerçek yerine koyar, zaman ekseni eşlemesinin hızını kullanır; dolgu oranı sonucun yanında yazar. Uygunluk kararı *GEÇTİ / KALDI / YETERSİZ VERİ*.
 - **Lejant:** satırı yukarı / aşağı sürüklemek katman sırasını değiştirir (üstteki önde), ada çift tık ya da F2 adı her yerde değiştirir.
 - **Rapor:** *Dışa aktar ▾* ile grafikler, değer / tepe / imleç tabloları art arda eklenir; *Raporu düzenle…* ile sıralanır, düzenlenir, çıkarılır. Şekil ve tablo listesi ilk sayfada kendiliğinden oluşur. Öğeler bu bilgisayarda saklanır.
 - **Parametre etiketleri:** *Ayarlar ▸ Parametre etiketleri…* ile hangi adın hangi türe (açı, titreşim, sıcaklık…) girdiği belirlenir, kendi etiketleriniz eklenir.

@@ -255,7 +255,7 @@ function featAdd(list) {
 async function wavOpen(file) {
   await busy('WAV okunuyor: ' + file.name, async () => {
     const w = DSP.parseWav(new Uint8Array(await file.arrayBuffer())), n = w.channels[0].length;
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1 / w.rate, baseFs: w.rate, cnts: {}, baseN: n, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1 / w.rate, baseFs: w.rate, cnts: {}, baseN: n, cols: []};
     w.channels.forEach((v, i) => { const nm = w.channels.length === 1 ? 'ses' : 'kanal_' + (i + 1), ch = new Channel({name: nm, rest: nm, base: nm, comp: '', dev: 'Sütunlar', kind: 'other', n, file: f, label: nm, varIdx: -1, unit: '', tbl: true, binLoad: async () => v});
       ch.dtS = 1 / w.rate; ch.t0 = 0; ch.spp = 1; ch.Tpkt = 1 / w.rate; ch.data = v; f.channels.push(ch); f.cols.push({name: nm, unit: '', data: v}); });
     S.files.push(f); S.fopen.add(f.id); S.open.add(f.id + '/Sütunlar'); renderChips(); renderTree(); if (!S.plot.axes.length) addToNewAxes(f.channels.slice(0, 4), false);
@@ -268,7 +268,7 @@ function tdmsKind(u) { u = String(u || '').toLowerCase(); if (/^(g|m\/s2|m\/s²)
 async function tdmsOpen(file) {
   await busy('TDMS okunuyor: ' + file.name, async () => {
     let r; try { r = TDMS.parse(new Uint8Array(await file.arrayBuffer())); } catch (e) { toast('TDMS okunamadı: ' + (e.message || e), 8000); return; }
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, tdms: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, tdms: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0;
     for (const g of r.groups) for (const c of g.channels) {
       if (c.dtype === 'string' || c.dtype === 'time' || !c.n) continue;
@@ -295,7 +295,7 @@ async function dxdOpen(file) {
   await busy('Dewesoft dosyası okunuyor: ' + file.name, async () => {
     // dosya belleğe alınmaz: yalnız dizin / kurulum / blok dizini okunur, kanal verisi istenince diskten parça parça gelir
     let r; try { r = await DXD.read(file); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irr = 0, empty = 0;
     const grp = c => c.name.includes('/') ? c.name.split('/')[0] : c.kind === 'sync' ? 'Senkron' : 'Asenkron';
     for (const c of r.channels) {
@@ -339,7 +339,7 @@ async function mdfOpen(file) {
   await busy('MDF okunuyor: ' + file.name, async () => {
     if (file.size > 1.9e9) { toast('MDF dosyası çok büyük (>1,9 GB); tarayıcı belleğine sığmaz', 8000); return; }
     let r; try { r = await MDF.open(await file.arrayBuffer()); } catch (e) { toast('MDF okunamadı: ' + (e.message || e), 8000); return; }
-    const f = {id: 'f' + (importFile.seq++), name: file.name, table: true, mdf: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, mdf: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irregular = 0, notime = 0;
     for (const g of r.groups) {
       if (!g.channels.length) continue; let t = null; try { t = await r.time(g); } catch (e) { r.warn.push('Zaman kanalı okunamadı (' + g.name + '): ' + e.message); }

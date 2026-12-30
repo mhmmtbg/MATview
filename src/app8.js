@@ -42,35 +42,35 @@ function specAxesReset(o) { const P = S.specPlot; P.axes.slice().forEach(a => P.
 async function computeOctave() {
   const ax = activeAxes(); if (!ax || !ax.traces.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
   await busy('Bant seviyeleri hesaplanıyor…', async prog => {
-    const frac = +sv('ocFrac'), W = sv('ocW'), ref = +sv('ocRef'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: false, title: ax.title || ''}); let k = 0; const info = [];
+    const W_ = [], frac = +sv('ocFrac'), W = sv('ocW'), ref = +sv('ocRef'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: false, title: ax.title || ''}); let k = 0; const info = [];
     sa.ylabel = `Seviye (dB${W !== 'Z' ? W : ''} re ${ref === 2e-5 ? '20 µPa' : ref})`; sa.xlabel = (frac === 3 ? '1/3 oktav' : 'Oktav') + ' merkez frekansı (Hz)';
     const list = ax.traces.filter(t => t.ch && t.visible);
     for (const tr of list) {
       await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('ocScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; }
-      const seg = DSP.segment(tr.ch.data, tr.ch.del, a, b), r = DSP.octaveBands(seg, tr.ch.fs, {frac, fmin: num('ocF1'), fmax: num('ocF2'), ref, weight: W});
+      const sg = anaSeg(tr.ch, a, b), r = await DSPW.run('octaveBands', [sg.x, sg.fs, {frac, fmin: num('ocF1'), fmax: num('ocF2'), ref, weight: W, bad: sg.bad}]); W_.push([tr.label, sg, r]);
       sa.traces.push({kind: 'xy', x: r.fc, y: r.L, label: tr.label, color: tr.color, width: 1, visible: true, raw: r.L, scale: 'db', df: r.df, srcKind: tr.ch.kind}); specLink(sa.traces[sa.traces.length - 1], tr);
       info.push(`${tr.label}: genel ${fmtNum(r.overall, 4)} dB${W !== 'Z' ? W : ''} · ${r.fc.length} bant · Δf=${fmtNum(r.df, 3)} Hz`); prog(++k / list.length);
     }
-    $('#ocInfo').textContent = info.join('\n'); $('#ocInfo').style.whiteSpace = 'pre-line';
+    anaWarn(W_); $('#ocInfo').textContent = info.join('\n'); $('#ocInfo').style.whiteSpace = 'pre-line';
     if (!sa.traces.length) { P.removeAxes(sa); return; } P.fitAll(); switchView('spec');
   });
 }
 async function computeSRS() {
   const ax = activeAxes(); if (!ax || !ax.traces.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
   await busy('SRS hesaplanıyor…', async prog => {
-    const Q = num('srQ'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: ax.title || ''}); let k = 0; const info = [];
+    const W_ = [], Q = num('srQ'), P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: ax.title || ''}); let k = 0; const info = [];
     const list = ax.traces.filter(t => t.ch && t.visible);
     for (const tr of list) {
       await ensureLoaded(tr.ch); const ch = tr.ch, [a, b] = specRange(tr, ax, sv('srScope')); if (b - a < 16) continue;
       const fmax = Math.min(num('srF2'), ch.fs / 6), freqs = DSP.srsFreqs(Math.max(0.1, num('srF1')), fmax, Math.max(1, num('srPpo')));
       if (freqs.length < 2) { toast('Frekans aralığı geçersiz (f max ≤ fs/6 = ' + fmtNum(ch.fs / 6, 4) + ' Hz)'); continue; }
-      const seg = DSP.segment(ch.data, ch.del, a, b), r = await DSPW.run('srs', [seg, ch.fs, freqs, Q], [seg]), u = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
+      const sg = anaSeg(ch, a, b), r = await DSPW.run('srs', [sg.x, sg.fs, freqs, Q], [sg.x]), u = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
       const mk = (y, lab, col) => ({kind: 'xy', x: r.f, y, label: lab, color: col, width: 1.5, visible: true, raw: y, scale: 'srs', srcKind: ch.kind});
       if (sv('srShow') === 'mm') sa.traces.push(specLink(mk(r.maximax, tr.label, tr.color), tr)); else { sa.traces.push(specLink(mk(r.pos, tr.label + ' (+)', tr.color), tr, null, ' (+)')); const t2 = specLink(mk(r.neg, tr.label + ' (−)', tr.color), tr, ['color', 'width'], ' (−)'); t2.dash = [5, 3]; sa.traces.push(t2); }
       let pk = 0, pf = 0; for (let i = 0; i < r.f.length; i++) if (r.maximax[i] > pk) { pk = r.maximax[i]; pf = r.f[i]; }
-      sa.ylabel = `Yanıt ivmesi (${u}), Q=${Q}`; info.push(`${tr.label}: tepe ${fmtNum(pk, 4)} ${u} @ ${fmtNum(pf, 4)} Hz`); prog(++k / list.length);
+      sa.ylabel = `Yanıt ivmesi (${u}), Q=${Q}`; W_.push([tr.label, sg]); info.push(`${tr.label}: tepe ${fmtNum(pk, 4)} ${u} @ ${fmtNum(pf, 4)} Hz` + (fmax < num('srF2') ? ` · istenen ${fmtNum(num('srF2'), 5)} Hz yerine ${fmtNum(fmax, 5)} Hz'e kadar (fs/6)` : '')); prog(++k / list.length);
     }
-    sa.xlabel = 'Doğal frekans (Hz)'; $('#srInfo').textContent = info.join('\n'); $('#srInfo').style.whiteSpace = 'pre-line';
+    anaWarn(W_); sa.xlabel = 'Doğal frekans (Hz)'; $('#srInfo').textContent = info.join('\n'); $('#srInfo').style.whiteSpace = 'pre-line';
     if (!sa.traces.length) { P.removeAxes(sa); return; } P.fitAll(); switchView('spec');
   });
 }
@@ -78,11 +78,11 @@ async function computeFRF() {
   const ax = activeAxes(); if (!ax) return toast('Önce Zaman grafiğine iki iz ekleyin'); refreshFrfPick();
   const tr = byAdd(ax).filter(t => t.ch), ti = tr[+sv('frIn')], to = tr[+sv('frOut')]; if (!ti || !to || ti === to) return toast('Farklı bir giriş ve çıkış izi seçin');
   await busy('FRF hesaplanıyor…', async () => {
-    await ensureLoaded(ti.ch); await ensureLoaded(to.ch); if (Math.abs(ti.ch.fs - to.ch.fs) > 1e-6 * ti.ch.fs) throw new Error('Örnekleme hızları farklı: ' + fmtNum(ti.ch.fs, 6) + ' ve ' + fmtNum(to.ch.fs, 6) + ' Hz');
+    await ensureLoaded(ti.ch); await ensureLoaded(to.ch); if (Math.abs(ti.ch.fs - to.ch.fs) > 1e-5 * ti.ch.fs) throw new Error('Örnekleme hızları farklı: ' + fmtNum(ti.ch.fs, 6) + ' ve ' + fmtNum(to.ch.fs, 6) + ' Hz');
     const [a, b] = specRange(ti, ax, sv('frScope')), [a2, b2] = specRange(to, ax, sv('frScope')), n = Math.min(b - a, b2 - a2); if (n < 256) throw new Error('Aralık çok kısa');
     // silinen noktalar her iki kanalda da çıkarılır (aynı indisler)
-    const xs = DSP.segment(ti.ch.data, ti.ch.del, a, a + n), ys = DSP.segment(to.ch.data, to.ch.del, a2, a2 + n), m = Math.min(xs.length, ys.length);
-    const r = await DSPW.run('frf', [xs.subarray(0, m), ys.subarray(0, m), ti.ch.fs, {nfft: +sv('frN'), win: sv('frWin'), overlap: +sv('frOv')}]);
+    const A = anaAlign([ti.ch, to.ch], [[a, b], [a2, b2]]); if (A.n < 256) throw new Error('Kanalların ortak zaman aralığı çok kısa');   // aynı an ile aynı an: başlangıcı ya da kaybı farklı kanallar hizalanır
+    const r = await DSPW.run('frf', [A.segs[0].x, A.segs[1].x, A.fs, {nfft: +sv('frN'), win: sv('frWin'), overlap: +sv('frOv'), bad: A.bad, delay: A.delay[1] - A.delay[0]}]); anaWarn([[ti.label, A.segs[0], r], [to.label, A.segs[1], r]]);
     const P = specAxesReset(), mode = sv('frH'), lab = `${to.label} / ${ti.label}`;
     const aM = P.addAxes({xlog: true, ylog: true, title: 'FRF genliği'}), aP = P.addAxes({xlog: true, ylog: false, title: 'Faz'}), aC = P.addAxes({xlog: true, ylog: false, title: 'Koherans'});
     aM.hw = 2; aM.ylabel = 'Genlik |H|'; aP.ylabel = 'Faz (°)'; aC.ylabel = 'γ²'; aC.xlabel = 'Frekans (Hz)';

@@ -20,7 +20,7 @@ async def main():
         async with pg.expect_download() as dl: await pg.evaluate("saveSession()")
         d = await dl.value; path = await d.path(); o = json.load(open(path))
         print('oturum v', o['v'], 'türetilmiş', [x['name'] for x in o['derived']], 'faz', len(o['phases']['segs']), 'rapor', len(o['report']['items']))
-        assert o['v'] == 2 and {'kaynak', 'sicak', 'iki_kat'} <= {x['name'] for x in o['derived']} and next(x for x in o['derived'] if x['name'] == 'iki_kat')['formula'] == 'kaynak*2'
+        assert o['v'] == 3 and {'kaynak', 'sicak', 'iki_kat'} <= {x['name'] for x in o['derived']} and next(x for x in o['derived'] if x['name'] == 'iki_kat')['formula'] == 'kaynak*2'
         # temiz sayfaya yükle
         await pg.reload(); await pg.evaluate("window.showSaveFilePicker=undefined")
         await pg.set_input_files('#sessIn', path); await pg.wait_for_timeout(1500)

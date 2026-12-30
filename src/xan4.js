@@ -52,6 +52,15 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.09', d: 'Veri güvenilirliği: sessiz hatalar kapatıldı', items: [
+    'Oturum: silinen noktalar, izler, fazlar ve roller artık kanalın dosyasıyla birlikte saklanır; aynı adlı kanalı olan dosyalar karışmaz. Eski oturumda ad belirsizse hangi dosyaya ait olduğu sorulur. Zaman ekseni eşlemesi ve işlem geçmişi de oturuma yazılır',
+    'Spektrum, oktav, SRS, FRF, uygunluk, şok, toplu özet, süzgeç ve spektrogram gerçek zamanı kullanır: kayıp paketler doğru yerine konur, “dosyanın zaman ekseni yap” ile verilen zamandaki örnekleme hızı geçerlidir. Zaman eşlemesinin kendisi değişmedi',
+    'Dolgusu %10’u aşan bölütler ortalamaya girmez; eksik örnek sayısı sonucun yanında ve rapor yöntem metninde yazar',
+    'FRF ve kontrol / cevap: başlangıcı ya da kaybı farklı kanallar ortak zamana hizalanır',
+    'Uygunluk, toplu özet ve şok kararında üçüncü sonuç: YETERSİZ VERİ — ölçülmeyen bant, düşük serbestlik derecesi, kaba Δf ya da çok eksik örnek varken GEÇTİ denmez; nedeni yazılır',
+    'Uzun kayıtta spektrum verinin tamamını kullanır (önceden 4000 bölütten sonrası seyreltiliyordu); spektrogram kareleri de aradaki veriyi atlamaz',
+    'Büyük ofsetli kanalda standart sapma, Min / Maks / Ort doğru ve yeterli basamakla gösterilir; birimleri farklı izlerin spektrumu ayrı eksene çizilir'
+  ]},
   {v: '3.08', d: 'Bildirim geçmişi', items: [
     'Ekranda kısa süre görünen bildirimler artık saatiyle tutulur: sağ alttaki “Bildirimler” ya da Ayarlar ▾ › Bildirim geçmişi. Arama, panoya kopyalama ve temizleme var; art arda aynı bildirim tek satırda sayılır (×3)',
     'Son 300 bildirim uygulama kapanınca da kalır ve yalnız bu cihazda saklanır'
@@ -691,27 +700,27 @@ async function batchRun() {
   const todo = []; for (const f of files) for (const c of f.channels) if (re.test(c.name) && (!onlyVib || c.kind === 'vib') && c.n >= 512) todo.push([f, c]);
   if (!todo.length) return toast('Kalıba uyan kanal bulunamadı');
   await busy('Toplu özet hesaplanıyor…', async prog => {
-    const rows = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Toplu özet — PSD karşılaştırması'}); sa.xlabel = 'Frekans (Hz)'; sa.ylabel = 'PSD'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
+    const W_ = [], rows = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Toplu özet — PSD karşılaştırması'}); sa.xlabel = 'Frekans (Hz)'; sa.ylabel = 'PSD'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
     let k = 0, tgDone = false; const fcol = new Map();
     for (const [f, c] of todo) {
-      await ensureLoaded(c); const seg = DSP.segment(c.data, c.del, 0, c.n); if (seg.length < 512) { prog(++k / todo.length); continue; }
-      const nfft = Math.min(DSP.nextPow2(Math.ceil(c.fs / dfReq)), DSP.nextPow2(seg.length)), r = await DSPW.run('welch', [seg, c.fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 8000}]), st = DSP.stats(seg, null, 0, seg.length);
+      await ensureLoaded(c); const sg = anaSeg(c, 0, c.n), seg = sg.x; if (seg.length < 512) { prog(++k / todo.length); continue; }
+      const nfft = Math.min(DSP.nextPow2(Math.ceil(sg.fs / dfReq)), DSP.nextPow2(seg.length)), r = await DSPW.run('welch', [seg, sg.fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}]), st = DSP.stats(c.data, c.del, 0, c.n); W_.push([c.name, sg, r]);
       const f1 = prof ? prof.pts[0][0] : (num('batF1') || 1), f2 = prof ? prof.pts[prof.pts.length - 1][0] : (num('batF2') || c.fs / 2.56); let sm = 0, sT = 0, nb = 0, outN = 0, maxDev = 0, fMax = 0; const fa = [], ya = [], ta = [];
       for (let i = 0; i < r.f.length; i++) { const fq = r.f[i]; if (fq < f1 || fq > f2 || !(r.y[i] > 0)) continue; sm += r.y[i] * r.df; nb++; fa.push(fq); ya.push(r.y[i]);
         if (prof) { const tg = profAt(prof.pts, fq) * Math.pow(10, lvl / 10); sT += tg * r.df; ta.push(tg); const dv = 10 * Math.log10(r.y[i] / tg), [lo, hi] = cpTolAt(t, fq); if (dv > hi || dv < -lo) outN++; if (Math.abs(dv) > Math.abs(maxDev)) { maxDev = dv; fMax = fq; } } }
-      const row = {file: f.name, ch: c.name, unit: c.unit || '', dur: c.n / c.fs, fs: c.fs, rms: st.std, peak: Math.max(Math.abs(st.min), Math.abs(st.max)), gm: Math.sqrt(sm), dof: r.dof, df: r.df};
-      if (prof) { row.gt = Math.sqrt(sT); row.gpct = 100 * (row.gm / row.gt - 1); row.outPct = nb ? 100 * outN / nb : 0; row.maxDev = maxDev; row.fMax = fMax; row.gOk = row.gpct <= t.gHi && row.gpct >= -t.gLo; row.sOk = row.outPct <= t.pctOut; row.ok = row.gOk && row.sOk; }
+      const row = {file: f.name, ch: c.name, unit: c.unit || '', dur: seg.length / sg.fs, fs: sg.fs, rms: st.std, peak: Math.max(Math.abs(st.min), Math.abs(st.max)), gm: Math.sqrt(sm), dof: r.dof, df: r.df};
+      if (prof) { row.gt = Math.sqrt(sT); row.gpct = 100 * (row.gm / row.gt - 1); row.outPct = nb ? 100 * outN / nb : 0; row.maxDev = maxDev; row.fMax = fMax; row.gOk = row.gpct <= t.gHi && row.gpct >= -t.gLo; row.sOk = row.outPct <= t.pctOut; { const v = specVerdict({f1, f2, fa0: fa[0], fa1: fa[nb - 1], df: r.df, dfReq, dof: r.dof, dofReq: t.dof, pass: row.gOk && row.sOk, poor: anaPoor(sg, r)}); row.verdict = nb ? v.verdict : 'YETERSİZ VERİ'; row.why = nb ? v.why : 'bant ölçülmedi'; row.ok = row.verdict === 'GEÇTİ'; } }
       rows.push(row); if (!fcol.has(f.name)) fcol.set(f.name, SUBPAL[fcol.size % SUBPAL.length]);
       sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ya), label: `${f.name} · ${c.name}`, color: fcol.get(f.name), width: 1.1, visible: true, raw: Float64Array.from(ya), scale: 'psd', df: r.df, srcKind: c.kind});
       if (prof && !tgDone) { tgDone = true; sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ta), label: 'Hedef ' + prof.name, color: '#222', width: 2, visible: true, profileId: prof.id}); }
       prog(++k / todo.length); await sleep(0);
     }
     if (!rows.length) { P.removeAxes(sa); return toast('Hesaplanacak veri yok'); }
-    _bat = {rows, prof, t, lvl, when: Date.now()}; logOp('batch', {files: new Set(rows.map(r => r.file)).size, n: rows.length, prof: prof ? prof.name : '-', tol: t ? t.name : '-', df: dfReq}); P.fitAll(); switchView('spec'); batShow();
+    anaWarn(W_); _bat = {rows, prof, t, lvl, when: Date.now()}; logOp('batch', {files: new Set(rows.map(r => r.file)).size, n: rows.length, prof: prof ? prof.name : '-', tol: t ? t.name : '-', df: dfReq}); P.fitAll(); switchView('spec'); batShow();
   });
 }
 function batHead() { return _bat.prof ? ['Dosya', 'Kanal', 'Süre (s)', 'RMS', 'Tepe', 'Grms (bant)', 'Grms (hedef)', 'Fark', 'Tol. dışı', 'En büyük sapma', 'SD', 'Karar'] : ['Dosya', 'Kanal', 'Süre (s)', 'RMS', 'Tepe', 'Grms (bant)', 'SD']; }
-function batCells(r) { const f = (v, d = 4) => Number.isFinite(v) ? fmtNum(v, d) : '-'; const b = [r.file, r.ch + (r.unit ? ' [' + r.unit + ']' : ''), f(r.dur, 5), f(r.rms), f(r.peak), f(r.gm)]; return _bat.prof ? [...b, f(r.gt), (r.gpct > 0 ? '+' : '') + r.gpct.toFixed(1) + ' %', r.outPct.toFixed(1) + ' %', (r.maxDev > 0 ? '+' : '') + r.maxDev.toFixed(1) + ' dB @ ' + fmtNum(r.fMax, 5) + ' Hz', r.dof.toFixed(0), r.ok ? 'GEÇTİ' : 'KALDI'] : [...b, r.dof.toFixed(0)]; }
+function batCells(r) { const f = (v, d = 4) => Number.isFinite(v) ? fmtNum(v, d) : '-'; const b = [r.file, r.ch + (r.unit ? ' [' + r.unit + ']' : ''), f(r.dur, 5), f(r.rms), f(r.peak), f(r.gm)]; return _bat.prof ? [...b, f(r.gt), (r.gpct > 0 ? '+' : '') + r.gpct.toFixed(1) + ' %', r.outPct.toFixed(1) + ' %', (r.maxDev > 0 ? '+' : '') + r.maxDev.toFixed(1) + ' dB @ ' + fmtNum(r.fMax, 5) + ' Hz', r.dof.toFixed(0), r.verdict + (r.why ? ' — ' + r.why : '')] : [...b, r.dof.toFixed(0)]; }
 function batShow() {
   const box = $('#batBox'); if (!box || !_bat) return; const B = _bat, ok = B.rows.filter(r => r.ok).length;
   box.replaceChildren(h('div', {class: 'note'}, `${new Set(B.rows.map(r => r.file)).size} dosya, ${B.rows.length} kanal` + (B.prof ? ` · ${B.t.name} · ${B.prof.name}: ${ok}/${B.rows.length} geçti` : '')), h('div', {style: 'max-height:36vh;overflow:auto'}, tblEl(batHead(), B.rows.map(r => ({cls: B.prof && !r.ok ? 'q2' : '', cells: batCells(r)})))));

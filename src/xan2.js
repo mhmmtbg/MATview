@@ -8,7 +8,7 @@ async function alignGrid(chs, scope, fsT) {
   if (!(te > ts)) throw new Error('Kanalların ortak zaman aralığı yok');
   const fs = fsT || Math.min(...chs.map(c => c.fs)), n = Math.floor((te - ts) * fs) + 1; if (n < 4) throw new Error('Ortak aralık çok kısa'); if (n > 60e6) throw new Error('Ortak ızgara çok büyük; hızı düşürün veya aralığı daraltın');
   const out = [];
-  for (const c of chs) { let d = fillGaps(c.data, c.del); if (c.fs > fs * 1.05) { d = DSP.filtfilt(DSP.design('lp', {order: 4, f1: 0.4 * fs}, c.fs), d); } const y = new Float64Array(n);
+  for (const c of chs) { let d = fillGaps(c.data, c.del); if (c.fs > fs * 1.05) { d = DSP.filtfilt(DSP.design('lp', {order: 8, f1: 0.4 * fs}, c.fs), d); } const y = new Float64Array(n);
     for (let k = 0; k < n; k++) { const p = c.timeIdx(ts + k / fs), i0 = Math.max(0, Math.min(c.n - 1, Math.floor(p))), i1 = Math.min(c.n - 1, i0 + 1), fr = Math.max(0, Math.min(1, p - i0)); y[k] = d[i0] * (1 - fr) + d[i1] * fr; } out.push(y); await sleep(0); }
   return {fs, t0: ts, n, arr: out};
 }
@@ -72,8 +72,8 @@ function evShow(total) { const b = $('#evBox'); if (!b) return; if (!_ev.length)
 function evToReport() { if (!_ev.length) return toast('Olay yok'); REP.items.push({type: 'table', title: 'Olay / anomali listesi', head: ['Tür', 'Kanal', 'Başlangıç (s)', 'Bitiş (s)', 'Değer'], rows: _ev.slice(0, 200).map(e => [e.type, e.ch, fmtNum(e.t0, 7), fmtNum(e.t1, 7), fmtNum(e.val, 5)]), note: _ev.length > 200 ? 'İlk 200 olay.' : ''}); repRefreshList(); toast('Rapora eklendi'); }
 function evNotes() { if (!_ev.length) return; for (const e of _ev.slice(0, 50)) S.notes.push({t0: e.t0, t1: e.t1, text: e.type + ' — ' + e.ch, color: '#b45309'}); S.notes.sort((a, b) => a.t0 - b.t0); noteSave(); toast('İlk ' + Math.min(50, _ev.length) + ' olay nota eklendi'); }
 async function tonalRun() {
-  const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin'); await busy('Tonal bileşenler…', async () => { const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('evRange')); const seg = DSP.segment(ch.data, ch.del, a, b); if (seg.length < 1024) throw new Error('Aralık çok kısa');
-    const r = DSP.welch(seg, ch.fs, {nfft: Math.min(8192, DSP.nextPow2(seg.length)), win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 4000}), L = Array.from(r.y, v => 10 * Math.log10(v + 1e-300)), prom = num('evProm') || 10, R = 20, pk = [];
+  const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin'); await busy('Tonal bileşenler…', async () => { const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('evRange')); const sg = anaSeg(ch, a, b), seg = sg.x; anaWarn([[tr.label, sg]]); if (seg.length < 1024) throw new Error('Aralık çok kısa');
+    const r = await DSPW.run('welch', [seg, sg.fs, {nfft: Math.min(8192, DSP.nextPow2(seg.length)), win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}]), L = Array.from(r.y, v => 10 * Math.log10(v + 1e-300)), prom = num('evProm') || 10, R = 20, pk = [];
     for (let i = 3; i < L.length - 3; i++) { if (!(L[i] > L[i - 1] && L[i] >= L[i + 1])) continue; const lo = Math.max(0, i - R), hi = Math.min(L.length, i + R + 1), nb = Array.from(L.slice(lo, hi)).sort((x, y) => x - y), med = nb[nb.length >> 1]; if (L[i] - med >= prom) pk.push({f: r.f[i], L: L[i], prom: L[i] - med}); }
     pk.sort((x, y) => y.prom - x.prom); const top = pk.slice(0, 15); _ev = top.map(p => ({type: 'tonal', ch: tr.label, t0: p.f, t1: p.f, val: p.prom})); logOp('tonal', {ch: ch.name, prom, n: pk.length});
     $('#evBox').replaceChildren(h('div', {class: 'note'}, `${tr.label}: ${pk.length} tonal bileşen (komşu medyana göre ≥ ${prom} dB); Δf = ${fmtNum(r.df, 4)} Hz`), tblEl(['Frekans (Hz)', 'PSD (dB re 1 birim²/Hz)', 'Belirginlik (dB)'], top.map(p => [fmtNum(p.f, 5), p.L.toFixed(1), p.prom.toFixed(1)]))); _ev = []; });

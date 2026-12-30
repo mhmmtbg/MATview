@@ -326,6 +326,16 @@ function makeTimeMap(xs0, ys0, info) {
   const lerp = (A, B, v) => { const k = v <= A[0] ? 0 : v >= A[N - 1] ? N - 2 : seg(A, v), d = A[k + 1] - A[k]; return d > 0 ? B[k] + (B[k + 1] - B[k]) * (v - A[k]) / d : B[k]; };
   return Object.assign({xs: Xa, ys: Ya, yr: Float64Array.from(Y0), yc: Yc, kept: cc.ok, zoff: info.zero ? info.off : 0, unit: s0, n: N, drop: bad + cc.glitch, outliers: cc.glitch, resets: cc.resets, bitJumps: cc.bitJumps, lost: cc.lost, slope: m, fwd: x => lerp(Xa, Ya, x), inv: y => lerp(Ya, Xa, y)}, info);
 }
+// eşlemenin genel hızı (gösterilen s / ham s): 200 pencerenin ortancası, aykırı pencereler (boşluk, sıfırlanma) dışarıda
+function mapRate(M) {
+  if (M._rate) return M._rate; const X = M.xs, n = X ? X.length : 0; let r = M.slope > 0 ? M.slope : 1;
+  if (n > 2 && X[n - 1] > X[0]) {
+    const K = Math.min(200, n - 1), h = (X[n - 1] - X[0]) / K, d = []; let p = M.fwd(X[0]); for (let k = 1; k <= K; k++) { const q = M.fwd(X[0] + k * h); d.push(q - p); p = q; }
+    const s = d.slice().sort((a, b) => a - b), md = s[s.length >> 1], dv = d.map(v => Math.abs(v - md)).sort((a, b) => a - b), tol = Math.max(3 * dv[dv.length >> 1], 1e-9 * Math.abs(md)); let sm = 0, c = 0;
+    for (const v of d) if (Math.abs(v - md) <= tol) { sm += v; c++; } if (md > 0 && c) r = sm / c / h;
+  }
+  if (Math.abs(r - 1) < 1e-7) r = 1; M._rate = r; return r;
+}
 // Dosyanın zaman ofseti (s): dosyanın ve ondan aynı zamanla türetilen kanalların paylaştığı küçük nesne {s}
 function offRefOf(f) { return f && !f.derived ? f.offRef || (f.offRef = {s: 0}) : null; }
 const fileOff = f => f && f.offRef ? f.offRef.s : 0;
@@ -336,8 +346,10 @@ class Channel {
   constructor(o) {
     Object.assign(this, {t0: 0, data: null, del: null, delCount: 0, pyr: null, derived: false, g: null, spp: 1, Tpkt: 1, dtS: 1, loading: null, uid: Channel.seq++}, o);
   }
-  get fs() { return this.g ? this.spp / this.Tpkt : 1 / this.dtS; }
-  setFs(fs) { if (this.g) this.Tpkt = this.spp / fs; else this.dtS = 1 / fs; }
+  // gerçek hız: zaman ekseni başka parametreye bağlandıysa (tmap) örnekleme hızı da o zamana göredir; fsRaw: dosyanın kendi zamanı
+  get fsRaw() { return this.g ? this.spp / this.Tpkt : 1 / this.dtS; }
+  get fs() { const M = this.tmapOf(); return M ? this.fsRaw / mapRate(M) : this.fsRaw; }
+  setFs(fs) { const M = this.tmapOf(); if (M) fs *= mapRate(M); if (this.g) this.Tpkt = this.spp / fs; else this.dtS = 1 / fs; }
   copyTiming(o) { this.t0 = o.t0; this.g = o.g; this.spp = o.spp; this.Tpkt = o.Tpkt; this.dtS = o.dtS; this.tmap = o.tmapOf(); this.offRef = o.offRef || offRefOf(o.file); }
   tmapOf() { return this.tmap || (this.file && this.file.tmap) || null; }
   // dosyaya "zaman ekseni olarak kullan" ile bir parametrenin zamanı verildiyse (file.tmap): eski zaman → yeni zaman
@@ -430,7 +442,7 @@ const DEV_RE = /^([A-Za-z0-9]+?)_([a-z]{2,8})_?(\d+)_(\d+)_(.+)$/;   // <önek>_
 
 async function importFile(file, onProgress) {
   const mat = await MAT.open(file);
-  const f = {id: 'f' + (importFile.seq++), name: file.name, mat, vars: mat.vars, channels: [], mcache: new Map(), Tpkt: DEFAULTS.Tpkt, baseFs: DEFAULTS.baseFs, cnts: {}};
+  const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, mat, vars: mat.vars, channels: [], mcache: new Map(), Tpkt: DEFAULTS.Tpkt, baseFs: DEFAULTS.baseFs, cnts: {}};
   // paket sayaçları
   for (let vi = 0; vi < mat.vars.length; vi++) {
     const v = mat.vars[vi]; const m = /^([A-Za-z0-9]+?)_([a-z]{2,8})_?(\d+)_(\d+)_cnt$/.exec(v.name);
