@@ -8042,7 +8042,7 @@ async function saveSession() {
     if (!big) e.data = b64enc(new Uint8Array(d.buffer, d.byteOffset, d.byteLength));
     o.derived.push(e);
   }
-  if (S.levels && S.levels.ch) { const L = S.levels; o.phases = {ch: L.ch.name, ref: chRef(L.ch), a: L.a, ref: L.ref, prof: L.prof ? L.prof.id || L.prof.name : null, segs: L.segs.map(s => ({level: s.level, t0: s.t0, t1: s.t1, i0: s.i0, i1: s.i1, grms: s.grms, db: s.db}))}; }
+  if (S.levels && S.levels.ch) { const L = S.levels; o.phases = {ch: L.ch.name, chr: chRef(L.ch), a: L.a, ref: L.ref, prof: L.prof ? L.prof.id || L.prof.name : null, segs: L.segs.map(s => ({level: s.level, t0: s.t0, t1: s.t1, i0: s.i0, i1: s.i1, grms: s.grms, db: s.db}))}; }
   o.profiles = S.profiles || [];
   o.roles = {ctl: (S.roles.ctl || []).map(chByUid).filter(Boolean).map(chRef), resp: (S.roles.resp || []).map(chByUid).filter(Boolean).map(chRef)};
   if (typeof REP !== 'undefined') { repIds(); o.report = {items: REP.items, meta: REP.meta}; }
@@ -8081,7 +8081,7 @@ async function loadSession(file) {
     for (const [r, L] of [...Object.entries(o.deletions || {}), ...(o.dels || []).map(q => [q.ref, q.rle])]) { const c = R(r); if (!c) { miss++; continue; } await ensureLoaded(c); if (L.length && L[L.length - 1][1] > c.n) { miss++; continue; } const idx = []; for (const [s, e] of L) for (let i = s; i < e; i++) idx.push(i); c.applyDelete(Uint32Array.from(idx)); }
     if (Array.isArray(o.profiles) && o.profiles.length) { const have = new Set((S.profiles || []).map(p => p.id || p.name)); for (const p of o.profiles) if (!have.has(p.id || p.name)) S.profiles.push(p); if (typeof saveProfiles === 'function') saveProfiles(); if (typeof refreshUnvPanel === 'function') try { refreshUnvPanel(); } catch (_) {} }
     if (o.roles) { S.roles = {ctl: o.roles.ctl.map(R).filter(Boolean).map(c => c.uid), resp: o.roles.resp.map(R).filter(Boolean).map(c => c.uid)}; if (typeof roleRender === 'function') roleRender(); }
-    if (o.phases) { const ch = R(o.phases.ref || o.phases.ch); if (ch) { await ensureLoaded(ch); const prof = o.phases.prof != null ? (S.profiles || []).find(p => (p.id || p.name) === o.phases.prof) || null : null; S.levels = {ch, a: o.phases.a, ref: o.phases.ref, prof, segs: o.phases.segs.map(s => Object.assign({}, s))}; if (typeof phBands === 'function') phBands(); if (typeof phaseTable === 'function') try { phaseTable(); } catch (_) {} } else miss++; }
+    if (o.phases) { const ch = R(o.phases.chr || o.phases.ch); if (ch) { await ensureLoaded(ch); const prof = o.phases.prof != null ? (S.profiles || []).find(p => (p.id || p.name) === o.phases.prof) || null : null; S.levels = {ch, a: o.phases.a, ref: o.phases.ref, prof, segs: o.phases.segs.map(s => Object.assign({}, s))}; if (typeof phBands === 'function') phBands(); if (typeof phaseTable === 'function') try { phaseTable(); } catch (_) {} } else miss++; }
     if (Array.isArray(o.log)) { const now = S.methodLog || []; S.methodLog = o.log.concat(now.filter(q => q.op !== 'derived')); }   // rapor yöntem metni oturumla sürer
     if (o.report && typeof REP !== 'undefined') { const hv = new Set(REP.items.map(x => x.id)), nw = (o.report.items || []).filter(x => !x.id || !hv.has(x.id)); REP.items = REP.items.concat(nw); if (o.report.meta) REP.meta = o.report.meta; if (typeof repRefreshList === 'function') repRefreshList(); }
     S.plot.active = S.plot.axes[0] || null; renderTree(); refreshAll(); refreshCleanInfo();
