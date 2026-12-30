@@ -1,5 +1,5 @@
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '3.09';
+const APP_VER = '3.10';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -104,7 +104,7 @@ function buildTest() {
 function methodText() {
   const L = S.methodLog || [], d = t => new Date(t).toLocaleString('tr-TR'), out = [];
   out.push(`Yazılım: MATView ${APP_VER}. Rapor tarihi: ${d(Date.now())}.`);
-  const files = allFiles().filter(f => !f.derived); if (files.length) out.push('Kaynak dosyalar: ' + files.map(f => f.name).join(', ') + '.');
+  const files = allFiles().filter(f => !f.derived); if (files.length) out.push('Kaynak dosyalar: ' + files.map(f => f.name + (f.sha ? ` (SHA-256 ${f.sha})` : '')).join(', ') + '.'); { const sn = sensRows(); if (sn.length) out.push('Algılayıcılar: ' + sn.map(r => `${r[0]}: ${r[1]}, seri no ${r[2]}, ${r[3]}, kalibrasyon ${r[4]}, geçerlilik sonu ${r[5]}, belirsizlik ${r[6]}`).join('; ') + '.'); }
   const dels = []; for (const f of allFiles()) for (const c of f.channels) if (c.delCount) dels.push(`${c.name}: ${c.delCount} nokta`); if (dels.length) out.push('Elle/otomatik silinen (maskelenen) noktalar — özgün veri değiştirilmedi, maske olarak uygulandı: ' + dels.join('; ') + '.');
   const der = L.filter(x => x.op === 'derived'); if (der.length) out.push('Türetilmiş kanallar: ' + der.map(x => `${x.name}${x.src ? ' (kaynak: ' + x.src + ')' : ''}${x.desc ? ' — ' + x.desc : ''}`).join('; ') + '.');
   const sp = [], seen = new Set(); for (const x of L.filter(y => y.op === 'spectrum')) { const k = [x.nfft, x.win, x.overlap, x.scale].join('|'); if (seen.has(k)) continue; seen.add(k); sp.push(`Welch ortalamalı spektrum: NFFT ${x.nfft}, ${x.win === 'hann' ? 'Hann' : x.win} penceresi, %${Math.round(x.overlap * 100)} örtüşme, ölçek ${x.scale === 'psd' ? 'PSD (birim²/Hz)' : x.scale}, Δf = ${fmtNum(x.df, 4)} Hz, ENBW = ${fmtNum(x.enbw, 4)} Hz, serbestlik derecesi ≈ ${fmtNum(x.dof, 3)}; her bölüt ortalaması çıkarılır (detrend), pencere periyodik (scipy/MATLAB pwelch ile uyumlu).`); } { const nt = [...new Map(L.filter(y => y.op === 'spectrum' && y.note).map(y => [y.label, y.note]))]; if (nt.length) sp.push('Eksik örnekler gerçek zamanlarına göre yerleştirilip doğrusal dolduruldu, dolgusu %10\'u aşan bölütler ortalamaya alınmadı — ' + nt.map(q => q.join(': ')).join('; ') + '.'); } out.push(...sp);

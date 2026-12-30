@@ -52,6 +52,14 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.10', d: 'Yeni analizler, algılayıcı listesi, görev rehberi', items: [
+    'Yorulma hasar spektrumu (Test sekmesi): sahada ölçülen titreşimi test profiliyle hasar açısından karşılaştırır, aynı hasarı istenen sürede veren PSD’yi hesaplar ve profil olarak kaydeder',
+    'Zarf spektrumu (Analiz): rulman, dişli ve gevşeklik darbelerinin tekrar frekansı; bandı spektral basıklıkla kendisi bulur',
+    'Sinüs tarama (Test): kontrol kanalını izleyerek genlik, geçirgenlik, faz, rezonans ve Q',
+    'Genlik dağılımı (Analiz): histogram, Gauss karşılaştırması, çarpıklık, basıklık, 3σ dışı oranı',
+    'Algılayıcı ve kalibrasyon listesi (Çıktı): duyarlılık, seri no, geçerlilik, belirsizlik; gerilim kanalını birime çevirir, rapora ve oturuma girer. Kaynak dosyanın SHA-256 özeti rapora yazılabilir',
+    'Araç ara (Ctrl+K), göreve göre adım adım rehber ve tümü yapay örnek kayıt (Ayarlar ▾ ya da karşılama ekranı)'
+  ]},
   {v: '3.09', d: 'Veri güvenilirliği: sessiz hatalar kapatıldı', items: [
     'Oturum: silinen noktalar, izler, fazlar ve roller artık kanalın dosyasıyla birlikte saklanır; aynı adlı kanalı olan dosyalar karışmaz. Eski oturumda ad belirsizse hangi dosyaya ait olduğu sorulur. Zaman ekseni eşlemesi ve işlem geçmişi de oturuma yazılır',
     'Spektrum, oktav, SRS, FRF, uygunluk, şok, toplu özet, süzgeç ve spektrogram gerçek zamanı kullanır: kayıp paketler doğru yerine konur, “dosyanın zaman ekseni yap” ile verilen zamandaki örnekleme hızı geçerlidir. Zaman eşlemesinin kendisi değişmedi',

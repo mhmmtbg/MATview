@@ -249,6 +249,7 @@ function buildAnalyze() {
     h('div', {id: 'sgCur', class: 'note'}, 'Spektrogram üzerine tıklayın: imleç (t, f, dB) ve kesitler.'),
     h('div', {class: 'note'}, 'Çok uzun aralıklarda kare sayısı 1500 ile sınırlıdır; daha ayrıntı için önce yakınlaştırın.')));
   for (const c of extraAnalysisCards()) r.append(c);
+  r.append(envCard(), distCard());
   setTimeout(refreshFrfPick);
   if (typeof faz4Cards === 'function') for (const c of faz4Cards()) r.append(c);
   r.append(filterCard());
@@ -832,6 +833,7 @@ function buildOutput() {
     fr('Seyreltme (her N)', numIn('exDec', 1, {min: 1, step: 1})),
     h('div', {class: 'btns'}, btn('CSV kaydet', () => exportData('csv')), btn('MAT (v5) kaydet', () => exportData('mat'), 'primary'))));
   r.append(card('Oturum', h('div', {class: 'note'}, 'Grafik düzeni (çift Y dahil), silinen noktalar, türetilmiş kanallar (veri + formül), test fazları, şartname profilleri, kontrol/cevap rolleri ve rapor öğeleri oturum.json dosyasına kaydedilir; aynı dosyalar açıkken geri yüklenir.'), h('div', {class: 'btns'}, btn('Oturumu kaydet', saveSession), btn('Oturumu yükle…', () => $('#sessIn').click()), h('input', {type: 'file', id: 'sessIn', accept: '.json', hidden: true, onchange: e => { if (e.target.files[0]) loadSession(e.target.files[0]); e.target.value = ''; }}))));
+  r.append(sensCard(), shaCard());
   return r;
 }
 // Çıktı alırken: grafikte titreşim izi varsa ve Grms lejantı kapalıysa sorar
@@ -940,7 +942,7 @@ async function saveSession() {
   const o = {app: 'MATView', v: 3, ver: APP_VER, pins: S.plot.xpins.map(x => ({x, lab: S.plot.pinLab.get(x) || null})), notes: S.notes, linkX: S.plot.linkX, files: S.files.map(f => f.name),
     axes: S.plot.axes.map(ax => ({title: ax.title, ylabel: ax.ylabel, ylabel2: ax.ylabel2 || '', xlim: ax.xlim, ylim: ax.ylim, yAuto: ax.yAuto, ylim2: ax.ylim2, yAuto2: ax.yAuto2 !== false, ylog: ax.ylog, hw: ax.hw,
       lgMin: !!ax.lgMin, pins: ax.pins ? [...ax.pins].filter(([x]) => S.plot.xpins.includes(x)) : [], hpins: ax.hpins || [], front: true, active: ax.active || 0, hpx: ax.hpx || null, wfrac: ax.wfrac || null, traces: ax.traces.filter(t => t.ch).map(t => ({name: t.ch.name, ref: chRef(t.ch), color: t.color, width: t.width, visible: t.visible, yr: !!t.yr}))})),
-    deletions: {}, log: (S.methodLog || []).slice(-2000), timing: S.files.map(f => ({name: f.name, ref: {f: f.name, z: f.size || 0, o: S.files.filter(q => q.name === f.name && (q.size || 0) === (f.size || 0)).indexOf(f)}, tmap: f.tmap && f.tmap.chan ? {ref: chRef(f.tmap.chan), scale: f.tmap.scale, zero: !!f.tmap.zero} : null, Tpkt: f.Tpkt, baseFs: f.baseFs, off: fileOff(f)})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
+    deletions: {}, log: (S.methodLog || []).slice(-2000), timing: S.files.map(f => ({name: f.name, ref: {f: f.name, z: f.size || 0, o: S.files.filter(q => q.name === f.name && (q.size || 0) === (f.size || 0)).indexOf(f)}, sha: f.sha || null, tmap: f.tmap && f.tmap.chan ? {ref: chRef(f.tmap.chan), scale: f.tmap.scale, zero: !!f.tmap.zero} : null, Tpkt: f.Tpkt, baseFs: f.baseFs, off: fileOff(f)})), renames: typeof chRenamesSave === 'function' ? chRenamesSave() : {}};
   for (const f of allFiles()) for (const c of f.channels) if (c.delCount) (o.dels = o.dels || []).push({ref: chRef(c), rle: rle(c.del)});
   // türetilmiş kanallar
   o.derived = [];
@@ -952,7 +954,7 @@ async function saveSession() {
     o.derived.push(e);
   }
   if (S.levels && S.levels.ch) { const L = S.levels; o.phases = {ch: L.ch.name, chr: chRef(L.ch), a: L.a, ref: L.ref, prof: L.prof ? L.prof.id || L.prof.name : null, segs: L.segs.map(s => ({level: s.level, t0: s.t0, t1: s.t1, i0: s.i0, i1: s.i1, grms: s.grms, db: s.db}))}; }
-  o.profiles = S.profiles || [];
+  o.profiles = S.profiles || []; o.sens = sensList();
   o.roles = {ctl: (S.roles.ctl || []).map(chByUid).filter(Boolean).map(chRef), resp: (S.roles.resp || []).map(chByUid).filter(Boolean).map(chRef)};
   if (typeof REP !== 'undefined') { repIds(); o.report = {items: REP.items, meta: REP.meta}; }
   await saveBlob(new Blob([JSON.stringify(o)], {type: 'application/json'}), 'oturum.json');
@@ -963,7 +965,7 @@ async function loadSession(file) {
   let pick = null; if (!(o.v >= 3)) { const nm = new Set([...Object.keys(o.deletions || {}), ...(o.axes || []).flatMap(a => (a.traces || []).map(t => t.name)), ...(o.phases ? [o.phases.ch] : [])]), amb = [...nm].filter(n => chAllByName(n).length > 1); if (amb.length) pick = await sessAsk(amb); }
   const R = r => chByRef(r, pick), maps = [];
   await busy('Oturum yükleniyor…', async () => {
-    for (const t of o.timing || []) { const f = t.ref ? fileByRef(t.ref) : S.files.find(x => x.name === t.name); if (f) { f.Tpkt = t.Tpkt; f.baseFs = t.baseFs; applyTiming(f); if (isFinite(t.off)) offRefOf(f).s = +t.off; if (t.tmap) maps.push([f, t.tmap]); } }
+    for (const t of o.timing || []) { const f = t.ref ? fileByRef(t.ref) : S.files.find(x => x.name === t.name); if (f) { f.Tpkt = t.Tpkt; f.baseFs = t.baseFs; applyTiming(f); if (isFinite(t.off)) offRefOf(f).s = +t.off; if (t.sha) { f.shaWas = t.sha; if (f.sha && f.sha !== t.sha) toast(`UYARI — ${f.name}: içerik oturumun kaydedildiği dosyayla aynı değil`, 10000); } if (t.tmap) maps.push([f, t.tmap]); } }
     // kanal ad değişiklikleri (izler yeni adlarla kayıtlı)
     if (o.renames && typeof chRenamesRestore === 'function') chRenamesRestore(o.renames);
     // zaman ekseni eşlemesi: aynı parametreyle yeniden kurulur
@@ -989,6 +991,7 @@ async function loadSession(file) {
     if (Array.isArray(o.pins) && o.pins.length) { toggleCrosshair(true); S.plot.xpins = o.pins.map(p => p.x); S.plot.pinLab = new Map(o.pins.filter(p => p.lab && p.lab.t).map(p => [p.x, p.lab])); }
     for (const [r, L] of [...Object.entries(o.deletions || {}), ...(o.dels || []).map(q => [q.ref, q.rle])]) { const c = R(r); if (!c) { miss++; continue; } await ensureLoaded(c); if (L.length && L[L.length - 1][1] > c.n) { miss++; continue; } const idx = []; for (const [s, e] of L) for (let i = s; i < e; i++) idx.push(i); c.applyDelete(Uint32Array.from(idx)); }
     if (Array.isArray(o.profiles) && o.profiles.length) { const have = new Set((S.profiles || []).map(p => p.id || p.name)); for (const p of o.profiles) if (!have.has(p.id || p.name)) S.profiles.push(p); if (typeof saveProfiles === 'function') saveProfiles(); if (typeof refreshUnvPanel === 'function') try { refreshUnvPanel(); } catch (_) {} }
+    if (Array.isArray(o.sens) && o.sens.length) { const L = sensList(), key = q => [q.p, q.s || ''].join('|'), hv = new Set(L.map(key)); let ad = 0; for (const q of o.sens) if (q && q.p && !hv.has(key(q))) { L.push(q); ad++; } if (ad) sensSave(); }
     if (o.roles) { S.roles = {ctl: o.roles.ctl.map(R).filter(Boolean).map(c => c.uid), resp: o.roles.resp.map(R).filter(Boolean).map(c => c.uid)}; if (typeof roleRender === 'function') roleRender(); }
     if (o.phases) { const ch = R(o.phases.chr || o.phases.ch); if (ch) { await ensureLoaded(ch); const prof = o.phases.prof != null ? (S.profiles || []).find(p => (p.id || p.name) === o.phases.prof) || null : null; S.levels = {ch, a: o.phases.a, ref: o.phases.ref, prof, segs: o.phases.segs.map(s => Object.assign({}, s))}; if (typeof phBands === 'function') phBands(); if (typeof phaseTable === 'function') try { phaseTable(); } catch (_) {} } else miss++; }
     if (Array.isArray(o.log)) { const now = S.methodLog || []; S.methodLog = o.log.concat(now.filter(q => q.op !== 'derived')); }   // rapor yöntem metni oturumla sürer

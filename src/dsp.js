@@ -1129,6 +1129,76 @@ const DSP = (() => {
     fft(ar, ai, true);
     for (let k = 0; k < n; k++) { const r = ar[k] / M, i = ai[k] / M; re[k] = r * B.wr[k] - i * B.wi[k]; im[k] = r * B.wi[k] + i * B.wr[k]; }
   }
-  return {chi2q, psdCI, noiseFloorMinStat, levelSegments, autoClean, quantStep, omlsa, omlsaN, noiseProfile, decrackle, transientEvents, speechSegments, levelAgc, wsola, fft, window, nextPow2, segment, welch, spectrogram, design, filtfilt, hampelFlags, spikeAuto, grossFlags, detrendLinear, declick, spectralDenoise, resample, stats, wavBlob, octaveBands, resonances, parseWav, srs, srsFreqs, frf, wA, wC, iirDesign, firwin, firApply, filterDesign, filterApply, freqResp, rainflow, rainflowSummary, turningPoints, slidingStats, fftAny, polyRoots};
+  // ---- Yorulma hasar spektrumu (FDS) ----
+  // SDOF bağıl yer değiştirme yanıtı (× ω² = sözde ivme; Smallwood rampa-değişmez süzgeç), dönüm noktalarında parabolik tepe
+  // düzeltmesi, akan yağmur akışı sayımı. Hasar = Σ genlik^b (yarım çevrim 0,5); K = C = 1, yalnız karşılaştırma için anlamlıdır
+  function fds(x, fs, freqs, Q, b) {
+    const T = 1 / fs, z = 1 / (2 * Q), n = x.length, D = new Float64Array(freqs.length), rms = new Float64Array(freqs.length), rt = Math.sqrt(1 - z * z); let m0 = 0; for (let i = 0; i < n; i++) m0 += x[i]; m0 /= n || 1;
+    for (let j = 0; j < freqs.length; j++) {
+      const w = 2 * Math.PI * freqs[j], wT = w * T, E = Math.exp(-z * wT), C = E * Math.cos(w * rt * T), S = E * Math.sin(w * rt * T), k = (2 * z * z - 1) / rt;
+      const b0 = (2 * z * (C - 1) + k * S + wT) / wT, b1 = (-2 * C * wT + 2 * z * (1 - E * E) - 2 * k * S) / wT, b2 = (E * E * (wT + 2 * z) - 2 * z * C + k * S) / wT, a1 = -2 * C, a2 = E * E;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0, d = 0, s2 = 0, top = 0, st = new Float64Array(1024); const add = (r, c) => { d += c * Math.pow(r / 2, b); };
+      const push = v => { if (top === st.length) { const q = new Float64Array(2 * top); q.set(st); st = q; } st[top++] = v;
+        while (top >= 3) { const X = Math.abs(st[top - 1] - st[top - 2]), Y = Math.abs(st[top - 2] - st[top - 3]); if (X < Y) break; if (top === 3) { add(Y, 0.5); st[0] = st[1]; st[1] = st[2]; top = 2; } else { add(Y, 1); st[top - 3] = st[top - 1]; top -= 2; } } };
+      push(0); for (let i = 0; i < n; i++) {
+        const u = x[i] - m0, y = b0 * u + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = u; s2 += y * y;
+        if ((y1 > y2 && y1 >= y) || (y1 < y2 && y1 <= y)) { const p = y2 - 2 * y1 + y, q = p ? 0.5 * (y2 - y) / p : 0; push(y1 - 0.25 * (y2 - y) * q); }   // parabolik tepe
+        y2 = y1; y1 = y;
+      }
+      push(y1); for (let i = 0; i + 1 < top; i++) add(Math.abs(st[i + 1] - st[i]), 0.5); D[j] = d; rms[j] = Math.sqrt(s2 / (n || 1));
+    }
+    return {f: Float64Array.from(freqs), D, rms, dur: n / fs};
+  }
+  // Gauss titreşim profilinin T saniyedeki beklenen FDS'i (dar bant, Rayleigh tepeler): D = ν0·T·(√2·σ)^b·Γ(1 + b/2)
+  function gammaFn(x) { const g = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]; if (x < 0.5) return Math.PI / (Math.sin(Math.PI * x) * gammaFn(1 - x)); x -= 1; let a = 0.99999999999980993; for (let i = 0; i < 8; i++) a += g[i] / (x + i + 1); const t = x + 7.5; return Math.sqrt(2 * Math.PI) * Math.pow(t, x + 0.5) * Math.exp(-t) * a; }
+  function psdFds(pf, pg, freqs, Q, b, T) {   // pf / pg: sık örneklenmiş PSD
+    const z = 1 / (2 * Q), D = new Float64Array(freqs.length), rms = new Float64Array(freqs.length), G = gammaFn(1 + b / 2);
+    for (let j = 0; j < freqs.length; j++) { const fn = freqs[j]; let m0 = 0, m2 = 0, p0 = 0, p2 = 0; for (let i = 0; i < pf.length; i++) { const r = pf[i] / fn, h = pg[i] / ((1 - r * r) * (1 - r * r) + 4 * z * z * r * r), h2 = h * pf[i] * pf[i]; if (i) { const d = pf[i] - pf[i - 1]; m0 += (h + p0) / 2 * d; m2 += (h2 + p2) / 2 * d; } p0 = h; p2 = h2; }
+      rms[j] = Math.sqrt(m0); D[j] = m0 > 0 ? Math.sqrt(m2 / m0) * T * Math.pow(2 * m0, b / 2) * G : 0; }
+    return {f: Float64Array.from(freqs), D, rms, dur: T};
+  }
+  // Aynı hasarı T saniyede veren PSD (Miles: σ² = π/2·f·Q·G)
+  function fdsPsd(freqs, D, Q, b, T) { const G = gammaFn(1 + b / 2); return Float64Array.from(freqs, (f, i) => D[i] > 0 ? Math.pow(D[i] / (f * T * G), 2 / b) / 2 / (Math.PI / 2 * f * Q) : 0); }
+  // ---- Zarf spektrumu ---- spektral basıklık: darbeli enerjinin en belirgin olduğu bant (Antoni; STFT tabanlı)
+  function specKurt(x, fs) {
+    const out = []; let best = null;
+    for (let N = 16; N <= 1024 && N * 40 <= x.length; N *= 2) {
+      const w = window('hann', N), nb = N / 2 + 1, m2 = new Float64Array(nb), m4 = new Float64Array(nb), re = new Float64Array(N), im = new Float64Array(N), hop = Math.max(N / 2, Math.floor(x.length / 60000)); let c = 0;
+      for (let s = 0; s + N <= x.length; s += hop) { let mu = 0; for (let i = 0; i < N; i++) mu += x[s + i]; mu /= N; for (let i = 0; i < N; i++) { re[i] = (x[s + i] - mu) * w[i]; im[i] = 0; } fft(re, im, false); for (let k = 0; k < nb; k++) { const p = re[k] * re[k] + im[k] * im[k]; m2[k] += p; m4[k] += p * p; } c++; }
+      for (let k = 2; k < nb - 2; k++) { const sk = m2[k] > 0 ? m4[k] * c / (m2[k] * m2[k]) - 2 : 0, q = {f: k * fs / N, bw: 2 * fs / N, sk, n: c, N}; if (sk - 4 / Math.sqrt(c) * 2 > (best ? best.sk - 8 / Math.sqrt(best.n) : 0)) best = q; } out.push(N);
+    }
+    return best;
+  }
+  function envelope(x, fs, f1, f2) {   // f1–f2 bandının genlik zarfı: karmaşık demodülasyon + alçak geçiren (sıfır faz)
+    const n = x.length, fc = (f1 + f2) / 2, hb = (f2 - f1) / 2, a = new Float64Array(n), b = new Float64Array(n), w = 2 * Math.PI * fc / fs; for (let i = 0; i < n; i++) { a[i] = x[i] * Math.cos(w * i); b[i] = -x[i] * Math.sin(w * i); }
+    const F = design('lp', {order: 4, f1: Math.min(hb, 0.45 * fs)}, fs), p = filtfilt(F, a), q = filtfilt(F, b), e = new Float64Array(n); for (let i = 0; i < n; i++) e[i] = 2 * Math.hypot(p[i], q[i]); return e;
+  }
+  function envSpec(x, fs, f1, f2, opt) {
+    const e = envelope(x, fs, f1, f2), D = Math.max(1, Math.floor(fs / (4 * (f2 - f1)))), m = Math.floor(e.length / D), y = new Float64Array(m); for (let i = 0; i < m; i++) { let s = 0; for (let k = 0; k < D; k++) s += e[i * D + k]; y[i] = s / D; }
+    const fd = fs / D, df = Math.max(opt && opt.df || 0.5, 2 * fd / m), r = welch(y, fd, {df, win: 'hann', overlap: 0.5, scale: 'amp'}); let mu = 0; for (const v of y) mu += v; return Object.assign(r, {mean: mu / m, fsd: fd});
+  }
+  // ---- Sinüs tarama: izleyici süzgeç ---- frekans ve faz referansın yukarı sıfır geçişlerinden; her pencerede (cyc çevrim) her kanala
+  // a·cos φ + b·sin φ + c en küçük kareler uydurulur. chs[0] = referans
+  function sweepTrack(chs, fs, opt) {
+    const r = chs[0], n = r.length, cyc = Math.max(3, opt.cycles || 10), Z = []; let mu = 0; for (const v of r) mu += v; mu /= n || 1; let pk = 0; for (const v of r) { const a = Math.abs(v - mu); if (a > pk) pk = a; }
+    const dec = Math.exp(-1 / (0.5 * fs)); let env = 0, arm = false; for (let i = 1; i < n; i++) { const p = r[i - 1] - mu, v = r[i] - mu, a = Math.abs(v); env = Math.max(a, env * dec); const h = Math.max(0.25 * env, 0.01 * pk); if (v < -h) arm = true; if (arm && p < 0 && v >= 0) { Z.push(i - 1 + p / (p - v)); arm = false; } }
+    const K = Z.length, f = [], t = [], amp = chs.map(() => []), ph = chs.map(() => []), res = []; if (K < cyc + 1) return {f, t, amp, ph, res, cycles: K};
+    const step = Math.max(1, Math.floor(cyc / 2));
+    for (let k = 0; k + cyc < K; k += step) {
+      const P = (Z[k + cyc] - Z[k]) / cyc, fr = fs / P; let okk = true; for (let i = k; i < k + cyc; i++) { const d = Z[i + 1] - Z[i]; if (d > 1.5 * P || d < 0.6 * P) { okk = false; break; } } if (!okk || (opt.f1 && fr < opt.f1) || (opt.f2 && fr > opt.f2)) continue;
+      const i0 = Math.ceil(Z[k]), i1 = Math.floor(Z[k + cyc]); if (i1 - i0 < 8) continue; let q = k, cc = 0, ss = 0, cs = 0, c1 = 0, s1 = 0, N = 0; const ac = chs.map(() => 0), as = chs.map(() => 0), a0 = chs.map(() => 0), pw = chs.map(() => 0);
+      for (let i = i0; i <= i1; i++) { while (q < k + cyc - 1 && i > Z[q + 1]) q++; const u = 2 * Math.PI * (i - Z[q]) / (Z[q + 1] - Z[q]), c = Math.cos(u), s = Math.sin(u); cc += c * c; ss += s * s; cs += c * s; c1 += c; s1 += s; N++; for (let j = 0; j < chs.length; j++) { const v = chs[j][i]; ac[j] += v * c; as[j] += v * s; a0[j] += v; pw[j] += v * v; } }
+      const A = cc - c1 * c1 / N, B = cs - c1 * s1 / N, C = ss - s1 * s1 / N, det = A * C - B * B; if (!(det > 0)) continue;
+      for (let j = 0; j < chs.length; j++) { const u = ac[j] - c1 * a0[j] / N, v = as[j] - s1 * a0[j] / N, a = (u * C - v * B) / det, b = (v * A - u * B) / det; amp[j].push(Math.hypot(a, b)); ph[j].push(Math.atan2(a, b) * 180 / Math.PI); if (j === 0) { const tot = pw[0] - a0[0] * a0[0] / N, fit = a * u + b * v; res.push(tot > 0 ? Math.sqrt(Math.max(0, 1 - fit / tot)) : 0); } }
+      f.push(fr); t.push((Z[k] + Z[k + cyc]) / 2 / fs);
+    }
+    return {f, t, amp, ph, res, cycles: K};
+  }
+  // ---- Genlik dağılımı ----
+  function distrib(x, del, nb) {
+    const s = stats(x, del, 0, x.length), h = new Float64Array(nb), w = (s.max - s.min) / nb || 1; let m3 = 0, m4 = 0, m2 = 0, o3 = 0, n = 0; for (let i = 0; i < x.length; i++) { if (del && del[i]) continue; const v = x[i]; if (!isFinite(v)) continue; n++; h[Math.min(nb - 1, Math.floor((v - s.min) / w))]++; const d = v - s.mean, d2 = d * d; m2 += d2; m3 += d2 * d; m4 += d2 * d2; if (Math.abs(d) > 3 * s.std) o3++; }
+    m2 /= n; const sd = Math.sqrt(m2); return {x: Float64Array.from({length: nb}, (_, i) => s.min + (i + 0.5) * w), y: h.map(v => v / n / w), n, mean: s.mean, std: s.std, skew: m3 / n / (sd * m2), kurt: m4 / n / (m2 * m2), crest: Math.max(s.max - s.mean, s.mean - s.min) / s.std, out3: o3 / n, w};
+  }
+  return {fds, psdFds, fdsPsd, gammaFn, specKurt, envelope, envSpec, sweepTrack, distrib, chi2q, psdCI, noiseFloorMinStat, levelSegments, autoClean, quantStep, omlsa, omlsaN, noiseProfile, decrackle, transientEvents, speechSegments, levelAgc, wsola, fft, window, nextPow2, segment, welch, spectrogram, design, filtfilt, hampelFlags, spikeAuto, grossFlags, detrendLinear, declick, spectralDenoise, resample, stats, wavBlob, octaveBands, resonances, parseWav, srs, srsFreqs, frf, wA, wC, iirDesign, firwin, firApply, filterDesign, filterApply, freqResp, rainflow, rainflowSummary, turningPoints, slidingStats, fftAny, polyRoots};
 })();
 if (typeof module !== 'undefined') module.exports = DSP;

@@ -140,7 +140,7 @@ async function frmOpen(file) {
     const plan = FRM.plan(def), byKey = new Map(), byName = new Map();
     for (const p of plan) { byKey.set(p.sheet + '/' + p.name, p); if (!byName.has(p.name)) byName.set(p.name, p); }
     const rtErr = new Set();
-    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, table: true, frm: {def, T, frames}, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: T, baseFs: 1 / T, cnts: {}, baseN: frames, cols: []};
+    const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, table: true, frm: {def, T, frames}, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: T, baseFs: 1 / T, cnts: {}, baseN: frames, cols: []};
     const rawOf = async p => {   // formülsüz ham değerler {v, ok, g}
       if (p.v.stream) { const s = streams.get(p.sheet + '\u0000' + p.v.stream); return FRM.streamPackets(s.slot, s.pos, s.st.win, p); }
       if (whole) return FRM.extractFrames(u8, 0, frames, L, p, LY, 0);

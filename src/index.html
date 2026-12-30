@@ -34,6 +34,9 @@
         <button id="btnDbl" data-ic="layers" title="Ağaçta bir kanala çift tıklayınca ne olsun">Çift tık: yeni alt grafik</button>
         <button id="btnTags" data-ic="tag" title="Hangi adın hangi türe (açı, titreşim, sıcaklık…) girdiğini belirleyin; kendi etiketlerinizi ekleyin">Parametre etiketleri…</button>
         <button id="btnRef" data-ic="range" title="Şablondaki Ref Min / Ref Max ile denetim: grafikte sınır çizgileri ve kırmızı işaretler, ağaçta ⚠, Kalite, çözüm sırasında denetim">Ref Min / Max denetimi: açık</button>
+        <button id="btnTask" data-ic="kbd" title="İşe göre adım adım rehber">Görev rehberi…</button>
+        <button id="btnFind" data-ic="zoom" title="Sağ paneldeki araçlarda ara (Ctrl+K)">Araç ara (Ctrl+K)</button>
+        <button id="btnDemo" data-ic="vib" title="Tümü yapay örnek kayıt: titreşim, sinüs tarama, şok, rulman, sıcaklık, akustik">Örnek kaydı aç</button>
         <button id="btnNotes" data-ic="report" title="Ekranda görünüp kaybolan bildirimlerin geçmişi">Bildirim geçmişi</button>
         <button id="btnKeys" data-ic="kbd" title="Klavye kısayolları (?)">Klavye kısayolları</button>
         <button id="btnHelp" data-ic="help">Yardım</button>
@@ -77,6 +80,7 @@
       <div class="view hidden" id="v-tlm"></div>
       <div id="welcome" class="hidden"><div class="wbox"><h2>MATView</h2><p class="muted">Başlamak için bir veri dosyası açın ya da pencereye sürükleyip bırakın.</p>
         <div class="wcards"><button id="wMat" data-ic="file" class="wcard"><b>MAT dosyası</b><span>MATLAB v5 / v7.3</span></button><button id="wUnv" data-ic="unv" class="wcard"><b>UNV / UFF</b><span>Spektrum kayıtları (58)</span></button><button id="wDaq" data-ic="vib" class="wcard"><b>Ölçüm kaydı</b><span>Dewesoft .dxd · NI TDMS · MDF4</span></button><button id="wTab" data-ic="table" class="wcard"><b>CSV / Excel</b><span>Zaman serisi veya özellik verisi</span></button><button id="wTlm" data-ic="bin" class="wcard"><b>Telemetri binary</b><span>Çerçeve tipleri, canlı oynatma, kamera</span></button><button id="wCode" data-ic="file" class="wcard"><b>MATLAB kodu</b><span>.m betik yaz / aç, çalıştır</span></button></div>
+        <div class="wtask"><span class="muted">Göreve göre başla:</span><span id="wTask"></span><button id="wDemo" type="button" class="noic">Örnek kaydı aç</button></div>
         <p class="note">İpucu: Kanala çift tıklayın = yeni alt grafik · Shift+çift tık = aktif grafiğe ekle · Kanalı grafiğe sürükleyin. <kbd>?</kbd> kısayollar.</p></div></div>
       <div id="dropmsg" class="hidden">Dosyaları (.mat, .bin, .m…) ya da bir klasörü buraya bırakın</div>
     </div>
@@ -86,7 +90,7 @@
   </main>
   <aside id="right">
     <div id="rtabs" class="rtabs" role="tablist" aria-orientation="vertical"></div>
-    <div class="rmain"><div class="rhead"><b id="rtitle"></b><button id="rmin" class="noic" type="button" title="Simge durumuna küçült (Ctrl+Shift+B)">»</button></div>
+    <div class="rmain"><div class="rhead"><b id="rtitle"></b><button id="cfBtn" class="noic" type="button" title="Araç ara (Ctrl+K)">Ara</button><button id="rmin" class="noic" type="button" title="Simge durumuna küçült (Ctrl+Shift+B)">»</button></div>
     <div id="rbody" class="rbody"></div></div>
   </aside>
 </div>
