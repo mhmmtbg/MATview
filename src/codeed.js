@@ -169,6 +169,7 @@ function cedCandidates(ctx) {
   if (ctx.kind === 'field' || !pre) return out;
   const ed = $('#codeEd'), txt = ed.value;
   for (const v of CODE.ws || []) if (v.n.toLowerCase().startsWith(lp)) add(v.n, 'değişken');
+  { let k = 0; for (const n of chcMap().keys()) if (n.toLowerCase().startsWith(lp) && !chcBusy(n)) { add(n, 'kanal'); if (++k > 200) break; } }
   for (const d of CODE.docs || []) { const re = /^\s*function\s+(?:\[[^\]]*\]\s*=\s*|\w+\s*=\s*)?(\w+)/gm; let m; while ((m = re.exec(d.text))) if (m[1].toLowerCase().startsWith(lp)) add(m[1], 'işlev (sekme)'); }
   for (const k of ML_KW) if (k.startsWith(lp)) add(k, 'anahtar');
   for (const n of cedBuiltinNames()) if (n.toLowerCase().startsWith(lp)) add(n, 'işlev');
@@ -283,6 +284,7 @@ function codeLint(text) {
   const ext = new Set(), extL = new Set(); { const mi = typeof wspMNames === 'function' ? wspMNames() : null; if (mi) for (const k of mi.keys()) extL.add(k); }
   for (const d of CODE.docs || []) { const nm = String(d.name || '').replace(/\.m$/i, ''); if (nm) ext.add(nm); const mm = /^\s*function\s+(?:\[[^\]]*\]\s*=\s*|\w+\s*=\s*)?(\w+)/gm; let r; while ((r = mm.exec(d.text || ''))) ext.add(r[1]); }
   for (const v of CODE.ws || []) if (v && v.n) ext.add(v.n);
+  const chn = new Set(), isCh = n => { if (chn.has(n)) return true; const z = /^(.+)_(t|fs)$/.exec(n); if (!chcFind(n) && !(z && chcFind(z[1]))) return false; chn.add(n); return true; };   // soldaki kanallar
   for (const n of ext) extL.add(n.toLowerCase());
   const fnames = new Set((ast.funcs || []).map(f => f.name)); for (const c of ast.classes || []) { fnames.add(c.name); for (const f of c.methods || []) fnames.add(f.name); } for (const d of CODE.docs || []) { const m = /^\s*classdef\s+(?:\([^)]*\)\s*)?(\w+)/m.exec(d.text || ''); if (m) ext.add(m[1]); }
   function scan(body, sc) {
@@ -312,7 +314,7 @@ function codeLint(text) {
   function check(body, base, isFn, f) {
     const sc = new Set(base), r = scan(body, sc), defs = new Set([...sc, ...r.defs.keys()]), used = new Set(r.uses.map(u => u.n)), seen = new Set();
     for (const u of r.uses) {
-      if (defs.has(u.n) || known.has(u.n) || ext.has(u.n) || fnames.has(u.n) || extL.has(u.n.toLowerCase())) continue;
+      if (defs.has(u.n) || known.has(u.n) || ext.has(u.n) || fnames.has(u.n) || extL.has(u.n.toLowerCase()) || (!isFn && isCh(u.n))) continue;
       const k = u.n + '@' + u.line; if (seen.has(k)) continue; seen.add(k);
       add('w', u.line, `'${u.n}' tanımsız: değişken ya da işlev bulunamadı` + (u.fn ? ' (kendi işlevinizse .m dosyasını Kod sekmesinde açın ya da bulunduğu klasörü Klasör panelinde açın)' : ''), lintFind(text, starts, u.line, u.n));
     }

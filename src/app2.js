@@ -1069,9 +1069,9 @@ function init() {
   const stage = $('#stage'); let dragDepth = 0;
   window.addEventListener('dragenter', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { dragDepth++; $('#dropmsg').classList.remove('hidden'); } });
   window.addEventListener('dragleave', e => { if ([...(e.dataTransfer.types || [])].includes('Files') && --dragDepth <= 0) { dragDepth = 0; $('#dropmsg').classList.add('hidden'); } });
-  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('dragover', e => { if (!chcDropT(e)) e.preventDefault(); });   // kod düzenleyiciye bırakılan kanal adını tarayıcı imlecin yerine yazar
   window.addEventListener('drop', e => {
-    e.preventDefault(); dragDepth = 0; $('#dropmsg').classList.add('hidden');
+    dragDepth = 0; $('#dropmsg').classList.add('hidden'); if (chcDropT(e)) { const t = e.target; setTimeout(() => t.focus(), 0); return; } e.preventDefault();
     const ids = e.dataTransfer.getData('text/matview');
     if (ids) { const chs = JSON.parse(ids).map(chByUid).filter(Boolean); const r = $('#cv-time').getBoundingClientRect(); const inside = S.view === 'time' && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; if (!inside) return; const hh = S.plot.hit(e); if (hh) addToAxes(hh.ax, chs); else addToNewAxes(chs); return; }
     const wn = e.dataTransfer.getData('text/matview-wsp'); if (wn) { if (!(e.target.closest && e.target.closest('#lp-folder'))) wspDropName(wn, e); return; }

@@ -6781,6 +6781,7 @@ function clearTreeFilters() {
   renderChips(); renderTree();
 }
 function renderTree() {
+  CHC.map = null;
   const box = $('#tree'); const scs = {}; box.querySelectorAll('.tbody').forEach(x => scs[x.dataset.f] = x.scrollTop); box.replaceChildren(); S.rowOrder = []; S.treeIdx = new Map();
   const filtering = S.q || S.kinds.size || S.favOnly;
   const virt = [], files = allFiles(), multi = files.filter(f => !f.derived).length > 1;
@@ -6963,7 +6964,7 @@ function chRow(c, label, sub) {
 }
 function chsFromSel() { const out = []; for (const f of allFiles()) for (const c of f.channels) if (S.selCh.has(c.uid)) out.push(c); return out; }
 function updateSelInfo() { let a = ''; if (S.plot && S.plot.axes.length) { const i = S.plot.axes.indexOf(activeAxes()); a = ' · aktif: ' + (i + 1) + '. grafik'; } $('#selinfo').textContent = 'Seçili: ' + S.selCh.size + a; $('#btnSelMore').disabled = !S.selCh.size; }
-function dragStart(e, list) { e.dataTransfer.setData('text/matview', JSON.stringify(list.map(c => c.uid))); e.dataTransfer.effectAllowed = 'copy'; }
+function dragStart(e, list) { e.dataTransfer.setData('text/matview', JSON.stringify(list.map(c => c.uid))); if (S.view === 'code') e.dataTransfer.setData('text/plain', chcText(list)); e.dataTransfer.effectAllowed = 'copy'; }
 function chByUid(u) { for (const f of allFiles()) for (const c of f.channels) if (c.uid === u) return c; return null; }
 
 /* ---------- dosya işlemleri ---------- */
@@ -8241,9 +8242,9 @@ function init() {
   const stage = $('#stage'); let dragDepth = 0;
   window.addEventListener('dragenter', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { dragDepth++; $('#dropmsg').classList.remove('hidden'); } });
   window.addEventListener('dragleave', e => { if ([...(e.dataTransfer.types || [])].includes('Files') && --dragDepth <= 0) { dragDepth = 0; $('#dropmsg').classList.add('hidden'); } });
-  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('dragover', e => { if (!chcDropT(e)) e.preventDefault(); });   // kod düzenleyiciye bırakılan kanal adını tarayıcı imlecin yerine yazar
   window.addEventListener('drop', e => {
-    e.preventDefault(); dragDepth = 0; $('#dropmsg').classList.add('hidden');
+    dragDepth = 0; $('#dropmsg').classList.add('hidden'); if (chcDropT(e)) { const t = e.target; setTimeout(() => t.focus(), 0); return; } e.preventDefault();
     const ids = e.dataTransfer.getData('text/matview');
     if (ids) { const chs = JSON.parse(ids).map(chByUid).filter(Boolean); const r = $('#cv-time').getBoundingClientRect(); const inside = S.view === 'time' && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; if (!inside) return; const hh = S.plot.hit(e); if (hh) addToAxes(hh.ax, chs); else addToNewAxes(chs); return; }
     const wn = e.dataTransfer.getData('text/matview-wsp'); if (wn) { if (!(e.target.closest && e.target.closest('#lp-folder'))) wspDropName(wn, e); return; }
@@ -10134,7 +10135,8 @@ function chMenu(c, x, y) {
   const sel = chsFromSel(), dsel = sel.filter(x => x.derived), dx = c.derived ? [{t: 'Formülü düzenle / güncelle…', ic: 'fx', fn: () => editDerivedFormula(c)}, {t: 'Türetilmiş kanalı sil' + (dsel.length > 1 ? ' (' + dsel.length + ')' : ''), ic: 'close', fn: () => deleteDerived(dsel.length ? dsel : [c])}, '-'] : [];
   const tx = c.derived || !c.file ? [] : [{t: 'Bu kanalı dosyanın zaman ekseni yap…', ic: 'time', fn: () => timeAxisDlg(c)}, {t: 'Zamana ofset ekle…' + (fileOff(c.file) ? ' (şimdi: ' + offTxt(fileOff(c.file)) + ')' : ''), ic: 'time', fn: () => timeOffsetDlg(c.file)}].concat(c.file.tmap ? [{t: 'Dosyanın kendi zamanına dön (şimdi: ' + c.file.tmap.src + ')', ic: 'undo', fn: () => timeAxisReset(c.file)}] : []);
   const rn = [{t: 'Yeniden adlandır… (F2)', ic: 'pen', fn: () => chRenameDlg(c)}, {t: 'Adlarda bul / değiştir…' + (sel.length > 1 ? ' (seçili ' + sel.length + ')' : ''), ic: 'pen', fn: () => chReplaceDlg(sel.length > 1 ? sel : null)}, {t: 'Etiketini değiştir… (' + KIND[c.kind].name + ')' + (sel.length > 1 ? ' · seçili ' + sel.length : ''), ic: 'tag', fn: () => tagQuick(sel.length > 1 && sel.includes(c) ? sel : [c])}, '-'];
-  ctxMenu(x, y, [...rn, ...dx, ...tx, ...(tx.length ? ['-'] : []), {t: 'Seçili ' + sel.length + ' kanalı .mat olarak kaydet…', ic: 'download', fn: () => matSelExport(sel)}, '-', {t: 'Mevcut grafiği kaldırıp bunu çiz', ic: 'swap', fn: () => replacePlot(sel, sel.length > 1)}, {t: 'Yeni alt grafiğe ekle', ic: 'plus', fn: () => addToNewAxes(sel.length > 1 ? sel : [c], false)}, {t: 'Aktif grafiğe aynı eksende ekle', ic: 'layers', fn: () => addToAxes(activeAxes(), sel.length > 1 ? sel : [c])}]);
+  const kd = {t: 'Adını koda yaz' + (sel.length > 1 && sel.includes(c) ? ' (seçili ' + sel.length + ')' : '') , ic: 'expr', fn: () => chcInsert(sel.length > 1 && sel.includes(c) ? sel : [c])};
+  ctxMenu(x, y, [...rn, kd, ...dx, ...tx, ...(tx.length ? ['-'] : []), {t: 'Seçili ' + sel.length + ' kanalı .mat olarak kaydet…', ic: 'download', fn: () => matSelExport(sel)}, '-', {t: 'Mevcut grafiği kaldırıp bunu çiz', ic: 'swap', fn: () => replacePlot(sel, sel.length > 1)}, {t: 'Yeni alt grafiğe ekle', ic: 'plus', fn: () => addToNewAxes(sel.length > 1 ? sel : [c], false)}, {t: 'Aktif grafiğe aynı eksende ekle', ic: 'layers', fn: () => addToAxes(activeAxes(), sel.length > 1 ? sel : [c])}]);
 }
 /* ---- Çıktı sekmesi kartı ---- */
 function buildMatCard() {
@@ -10519,7 +10521,7 @@ async function qualAuto(files) {
 }
 
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '3.10';
+const APP_VER = '3.11';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -10983,6 +10985,7 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.11', d: 'Soldaki parametreler kodda adıyla', items: ['Kod: soldaki listede açık olan parametreler betikte ve komut satırında adıyla doğrudan tanınır: max(abs(ivme_X)), plot(ivme_X_t, ivme_X). Adın sonuna _t eklenirse zaman ekseni (s), _fs eklenirse örnekleme frekansı gelir', 'Kod: parametreyi soldan tutup betiğe ya da komut satırına sürükleyince adı bırakılan yere yazılır; birden çok seçiliyse adlar virgülle yazılır. Sağ tık menüsünde “Adını koda yaz” da var (dokunmatik ekranda basılı tutun)', 'Kod: aynı ad birden çok dosyada varsa hangi dosyanın kullanıldığı yazılır; belirli dosya için ad_dosya biçimi kullanılır (sürükleyince kendiliğinden). Boşluk, Türkçe harf, / gibi karakterler alt çizgiye ya da karşılığına çevrilir', 'Kod: otomatik tamamlama kanal adlarını da önerir; kanal adları için “tanımsız” uyarısı verilmez. Kendi değişkeniniz aynı adlı kanaldan önceliklidir']},
   {v: '3.10', d: 'Yeni analizler, algılayıcı listesi, görev rehberi', items: [
     'Yorulma hasar spektrumu (Test sekmesi): sahada ölçülen titreşimi test profiliyle hasar açısından karşılaştırır, aynı hasarı istenen sürede veren PSD’yi hesaplar ve profil olarak kaydeder',
     'Zarf spektrumu (Analiz): rulman, dişli ve gevşeklik darbelerinin tekrar frekansı; bandı spektral basıklıkla kendisi bulur',
@@ -12800,6 +12803,8 @@ const MLAB = (() => {
       this.ticT = Date.now(); this.stop = false; this.fig = null; this.lastErrorLine = 0; this.builtins = ML.builtins || {};
     }
     tokenOf(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; let t = sc.tok.get(name); if (!t) { t = sc.id * 100000 + sc.tok.size + 1; sc.tok.set(name, t); } return t; }
+    // açık kanal (chcode.js): clear ile silinmiş ad yeniden okununca kanaldan gelir
+    chRestore(sc, n) { if (sc !== this.base || this.funcs.has(n)) return false; const m = this._chl.get(n); if (!m) return false; sc.vars.set(n, m); if (this._chv) this._chv.set(n, m); return true; }
     getVar(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; if (sc.globals && sc.globals.has(name)) return this.globalVars.get(name); return sc.vars.get(name); }
     hasVar(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; return sc.globals && sc.globals.has(name) ? this.globalVars.has(name) : sc.vars.has(name); }
     setVar(sc, name, v) {
@@ -13046,7 +13051,7 @@ const MLAB = (() => {
         case 'paren': { if (nargout > 1 && (node.a.t === 'call' || node.a.t === 'id')) return this.evalMulti(node.a, sc, nargout); return [this.eval(node.a, sc)]; }   // [~,i] = (find(...)): MATLAB gibi çok çıktı geçer
         case 'id': {
           const n = node.n;
-          if (this.hasVar(sc, n)) return [this.getVar(sc, n)];
+          if (this.hasVar(sc, n) || (this._chl && this.chRestore(sc, n))) return [this.getVar(sc, n)];
           return this.callNamed(n, [], nargout, node.line, sc, stmt);
         }
         case 'colon': return [str(':')];
@@ -13134,7 +13139,7 @@ const MLAB = (() => {
       if (f.t === 'field' && f.a.t === 'id' && f.a.n === 'containers' && f.name === 'Map' && !this.hasVar(sc, 'containers')) return [ML.mapNew(this, this.evalArgs(node.args, sc))];
       if (f.t === 'id') {
         const n = f.n;
-        if (this.hasVar(sc, n)) {
+        if (this.hasVar(sc, n) || (this._chl && this.chRestore(sc, n))) {
           const base = this.getVar(sc, n); return this.indexValue(base, node.args, sc, nargout, node.line);
         }
         // işlev çağrısı
@@ -18058,7 +18063,7 @@ function codeBuildView() {
   const tabs = h('div', {id: 'codeTabs', class: 'codetabs'});
   const gut = h('pre', {id: 'codeGut', class: 'codegut', 'aria-hidden': 'true'});
   const hl = h('pre', {id: 'codeHl', class: 'codehl', 'aria-hidden': 'true'});
-  const ed = h('textarea', {id: 'codeEd', class: 'codeed', spellcheck: 'false', wrap: 'off', autocomplete: 'off', autocapitalize: 'off', placeholder: "% MATLAB kodunuzu buraya yazın.  F5: çalıştır · Ctrl+Enter: bölüm (%%) · F9: seçim\n% ch('kanal_adı') açık kanalı alır, addch('ad', y, fs) sonucu ağaca ekler."});
+  const ed = h('textarea', {id: 'codeEd', class: 'codeed', spellcheck: 'false', wrap: 'off', autocomplete: 'off', autocapitalize: 'off', placeholder: "% MATLAB kodunuzu buraya yazın.  F5: çalıştır · Ctrl+Enter: bölüm (%%) · F9: seçim\n% Soldaki parametreyi adıyla kullanın ya da buraya sürükleyin (ad_t: zamanı, ad_fs: örnekleme frekansı). addch('ad', y, fs) sonucu listeye ekler."});
   const edwrap = h('div', {class: 'codewrap'}, gut, h('div', {class: 'codearea'}, hl, ed));
   const pos = h('div', {id: 'codePos', class: 'codepos'});
   const out = h('pre', {id: 'codeOut', class: 'codeout'});
@@ -18184,6 +18189,7 @@ const CODE_MAILBOX = 8 << 20;
 function codeWorkerSrc() {
   return __ML_SRC + ML_TREE_SRC + `
 ;(function(){
+  const chcApply = ${chcApply.toString()}, chCache = new Map();
   let it = null, cur = null, added = [], saved = [], pend = '', pendKind = 'o', total = 0, ctl = null, box = null, lastGuiVer = -1;
   const flush = () => { if (pend) { postMessage({t: 'out', s: pend, k: pendKind}); pend = ''; } };
   const out = (s, k) => { k = k || 'o'; if (k === 'clc') { flush(); postMessage({t: 'out', s: '', k: 'clc'}); return; } total += s.length; if (total > 3e6) { if (total - s.length <= 3e6) { pend += '\\n[Çıktı sınırı aşıldı; kalan çıktı gösterilmeyecek]\\n'; } return; } if (k !== pendKind) { flush(); pendKind = k; } pend += s; if (pend.length > 20000) flush(); };
@@ -18286,7 +18292,7 @@ function codeWorkerSrc() {
     cur = d; added = []; saved = []; total = 0; pend = ''; pendKind = 'o';
     const ctx = mkCtx();
     if (!it) it = new MLAB.Interp({out, ctx}); else { it.ctx = ctx; it.out = out; }
-    it.folder = d.folder || null;
+    it.folder = d.folder || null; chcApply(MLAB, it, d.chv, chCache);
     it.stop = false; it.deadline = Date.now() + (d.timeout || 600000); it.figs = it.figs || new Map(); it.curFile = d.label; dSetup(d);
     let err = null;
     try {
@@ -18328,7 +18334,7 @@ async function codeFinish(m) {
   if (m.err && m.err.id === 'MATLAB:interrupted' && /Hata ayıklama durduruldu/.test(m.err.msg)) { codeOut('Hata ayıklama bitirildi.\n', 'warn'); m.err = null; }
   if (m.err) {
     const e = m.err, fileTxt = e.file ? e.file + (e.fn && e.file.replace(/\.m$/i, '') !== e.fn ? ' › ' + e.fn : '') : (run && run.label) || '';
-    codeOut(`Hata${fileTxt ? ' — ' + fileTxt : ''}${e.line ? ' (satır ' + e.line + ')' : ''}: ${e.msg}\n`, 'err');
+    codeOut(`Hata${fileTxt ? ' — ' + fileTxt : ''}${e.line ? ' (satır ' + e.line + ')' : ''}: ${e.msg}\n`, 'err'); { const q = chcHint(e.msg, e.fn && e.fn + '.m' !== e.file); if (q) codeOut('İpucu: ' + q + '\n', 'warn'); }
     if (e.line && run && run.label !== '>>') { const di = e.file ? CODE.docs.findIndex(d => d.name.toLowerCase() === e.file.toLowerCase()) : run.docIdx; if (di >= 0) { codeGotoLine(di, e.line); if (typeof LINT !== 'undefined') { LINT.run = {text: $('#codeEd').value, msg: 'Çalışma hatası: ' + e.msg}; lintRun(); } } }
   } else { CODE.errLine = 0; if (codeDoc()) codeDoc().errLine = 0; codeRefreshEd(); }
   CODE.ws = m.ws || []; codeRenderWs();
@@ -18392,7 +18398,7 @@ async function codeGather(src) {
     const f = S.files.find(x => x.mat && x.name.toLowerCase() === lowM);
     if (f) { try { const trees = await matTrees(f.mat, f.name); CODE.matFiles.set(lowM, trees); mats[lit] = trees; } catch (_) {} continue; }
     if (/\.mat$/.test(low)) continue;
-    if (chans[lit]) continue; let c = null; try { c = resolveChannel(lit); } catch (_) { continue; }
+    if (chans[lit]) continue; let c = null; try { c = resolveChannel(lit); } catch (_) { const r = chcFind(lit); if (!r || !r.c) continue; c = r.c; }
     await ensureLoaded(c); const d = new Float64Array(c.data); if (c.del) for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN;
     let time = null; if (c.g || (c.offRef || (c.file && c.file.offRef) || {}).s) { time = new Float64Array(d.length); for (let i = 0; i < d.length; i++) time[i] = c.t(i); }
     chans[lit] = {data: d, fs: c.fs, time}; srcFor.push(c);
@@ -18427,9 +18433,9 @@ async function codeRunText(code, lineOff, label, what, docIdx, asFunc) {
   const libs = [], scripts = {}; let allSrc = code;
   CODE.docs.forEach((x, i) => { if (i === docIdx && what === 'betik') return; const nm = x.name.replace(/\.m$/i, ''); if (codeIsFuncFile(x.text)) { libs.push({name: x.src && /[\\/]\+\w+[\\/][^\\/]*$/.test(x.src.where || '') ? x.src.where : x.name, text: x.text}); allSrc += '\n' + x.text; } else if (/^[A-Za-z]\w*$/.test(nm)) { scripts[nm] = x.text; if (new RegExp('\\b' + nm + '\\b').test(code)) allSrc += '\n' + x.text; } });
   if (typeof wspCodeLibs === 'function') { try { allSrc = await wspCodeLibs(allSrc, libs, scripts, docIdx); } catch (e) { codeOut('Klasördeki işlevler okunamadı: ' + e.message + '\n', 'warn'); } }
-  let g; try { g = await codeGather(allSrc); } catch (e) { codeOut('Hata: ' + e.message + '\n', 'err'); codeRunUI(false); return; }
-  CODE.srcFor = g.srcFor; CODE.figsTouched = /\b(plot3?|figure|subplot|semilog[xy]|loglog|barh?|hist(ogram2?|fit)?|stem3?|scatter3?|nexttile|surfc?|meshc?|contourf?3?|imagesc|imshow|image|pcolor|pie|polarplot|f?quiver3?|fplot|fsurf|area|errorbar|stairs|fill|patch|boxplot|boxchart|heatmap|bode|nyquist|step|impulse|margin|rlocus|pzmap|zplane|freqz|spectrogram|cwt|lsim|ecdf|ksdensity|line|text|waterfall|sphere|cylinder|compass|gca|gcf|pwelch|periodogram)\b/.test(allSrc);
-  const msg = {t: 'run', id: ++CODE.runId, code, lineOff, label, docIdx: docIdx == null ? -1 : docIdx, libs, scripts, chans: g.chans, names: g.names, mats: g.mats, figs: Object.fromEntries(CODE.figFiles), timeout: 3600000, dbg: {bps: typeof ideBpsObj === 'function' ? ideBpsObj() : {}, onErr: typeof IDE !== 'undefined' && IDE.onErr, step: typeof IDE !== 'undefined' && IDE.step}, prof: typeof IDE !== 'undefined' && IDE.prof, folder: typeof wspFolderInfo === 'function' ? wspFolderInfo() : null};
+  codeEnsureWorker(); let g, chv; try { g = await codeGather(allSrc); chv = await chcGather(code, scripts, libs); for (const n of chv.notes) codeOut('Not: ' + n + '\n', 'warn'); } catch (e) { codeOut('Hata: ' + e.message + '\n', 'err'); codeRunUI(false); return; }
+  CODE.srcFor = g.srcFor.concat(chv.chs.filter(c => !g.srcFor.includes(c))); CODE.figsTouched = /\b(plot3?|figure|subplot|semilog[xy]|loglog|barh?|hist(ogram2?|fit)?|stem3?|scatter3?|nexttile|surfc?|meshc?|contourf?3?|imagesc|imshow|image|pcolor|pie|polarplot|f?quiver3?|fplot|fsurf|area|errorbar|stairs|fill|patch|boxplot|boxchart|heatmap|bode|nyquist|step|impulse|margin|rlocus|pzmap|zplane|freqz|spectrogram|cwt|lsim|ecdf|ksdensity|line|text|waterfall|sphere|cylinder|compass|gca|gcf|pwelch|periodogram)\b/.test(allSrc);
+  const msg = {t: 'run', id: ++CODE.runId, code, lineOff, label, docIdx: docIdx == null ? -1 : docIdx, libs, scripts, chv: {vars: chv.vars, clr: chv.clr, fresh: label !== '>>'}, chans: g.chans, names: g.names, mats: g.mats, figs: Object.fromEntries(CODE.figFiles), timeout: 3600000, dbg: {bps: typeof ideBpsObj === 'function' ? ideBpsObj() : {}, onErr: typeof IDE !== 'undefined' && IDE.onErr, step: typeof IDE !== 'undefined' && IDE.step}, prof: typeof IDE !== 'undefined' && IDE.prof, folder: typeof wspFolderInfo === 'function' ? wspFolderInfo() : null};
   if (codeEnsureWorker() && typeof wspPushFiles === 'function') { try { await wspPushFiles(allSrc); } catch (_) {} }
   if (typeof IDE !== 'undefined') IDE.step = IDE.prof = false;
   if (codeEnsureWorker()) { CODE.pendingRun = msg; CODE.worker.postMessage(msg); } else { CODE.pendingRun = msg; codeRunMain(msg); }
@@ -18442,6 +18448,7 @@ async function codeRunMain(msg) {
     loadMat: n => { const m = msg.mats[n]; if (!m) return null; const o = Object.create(null); for (const t of m) { const v = T.mlFromTree(t); if (v != null) o[t.name] = v; } return o; },
     saveMat: (n, vars) => { const sk = [], trees = []; for (const k in vars) { const t = T.mlToTree(vars[k], sk, k); if (t) { t.name = k; trees.push(t); } } saved.push({name: n, trees, skipped: sk}); }};
   if (!CODE.mainIt) CODE.mainIt = new ML.Interp({out: (s, k) => codeOut(s, k === 'e' ? 'err' : k), ctx}); const it = CODE.mainIt; it.ctx = ctx; it.folder = msg.folder || null; it.stop = false; it.deadline = Date.now() + 60000; it.figs = it.figs || new Map();
+  chcApply(ML, it, msg.chv, new Map());
   try { for (const lib of msg.libs) it.loadFile(lib.text, lib.name); it.run(msg.code); } catch (e) { if (e instanceof ML.MLError) { const ln = e.mline || it.cur || 0; err = {msg: e.message, file: e.mfile || '', fn: e.mfn || '', line: e.mfile ? ln : (ln ? ln + msg.lineOff : 0)}; } else err = {msg: 'İç hata: ' + e.message, line: 0}; }
   const ws = []; for (const [k, v] of it.base.vars) { const sz = ML.sizeOf(v); let val = ''; if (v instanceof ML.M && v.re.length === 1) val = ML.fmtScalar(v, 0); else if (v instanceof ML.M && v.t === 'c') val = "'" + ML.toStr(v).slice(0, 60) + "'"; ws.push({n: k, sz: sz.join('×'), cls: ML.classOf(v), val}); } ws.sort((a, b) => a.n < b.n ? -1 : 1);
   const figs = []; for (const [, f] of it.figs) figs.push(ML.figSnap(f));
@@ -19082,6 +19089,7 @@ function cedCandidates(ctx) {
   if (ctx.kind === 'field' || !pre) return out;
   const ed = $('#codeEd'), txt = ed.value;
   for (const v of CODE.ws || []) if (v.n.toLowerCase().startsWith(lp)) add(v.n, 'değişken');
+  { let k = 0; for (const n of chcMap().keys()) if (n.toLowerCase().startsWith(lp) && !chcBusy(n)) { add(n, 'kanal'); if (++k > 200) break; } }
   for (const d of CODE.docs || []) { const re = /^\s*function\s+(?:\[[^\]]*\]\s*=\s*|\w+\s*=\s*)?(\w+)/gm; let m; while ((m = re.exec(d.text))) if (m[1].toLowerCase().startsWith(lp)) add(m[1], 'işlev (sekme)'); }
   for (const k of ML_KW) if (k.startsWith(lp)) add(k, 'anahtar');
   for (const n of cedBuiltinNames()) if (n.toLowerCase().startsWith(lp)) add(n, 'işlev');
@@ -19196,6 +19204,7 @@ function codeLint(text) {
   const ext = new Set(), extL = new Set(); { const mi = typeof wspMNames === 'function' ? wspMNames() : null; if (mi) for (const k of mi.keys()) extL.add(k); }
   for (const d of CODE.docs || []) { const nm = String(d.name || '').replace(/\.m$/i, ''); if (nm) ext.add(nm); const mm = /^\s*function\s+(?:\[[^\]]*\]\s*=\s*|\w+\s*=\s*)?(\w+)/gm; let r; while ((r = mm.exec(d.text || ''))) ext.add(r[1]); }
   for (const v of CODE.ws || []) if (v && v.n) ext.add(v.n);
+  const chn = new Set(), isCh = n => { if (chn.has(n)) return true; const z = /^(.+)_(t|fs)$/.exec(n); if (!chcFind(n) && !(z && chcFind(z[1]))) return false; chn.add(n); return true; };   // soldaki kanallar
   for (const n of ext) extL.add(n.toLowerCase());
   const fnames = new Set((ast.funcs || []).map(f => f.name)); for (const c of ast.classes || []) { fnames.add(c.name); for (const f of c.methods || []) fnames.add(f.name); } for (const d of CODE.docs || []) { const m = /^\s*classdef\s+(?:\([^)]*\)\s*)?(\w+)/m.exec(d.text || ''); if (m) ext.add(m[1]); }
   function scan(body, sc) {
@@ -19225,7 +19234,7 @@ function codeLint(text) {
   function check(body, base, isFn, f) {
     const sc = new Set(base), r = scan(body, sc), defs = new Set([...sc, ...r.defs.keys()]), used = new Set(r.uses.map(u => u.n)), seen = new Set();
     for (const u of r.uses) {
-      if (defs.has(u.n) || known.has(u.n) || ext.has(u.n) || fnames.has(u.n) || extL.has(u.n.toLowerCase())) continue;
+      if (defs.has(u.n) || known.has(u.n) || ext.has(u.n) || fnames.has(u.n) || extL.has(u.n.toLowerCase()) || (!isFn && isCh(u.n))) continue;
       const k = u.n + '@' + u.line; if (seen.has(k)) continue; seen.add(k);
       add('w', u.line, `'${u.n}' tanımsız: değişken ya da işlev bulunamadı` + (u.fn ? ' (kendi işlevinizse .m dosyasını Kod sekmesinde açın ya da bulunduğu klasörü Klasör panelinde açın)' : ''), lintFind(text, starts, u.line, u.n));
     }
@@ -19304,6 +19313,65 @@ function lintCurLine() {
   const s0 = codeShowDoc;
   codeShowDoc = function () { const r = s0.apply(this, arguments); LINT.run = null; setTimeout(lintRun, 0); return r; };
 })();
+
+/* ===== Kanal ↔ kod: soldaki listede açık olan parametreler Kod sekmesinde adıyla değişken gibi tanınır =====
+   accX      → kanalın verisi (sütun vektörü; silinen örnekler NaN)
+   accX_t    → zaman ekseni (s), accX_fs → örnekleme frekansı (Hz)   (bu adda gerçek kanal / değişken yoksa)
+   accX_dosya→ aynı ad birden çok dosyada varsa belirli dosyadaki kanal
+   Değişkenler yalnız kodda adı geçince yüklenir. Kullanıcının kendi değişkeni her zaman önceliklidir. */
+const CHC = {map: null, sent: null, w: null, bytes: 0, note: ''};
+const CHC_KW = new Set(['i', 'j', 'e', 'pi', 'ans', 'end', 'for', 'while', 'if', 'else', 'elseif', 'switch', 'case', 'otherwise', 'function', 'return', 'break', 'continue', 'try', 'catch', 'global', 'persistent', 'classdef', 'parfor', 'spmd', 'varargin', 'varargout', 'nargin', 'nargout', 'this']);
+const chcTR = {ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', Ç: 'C', Ğ: 'G', İ: 'I', Ö: 'O', Ş: 'S', Ü: 'U'};
+// kanal adı → geçerli MATLAB adı ('' = üretilemedi)
+function chcId(s) { s = String(s == null ? '' : s); if (/^[A-Za-z]\w*$/.test(s)) return s; s = s.replace(/[çğıöşüÇĞİÖŞÜ]/g, q => chcTR[q]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''); return !s ? '' : /^[A-Za-z]/.test(s) ? s : 'x' + s; }
+const chcFile = f => f === S.derived ? 'turetilmis' : chcId(String(f.name || '').replace(/\.[A-Za-z0-9]{1,5}$/, ''));
+function chcMap() {   // ad → {full: tam adı eşleşenler, short: listedeki kısa adı eşleşenler}; liste yeniden çizilince tazelenir
+  if (CHC.map) return CHC.map; const M = new Map(), put = (k, f, c) => { if (!k) return; let e = M.get(k); if (!e) M.set(k, e = {full: [], short: []}); if (!e.full.includes(c) && !e[f].includes(c)) e[f].push(c); };
+  for (const f of allFiles()) for (const c of f.channels) { put(chcId(c.name), 'full', c); if (c.rest && c.rest !== c.name) put(chcId(c.rest), 'short', c); } return CHC.map = M;
+}
+// ad → {c, n: aynı adlı kanal sayısı} | {amb: [kanallar]} | null
+function chcFind(id) {
+  const e = chcMap().get(id), pick = L => { if (L.length === 1) return {c: L[0], n: 1}; const fs = new Set(L.map(c => c.file)); if (fs.size < L.length) return {amb: L}; const on = L.filter(c => S.plot.axes.some(a => a.traces.some(t => t.ch === c))); return {c: on.length === 1 ? on[0] : L[L.length - 1], n: L.length}; };
+  if (e) return pick(e.full.length ? e.full : e.short);
+  for (const f of allFiles()) { const q = chcFile(f); if (!q || !id.endsWith('_' + q)) continue; const b = chcMap().get(id.slice(0, -q.length - 1)); if (!b) continue; const L = (b.full.length ? b.full : b.short).filter(c => c.file === f || (f === S.derived && f.channels.includes(c))); if (L.length === 1) return {c: L[0], n: 1}; } return null;
+}
+const chcBusy = id => CHC_KW.has(id) || !!(MLAB.builtins && MLAB.builtins[id]);
+// kanalın koda yazılacak adı: aynı adlı başka kanal varsa dosya adı eklenir, işlev adıyla çakışırsa ch('ad')
+function chcName(c) {
+  const f = c.file || S.derived, L = [chcId(c.rest || ''), chcId(c.name)].filter((x, i, a) => x && a.indexOf(x) === i); if (c.name !== c.rest) L.reverse();
+  for (const id of L) if (!chcBusy(id)) { const r = chcFind(id); if (r && r.c === c && r.n === 1) return id; } for (const id of L) { const a = id + '_' + chcFile(f), r = chcFind(a); if (r && r.c === c) return a; } return `ch('${String(c.name).replace(/'/g, "''")}')`;
+}
+// yorum ve dizeler ayıklanmış kodda okunan adlar; ilk kez atamayla geçen ad kullanıcının değişkenidir
+function chcWords(src) {
+  src = src.replace(/%\{[\s\S]*?\n\s*%\}/g, ' ').split('\n').map(l => l.replace(/(^|[\s([{,;=+\-*/^&|~<>:])(?:'(?:[^'\n]|'')*'|"(?:[^"\n]|"")*")/g, "$1''").replace(/[%#].*$/, '')).join('\n'); const fi = src.search(/^\s*function\b/m), own = new Set(), out = new Set(); if (fi >= 0) src = src.slice(0, fi);
+  const lhs = new Set(); for (const m of src.matchAll(/(?:^|[;\n,])\s*\[([^\]=]*)\]\s*=(?!=)/g)) lhs.add(m.index); const re = /(?<![\w.'])[A-Za-z]\w*/g; let m; while ((m = re.exec(src))) { const w = m[0]; if (out.has(w) || own.has(w)) continue; const a = src.slice(m.index + w.length, m.index + w.length + 40), b = src.slice(Math.max(0, m.index - 200), m.index); if (/^\s*=(?!=)/.test(a) && /(^|[;\n,]|\bfor\s*\(?)\s*$/.test(b)) { const st = src.slice(m.index + w.length).split(/[;\n]/)[0]; if (new RegExp('\\b' + w + '\\b').test(st)) out.add(w); else own.add(w); } else if (/(^|[;\n])\s*\[[^\]=\n]*$/.test(b) && /^[^\][=\n]*\]\s*=(?!=)/.test(a)) own.add(w); else out.add(w); } return out;
+}
+const chcHash = d => { const u = new Uint32Array(d.buffer, d.byteOffset, d.length * 2); let h = 2166136261, k = 5381; for (let i = 0; i < u.length; i += 2) { h = Math.imul(h ^ u[i], 16777619); k = Math.imul(k, 33) ^ u[i + 1]; } return d.length + ':' + (h >>> 0).toString(36) + ':' + (k >>> 0).toString(36); };
+async function chcData(c) { await ensureLoaded(c); const d = new Float64Array(c.data); if (c.del) for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN; return d; }
+function chcTime(c, n) { const t = new Float64Array(n); for (let i = 0; i < n; i++) t[i] = c.t(i); return t; }
+// çalıştırılacak kodda geçen kanallar → [{n: ad, k: önbellek anahtarı, d: veri (işçide yoksa)}]
+async function chcGather(code, scripts, libs) {
+  CHC.note = ''; const fn = new Set((libs || []).map(l => String(l.name).replace(/^.*[\\/]/, '').replace(/\.m$/i, ''))), W = new Set(), done = new Set(), q = [code]; while (q.length) for (const w of chcWords(q.pop())) { W.add(w); if (scripts && scripts[w] != null && !done.has(w)) { done.add(w); q.push(scripts[w]); } }
+  if (CHC.w !== CODE.worker) { CHC.w = CODE.worker; CHC.sent = new Set(); CHC.bytes = 0; } const out = [], notes = [], chs = []; let clr = false;
+  for (const w of W) {
+    if (chcBusy(w) || fn.has(w) || (scripts && scripts[w] != null)) continue; let r = chcFind(w), kind = 'd'; if (!r) { const z = /^(.+)_(t|fs)$/.exec(w); if (z) { r = chcFind(z[1]); kind = z[2]; } } if (!r) continue;
+    if (r.amb) { notes.push(`“${w}” birden çok kanalı karşılıyor (${r.amb.slice(0, 3).map(c => c.name).join(', ')}${r.amb.length > 3 ? ' …' : ''}); tam adını yazın ya da soldan sürükleyin.`); continue; }
+    if (r.n > 1 && kind === 'd') notes.push(`“${w}” ${r.n} dosyada var; ${r.c.file ? r.c.file.name : 'türetilmiş kanal'} kullanılıyor. Diğeri için adını soldan sürükleyin.`); const c = r.c; if (!chs.includes(c)) chs.push(c); let d = await chcData(c); if (kind === 't') d = chcTime(c, d.length); else if (kind === 'fs') d = Float64Array.of(c.fs); const k = chcHash(d), e = {n: w, k}; if (!CHC.sent.has(k) || !CODE.worker) { if (CODE.worker && CHC.bytes + d.byteLength > 6e8 && CHC.sent.size) { clr = true; CHC.sent = new Set(); CHC.bytes = 0; for (const o of out) if (!o.d) o.need = true; } e.d = d; if (CODE.worker) { CHC.sent.add(k); CHC.bytes += d.byteLength; } } if (!e.d) e._c = [c, kind]; out.push(e);
+  }
+  for (const o of out) { if (o.need) { let d = await chcData(o._c[0]); if (o._c[1] === 't') d = chcTime(o._c[0], d.length); else if (o._c[1] === 'fs') d = Float64Array.of(o._c[0].fs); o.d = d; CHC.sent.add(o.k); CHC.bytes += d.byteLength; } delete o._c; delete o.need; } return {vars: out, clr, notes, chs};
+}
+// işçide (ve işçi yoksa ana iş parçacığında) çalışır: adları temel çalışma alanına koyar; kullanıcının değiştirdiği değişkene dokunmaz
+// a.fresh (betik / bölüm çalıştırma): önceki çalıştırmada değiştirilmiş kanal değişkeni kanaldan yeniden okunur; yoksa accX = accX*9.81 satırı her çalıştırmada üst üste uygulanırdı
+function chcApply(ML, it, a, cache) { const re = []; if (!a) return re; if (a.clr) cache.clear(); const own = it._chv || (it._chv = new Map()), late = it._chl = a.vars.length ? new Map() : null; for (const q of a.vars) { let m = cache.get(q.k); if (q.d) { m = new ML.M(q.d.length, 1, q.d); cache.set(q.k, m); } if (!m) continue; late.set(q.n, m); const cur = it.base.vars.get(q.n); if (cur === undefined || cur === own.get(q.n) || (a.fresh && own.has(q.n))) { if (cur !== undefined && cur !== own.get(q.n)) re.push(q.n); it.base.vars.set(q.n, m); own.set(q.n, m); } } if (re.length) it.out('Not: ' + re.join(', ') + ' kanaldan yeniden okundu (önceki çalıştırmada değişmişti).\n', 'warn'); return re; }
+// “tanımsız” hatası bir kanalı gösteriyorsa neden görünmediğini söyler
+function chcHint(msg, fn) { const m = /'([A-Za-z]\w*)' tanımsız/.exec(msg || ''); if (!m) return ''; const r = chcFind(m[1]); if (!r) return ''; return r.amb ? '' : `“${m[1]}” soldaki listede bir kanal; ${fn ? 'işlevlerin içinden görünmez. İşleve argüman olarak verin' : 'bu satırda okunamadı. Betikte doğrudan adıyla kullanın'} ya da ch('${r.c.name}') yazın.`; }
+/* --- sürükle-bırak ve menü --- */
+const chcText = list => list.map(chcName).join(', ');
+const chcDropT = e => { const t = e.target; return t && t.closest && t.closest('#codeEd,#codeCmd') && [...(e.dataTransfer.types || [])].includes('text/matview'); };
+function chcInsert(list) {   // imlecin olduğu yere yazar (menü; dokunmatik ekranda sürükleme yok)
+  codeBuildView(); switchView('code'); const ed = CHC.last && CHC.last.isConnected ? CHC.last : $('#codeEd'), t = chcText(list); ed.focus(); const s = ed.selectionStart, e2 = ed.selectionEnd; if (!document.execCommand || !document.execCommand('insertText', false, t)) { ed.setRangeText(t, s, e2, 'end'); ed.dispatchEvent(new Event('input', {bubbles: true})); }
+}
+window.addEventListener('focusin', e => { if (e.target && /^code(Ed|Cmd)$/.test(e.target.id)) CHC.last = e.target; });
 
 /* ===== Çalışma klasörü (MATLAB “Current Folder” benzeri) =====
    İki erişim yolu:
@@ -19933,7 +20001,7 @@ function ideCmdKey(e) {
   const H = CODE.hist, one = !v.includes('\n'); if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && (one || H[CODE.histI] === v)) { e.preventDefault(); e.stopImmediatePropagation(); const up = e.key === 'ArrowUp', pre = CODE.histP != null ? CODE.histP : v; CODE.histP = pre; let i = CODE.histI + (up ? -1 : 1); while (i >= 0 && i < H.length && !H[i].startsWith(pre)) i += up ? -1 : 1; if (i < 0) return; CODE.histI = Math.min(i, H.length); c.value = i >= H.length ? pre : H[i]; grow(); c.setSelectionRange(c.value.length, c.value.length); return; }
   if (e.key === 'Escape') { if (CODE.running && !IDE.pause) return; c.value = ''; c.rows = 1; } if (e.key.length === 1 || e.key === 'Backspace') { CODE.histP = null; CODE.histI = H.length; }
 }
-function ideCmdTab(c) { const a = c.selectionStart, m = /([A-Za-z_][\w.]*)$/.exec(c.value.slice(0, a)); if (!m) return; const p = m[1], out = [], add = (t, k) => { if (!out.some(x => x.t === t)) out.push({t, k}); }, dot = p.lastIndexOf('.'); if (dot > 0) { const b = p.slice(0, dot), f = p.slice(dot + 1); ideGetVar(b).then(v => { if (v && Array.isArray(v.f)) { for (const q of v.f) { const n = Array.isArray(q) ? q[0] : q; if (n.toLowerCase().startsWith(f.toLowerCase())) add(n, 'alan'); } ideCmdOffer(c, a - f.length, a, out); } }); return; } const lp = p.toLowerCase(); for (const v of CODE.ws) if (v.n.toLowerCase().startsWith(lp)) add(v.n, 'değişken'); for (const d of CODE.docs) { const n = d.name.replace(/\.m$/i, ''); if (n.toLowerCase().startsWith(lp)) add(n, 'dosya'); } for (const n of cedBuiltinNames()) if (n.toLowerCase().startsWith(lp)) add(n, 'işlev'); out.sort((x, y) => (x.k === 'değişken' ? 0 : 1) - (y.k === 'değişken' ? 0 : 1) || x.t.length - y.t.length || (x.t < y.t ? -1 : 1)); ideCmdOffer(c, a - p.length, a, out.slice(0, 60)); }
+function ideCmdTab(c) { const a = c.selectionStart, m = /([A-Za-z_][\w.]*)$/.exec(c.value.slice(0, a)); if (!m) return; const p = m[1], out = [], add = (t, k) => { if (!out.some(x => x.t === t)) out.push({t, k}); }, dot = p.lastIndexOf('.'); if (dot > 0) { const b = p.slice(0, dot), f = p.slice(dot + 1); ideGetVar(b).then(v => { if (v && Array.isArray(v.f)) { for (const q of v.f) { const n = Array.isArray(q) ? q[0] : q; if (n.toLowerCase().startsWith(f.toLowerCase())) add(n, 'alan'); } ideCmdOffer(c, a - f.length, a, out); } }); return; } const lp = p.toLowerCase(); for (const v of CODE.ws) if (v.n.toLowerCase().startsWith(lp)) add(v.n, 'değişken'); { let k = 0; for (const n of chcMap().keys()) if (n.toLowerCase().startsWith(lp) && !chcBusy(n)) { add(n, 'kanal'); if (++k > 200) break; } } for (const d of CODE.docs) { const n = d.name.replace(/\.m$/i, ''); if (n.toLowerCase().startsWith(lp)) add(n, 'dosya'); } for (const n of cedBuiltinNames()) if (n.toLowerCase().startsWith(lp)) add(n, 'işlev'); out.sort((x, y) => (/^(değişken|kanal)$/.test(x.k) ? 0 : 1) - (/^(değişken|kanal)$/.test(y.k) ? 0 : 1) || x.t.length - y.t.length || (x.t < y.t ? -1 : 1)); ideCmdOffer(c, a - p.length, a, out.slice(0, 60)); }
 function ideCmdOffer(c, s, e, items) { if (!items.length) return; if (items.length === 1) { c.setRangeText(items[0].t, s, e, 'end'); return; } let cp = items[0].t; for (const x of items) while (!x.t.startsWith(cp)) cp = cp.slice(0, -1); if (cp.length > e - s) { c.setRangeText(cp, s, e, 'end'); e = s + cp.length; } IDE.ac2 = {c, s, e, items, i: 0}; ideCmdAc(); }
 function ideCmdAc() { const A = IDE.ac2; let b = $('#cmdAc'); if (!b) { b = h('ul', {id: 'cmdAc', class: 'codeac cmdac'}); $('#codeCon').parentElement.append(b); b.addEventListener('pointerdown', e => e.preventDefault()); } b.replaceChildren(...A.items.map((it, k) => h('li', {class: k === A.i ? 'on' : '', onclick: () => { A.i = k; ideCmdPick(); }}, h('span', {class: 'acn'}, it.t), h('span', {class: 'ack'}, it.k)))); b.classList.remove('hidden'); b.children[A.i].scrollIntoView({block: 'nearest'}); }
 function ideCmdPick() { const A = IDE.ac2; ideCmdAcClose(); A.c.setRangeText(A.items[A.i].t, A.s, A.e, 'end'); A.c.focus(); }

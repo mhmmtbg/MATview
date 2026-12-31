@@ -24,7 +24,7 @@ Aynı sayfa, `android/` altındaki ince bir kabukla telefonda ve tablette çalı
 - Spektrum, spektrogram, Butterworth süzgeçler, MATLAB tarzı ifade satırı.
 - Akustik: OM-LSA gürültü azaltma (değişen gürültüyü izler), olay koruma (darbe / kopma / çarpma bastırılmaz), çıtırtı bastırma, konuşma ve olay bulucu (grafikte işaretler, ⇤ ⇥ gezinme), konuşma odaklı ön ayar, seviye dengeleme ve perdeyi koruyarak yavaşlatma; dinleme (ileri/geri sarma, duraklatma, konum çubuğu — çalan grafiğin altında da; Shift+←/→/Boşluk), tık/notch/HP/LP/spektral gürültü azaltma, WAV kaydı (dinleme için 16-bit normalize ya da kalibre 32-bit float — Pa değerleri korunur).
 - Dışa aktarma: PNG, SVG, CSV, MAT (v5), rapor (HTML / Word), oturum.
-- **Kod** görünümü: MATLAB alt kümesini (matris, hücre, yapı, işlev, döngüler, fft/butter/filtfilt/pwelch…) kurulum olmadan çalıştırır; `ch('kanal')` ile açık kanalları okur, `addch` ile sonuç ekler; `figure/subplot/plot` ile **Figür** görünümüne çizer. `.m` dosyaları açılır/kaydedilir. GUIDE arayüzleri (`.m` + `.fig`) **Arayüz** görünümünde çalışır.
+- **Kod** görünümü: MATLAB alt kümesini (matris, hücre, yapı, işlev, döngüler, fft/butter/filtfilt/pwelch…) kurulum olmadan çalıştırır; soldaki parametreleri adıyla tanır (`max(abs(ivme_X))`, `ivme_X_t` zaman, `ivme_X_fs` örnekleme frekansı; sürükleyip bırakınca ad yazılır), `ch('kanal')` ile de okur, `addch` ile sonuç ekler; `figure/subplot/plot` ile **Figür** görünümüne çizer. `.m` dosyaları açılır/kaydedilir. GUIDE arayüzleri (`.m` + `.fig`) **Arayüz** görünümünde çalışır.
 
 ## Telemetri: çerçeve tipleriyle binary çözme, canlı bağlantı, kamera
 

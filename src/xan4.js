@@ -52,6 +52,7 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.11', d: 'Soldaki parametreler kodda adıyla', items: ['Kod: soldaki listede açık olan parametreler betikte ve komut satırında adıyla doğrudan tanınır: max(abs(ivme_X)), plot(ivme_X_t, ivme_X). Adın sonuna _t eklenirse zaman ekseni (s), _fs eklenirse örnekleme frekansı gelir', 'Kod: parametreyi soldan tutup betiğe ya da komut satırına sürükleyince adı bırakılan yere yazılır; birden çok seçiliyse adlar virgülle yazılır. Sağ tık menüsünde “Adını koda yaz” da var (dokunmatik ekranda basılı tutun)', 'Kod: aynı ad birden çok dosyada varsa hangi dosyanın kullanıldığı yazılır; belirli dosya için ad_dosya biçimi kullanılır (sürükleyince kendiliğinden). Boşluk, Türkçe harf, / gibi karakterler alt çizgiye ya da karşılığına çevrilir', 'Kod: otomatik tamamlama kanal adlarını da önerir; kanal adları için “tanımsız” uyarısı verilmez. Kendi değişkeniniz aynı adlı kanaldan önceliklidir']},
   {v: '3.10', d: 'Yeni analizler, algılayıcı listesi, görev rehberi', items: [
     'Yorulma hasar spektrumu (Test sekmesi): sahada ölçülen titreşimi test profiliyle hasar açısından karşılaştırır, aynı hasarı istenen sürede veren PSD’yi hesaplar ve profil olarak kaydeder',
     'Zarf spektrumu (Analiz): rulman, dişli ve gevşeklik darbelerinin tekrar frekansı; bandı spektral basıklıkla kendisi bulur',

@@ -173,6 +173,7 @@ function clearTreeFilters() {
   renderChips(); renderTree();
 }
 function renderTree() {
+  CHC.map = null;
   const box = $('#tree'); const scs = {}; box.querySelectorAll('.tbody').forEach(x => scs[x.dataset.f] = x.scrollTop); box.replaceChildren(); S.rowOrder = []; S.treeIdx = new Map();
   const filtering = S.q || S.kinds.size || S.favOnly;
   const virt = [], files = allFiles(), multi = files.filter(f => !f.derived).length > 1;
@@ -355,7 +356,7 @@ function chRow(c, label, sub) {
 }
 function chsFromSel() { const out = []; for (const f of allFiles()) for (const c of f.channels) if (S.selCh.has(c.uid)) out.push(c); return out; }
 function updateSelInfo() { let a = ''; if (S.plot && S.plot.axes.length) { const i = S.plot.axes.indexOf(activeAxes()); a = ' · aktif: ' + (i + 1) + '. grafik'; } $('#selinfo').textContent = 'Seçili: ' + S.selCh.size + a; $('#btnSelMore').disabled = !S.selCh.size; }
-function dragStart(e, list) { e.dataTransfer.setData('text/matview', JSON.stringify(list.map(c => c.uid))); e.dataTransfer.effectAllowed = 'copy'; }
+function dragStart(e, list) { e.dataTransfer.setData('text/matview', JSON.stringify(list.map(c => c.uid))); if (S.view === 'code') e.dataTransfer.setData('text/plain', chcText(list)); e.dataTransfer.effectAllowed = 'copy'; }
 function chByUid(u) { for (const f of allFiles()) for (const c of f.channels) if (c.uid === u) return c; return null; }
 
 /* ---------- dosya işlemleri ---------- */

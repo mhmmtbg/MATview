@@ -180,7 +180,7 @@ function codeBuildView() {
   const tabs = h('div', {id: 'codeTabs', class: 'codetabs'});
   const gut = h('pre', {id: 'codeGut', class: 'codegut', 'aria-hidden': 'true'});
   const hl = h('pre', {id: 'codeHl', class: 'codehl', 'aria-hidden': 'true'});
-  const ed = h('textarea', {id: 'codeEd', class: 'codeed', spellcheck: 'false', wrap: 'off', autocomplete: 'off', autocapitalize: 'off', placeholder: "% MATLAB kodunuzu buraya yazın.  F5: çalıştır · Ctrl+Enter: bölüm (%%) · F9: seçim\n% ch('kanal_adı') açık kanalı alır, addch('ad', y, fs) sonucu ağaca ekler."});
+  const ed = h('textarea', {id: 'codeEd', class: 'codeed', spellcheck: 'false', wrap: 'off', autocomplete: 'off', autocapitalize: 'off', placeholder: "% MATLAB kodunuzu buraya yazın.  F5: çalıştır · Ctrl+Enter: bölüm (%%) · F9: seçim\n% Soldaki parametreyi adıyla kullanın ya da buraya sürükleyin (ad_t: zamanı, ad_fs: örnekleme frekansı). addch('ad', y, fs) sonucu listeye ekler."});
   const edwrap = h('div', {class: 'codewrap'}, gut, h('div', {class: 'codearea'}, hl, ed));
   const pos = h('div', {id: 'codePos', class: 'codepos'});
   const out = h('pre', {id: 'codeOut', class: 'codeout'});
@@ -306,6 +306,7 @@ const CODE_MAILBOX = 8 << 20;
 function codeWorkerSrc() {
   return __ML_SRC + ML_TREE_SRC + `
 ;(function(){
+  const chcApply = ${chcApply.toString()}, chCache = new Map();
   let it = null, cur = null, added = [], saved = [], pend = '', pendKind = 'o', total = 0, ctl = null, box = null, lastGuiVer = -1;
   const flush = () => { if (pend) { postMessage({t: 'out', s: pend, k: pendKind}); pend = ''; } };
   const out = (s, k) => { k = k || 'o'; if (k === 'clc') { flush(); postMessage({t: 'out', s: '', k: 'clc'}); return; } total += s.length; if (total > 3e6) { if (total - s.length <= 3e6) { pend += '\\n[Çıktı sınırı aşıldı; kalan çıktı gösterilmeyecek]\\n'; } return; } if (k !== pendKind) { flush(); pendKind = k; } pend += s; if (pend.length > 20000) flush(); };
@@ -408,7 +409,7 @@ function codeWorkerSrc() {
     cur = d; added = []; saved = []; total = 0; pend = ''; pendKind = 'o';
     const ctx = mkCtx();
     if (!it) it = new MLAB.Interp({out, ctx}); else { it.ctx = ctx; it.out = out; }
-    it.folder = d.folder || null;
+    it.folder = d.folder || null; chcApply(MLAB, it, d.chv, chCache);
     it.stop = false; it.deadline = Date.now() + (d.timeout || 600000); it.figs = it.figs || new Map(); it.curFile = d.label; dSetup(d);
     let err = null;
     try {
@@ -450,7 +451,7 @@ async function codeFinish(m) {
   if (m.err && m.err.id === 'MATLAB:interrupted' && /Hata ayıklama durduruldu/.test(m.err.msg)) { codeOut('Hata ayıklama bitirildi.\n', 'warn'); m.err = null; }
   if (m.err) {
     const e = m.err, fileTxt = e.file ? e.file + (e.fn && e.file.replace(/\.m$/i, '') !== e.fn ? ' › ' + e.fn : '') : (run && run.label) || '';
-    codeOut(`Hata${fileTxt ? ' — ' + fileTxt : ''}${e.line ? ' (satır ' + e.line + ')' : ''}: ${e.msg}\n`, 'err');
+    codeOut(`Hata${fileTxt ? ' — ' + fileTxt : ''}${e.line ? ' (satır ' + e.line + ')' : ''}: ${e.msg}\n`, 'err'); { const q = chcHint(e.msg, e.fn && e.fn + '.m' !== e.file); if (q) codeOut('İpucu: ' + q + '\n', 'warn'); }
     if (e.line && run && run.label !== '>>') { const di = e.file ? CODE.docs.findIndex(d => d.name.toLowerCase() === e.file.toLowerCase()) : run.docIdx; if (di >= 0) { codeGotoLine(di, e.line); if (typeof LINT !== 'undefined') { LINT.run = {text: $('#codeEd').value, msg: 'Çalışma hatası: ' + e.msg}; lintRun(); } } }
   } else { CODE.errLine = 0; if (codeDoc()) codeDoc().errLine = 0; codeRefreshEd(); }
   CODE.ws = m.ws || []; codeRenderWs();
@@ -514,7 +515,7 @@ async function codeGather(src) {
     const f = S.files.find(x => x.mat && x.name.toLowerCase() === lowM);
     if (f) { try { const trees = await matTrees(f.mat, f.name); CODE.matFiles.set(lowM, trees); mats[lit] = trees; } catch (_) {} continue; }
     if (/\.mat$/.test(low)) continue;
-    if (chans[lit]) continue; let c = null; try { c = resolveChannel(lit); } catch (_) { continue; }
+    if (chans[lit]) continue; let c = null; try { c = resolveChannel(lit); } catch (_) { const r = chcFind(lit); if (!r || !r.c) continue; c = r.c; }
     await ensureLoaded(c); const d = new Float64Array(c.data); if (c.del) for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN;
     let time = null; if (c.g || (c.offRef || (c.file && c.file.offRef) || {}).s) { time = new Float64Array(d.length); for (let i = 0; i < d.length; i++) time[i] = c.t(i); }
     chans[lit] = {data: d, fs: c.fs, time}; srcFor.push(c);
@@ -549,9 +550,9 @@ async function codeRunText(code, lineOff, label, what, docIdx, asFunc) {
   const libs = [], scripts = {}; let allSrc = code;
   CODE.docs.forEach((x, i) => { if (i === docIdx && what === 'betik') return; const nm = x.name.replace(/\.m$/i, ''); if (codeIsFuncFile(x.text)) { libs.push({name: x.src && /[\\/]\+\w+[\\/][^\\/]*$/.test(x.src.where || '') ? x.src.where : x.name, text: x.text}); allSrc += '\n' + x.text; } else if (/^[A-Za-z]\w*$/.test(nm)) { scripts[nm] = x.text; if (new RegExp('\\b' + nm + '\\b').test(code)) allSrc += '\n' + x.text; } });
   if (typeof wspCodeLibs === 'function') { try { allSrc = await wspCodeLibs(allSrc, libs, scripts, docIdx); } catch (e) { codeOut('Klasördeki işlevler okunamadı: ' + e.message + '\n', 'warn'); } }
-  let g; try { g = await codeGather(allSrc); } catch (e) { codeOut('Hata: ' + e.message + '\n', 'err'); codeRunUI(false); return; }
-  CODE.srcFor = g.srcFor; CODE.figsTouched = /\b(plot3?|figure|subplot|semilog[xy]|loglog|barh?|hist(ogram2?|fit)?|stem3?|scatter3?|nexttile|surfc?|meshc?|contourf?3?|imagesc|imshow|image|pcolor|pie|polarplot|f?quiver3?|fplot|fsurf|area|errorbar|stairs|fill|patch|boxplot|boxchart|heatmap|bode|nyquist|step|impulse|margin|rlocus|pzmap|zplane|freqz|spectrogram|cwt|lsim|ecdf|ksdensity|line|text|waterfall|sphere|cylinder|compass|gca|gcf|pwelch|periodogram)\b/.test(allSrc);
-  const msg = {t: 'run', id: ++CODE.runId, code, lineOff, label, docIdx: docIdx == null ? -1 : docIdx, libs, scripts, chans: g.chans, names: g.names, mats: g.mats, figs: Object.fromEntries(CODE.figFiles), timeout: 3600000, dbg: {bps: typeof ideBpsObj === 'function' ? ideBpsObj() : {}, onErr: typeof IDE !== 'undefined' && IDE.onErr, step: typeof IDE !== 'undefined' && IDE.step}, prof: typeof IDE !== 'undefined' && IDE.prof, folder: typeof wspFolderInfo === 'function' ? wspFolderInfo() : null};
+  codeEnsureWorker(); let g, chv; try { g = await codeGather(allSrc); chv = await chcGather(code, scripts, libs); for (const n of chv.notes) codeOut('Not: ' + n + '\n', 'warn'); } catch (e) { codeOut('Hata: ' + e.message + '\n', 'err'); codeRunUI(false); return; }
+  CODE.srcFor = g.srcFor.concat(chv.chs.filter(c => !g.srcFor.includes(c))); CODE.figsTouched = /\b(plot3?|figure|subplot|semilog[xy]|loglog|barh?|hist(ogram2?|fit)?|stem3?|scatter3?|nexttile|surfc?|meshc?|contourf?3?|imagesc|imshow|image|pcolor|pie|polarplot|f?quiver3?|fplot|fsurf|area|errorbar|stairs|fill|patch|boxplot|boxchart|heatmap|bode|nyquist|step|impulse|margin|rlocus|pzmap|zplane|freqz|spectrogram|cwt|lsim|ecdf|ksdensity|line|text|waterfall|sphere|cylinder|compass|gca|gcf|pwelch|periodogram)\b/.test(allSrc);
+  const msg = {t: 'run', id: ++CODE.runId, code, lineOff, label, docIdx: docIdx == null ? -1 : docIdx, libs, scripts, chv: {vars: chv.vars, clr: chv.clr, fresh: label !== '>>'}, chans: g.chans, names: g.names, mats: g.mats, figs: Object.fromEntries(CODE.figFiles), timeout: 3600000, dbg: {bps: typeof ideBpsObj === 'function' ? ideBpsObj() : {}, onErr: typeof IDE !== 'undefined' && IDE.onErr, step: typeof IDE !== 'undefined' && IDE.step}, prof: typeof IDE !== 'undefined' && IDE.prof, folder: typeof wspFolderInfo === 'function' ? wspFolderInfo() : null};
   if (codeEnsureWorker() && typeof wspPushFiles === 'function') { try { await wspPushFiles(allSrc); } catch (_) {} }
   if (typeof IDE !== 'undefined') IDE.step = IDE.prof = false;
   if (codeEnsureWorker()) { CODE.pendingRun = msg; CODE.worker.postMessage(msg); } else { CODE.pendingRun = msg; codeRunMain(msg); }
@@ -564,6 +565,7 @@ async function codeRunMain(msg) {
     loadMat: n => { const m = msg.mats[n]; if (!m) return null; const o = Object.create(null); for (const t of m) { const v = T.mlFromTree(t); if (v != null) o[t.name] = v; } return o; },
     saveMat: (n, vars) => { const sk = [], trees = []; for (const k in vars) { const t = T.mlToTree(vars[k], sk, k); if (t) { t.name = k; trees.push(t); } } saved.push({name: n, trees, skipped: sk}); }};
   if (!CODE.mainIt) CODE.mainIt = new ML.Interp({out: (s, k) => codeOut(s, k === 'e' ? 'err' : k), ctx}); const it = CODE.mainIt; it.ctx = ctx; it.folder = msg.folder || null; it.stop = false; it.deadline = Date.now() + 60000; it.figs = it.figs || new Map();
+  chcApply(ML, it, msg.chv, new Map());
   try { for (const lib of msg.libs) it.loadFile(lib.text, lib.name); it.run(msg.code); } catch (e) { if (e instanceof ML.MLError) { const ln = e.mline || it.cur || 0; err = {msg: e.message, file: e.mfile || '', fn: e.mfn || '', line: e.mfile ? ln : (ln ? ln + msg.lineOff : 0)}; } else err = {msg: 'İç hata: ' + e.message, line: 0}; }
   const ws = []; for (const [k, v] of it.base.vars) { const sz = ML.sizeOf(v); let val = ''; if (v instanceof ML.M && v.re.length === 1) val = ML.fmtScalar(v, 0); else if (v instanceof ML.M && v.t === 'c') val = "'" + ML.toStr(v).slice(0, 60) + "'"; ws.push({n: k, sz: sz.join('×'), cls: ML.classOf(v), val}); } ws.sort((a, b) => a.n < b.n ? -1 : 1);
   const figs = []; for (const [, f] of it.figs) figs.push(ML.figSnap(f));

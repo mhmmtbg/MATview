@@ -331,6 +331,8 @@
       this.ticT = Date.now(); this.stop = false; this.fig = null; this.lastErrorLine = 0; this.builtins = ML.builtins || {};
     }
     tokenOf(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; let t = sc.tok.get(name); if (!t) { t = sc.id * 100000 + sc.tok.size + 1; sc.tok.set(name, t); } return t; }
+    // açık kanal (chcode.js): clear ile silinmiş ad yeniden okununca kanaldan gelir
+    chRestore(sc, n) { if (sc !== this.base || this.funcs.has(n)) return false; const m = this._chl.get(n); if (!m) return false; sc.vars.set(n, m); if (this._chv) this._chv.set(n, m); return true; }
     getVar(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; if (sc.globals && sc.globals.has(name)) return this.globalVars.get(name); return sc.vars.get(name); }
     hasVar(sc, name) { while (sc.shared && sc.shared.has(name)) sc = sc.parent; return sc.globals && sc.globals.has(name) ? this.globalVars.has(name) : sc.vars.has(name); }
     setVar(sc, name, v) {
@@ -577,7 +579,7 @@
         case 'paren': { if (nargout > 1 && (node.a.t === 'call' || node.a.t === 'id')) return this.evalMulti(node.a, sc, nargout); return [this.eval(node.a, sc)]; }   // [~,i] = (find(...)): MATLAB gibi çok çıktı geçer
         case 'id': {
           const n = node.n;
-          if (this.hasVar(sc, n)) return [this.getVar(sc, n)];
+          if (this.hasVar(sc, n) || (this._chl && this.chRestore(sc, n))) return [this.getVar(sc, n)];
           return this.callNamed(n, [], nargout, node.line, sc, stmt);
         }
         case 'colon': return [str(':')];
@@ -665,7 +667,7 @@
       if (f.t === 'field' && f.a.t === 'id' && f.a.n === 'containers' && f.name === 'Map' && !this.hasVar(sc, 'containers')) return [ML.mapNew(this, this.evalArgs(node.args, sc))];
       if (f.t === 'id') {
         const n = f.n;
-        if (this.hasVar(sc, n)) {
+        if (this.hasVar(sc, n) || (this._chl && this.chRestore(sc, n))) {
           const base = this.getVar(sc, n); return this.indexValue(base, node.args, sc, nargout, node.line);
         }
         // işlev çağrısı
