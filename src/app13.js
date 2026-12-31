@@ -306,6 +306,7 @@ const CODE_MAILBOX = 8 << 20;
 function codeWorkerSrc() {
   return __ML_SRC + ML_TREE_SRC + `
 ;(function(){
+  ${smVarsOf.toString()}
   const chcApply = ${chcApply.toString()}, chCache = new Map();
   let it = null, cur = null, added = [], saved = [], pend = '', pendKind = 'o', total = 0, ctl = null, box = null, lastGuiVer = -1;
   const flush = () => { if (pend) { postMessage({t: 'out', s: pend, k: pendKind}); pend = ''; } };
@@ -396,6 +397,7 @@ function codeWorkerSrc() {
     if (d.t === 'init') { if (d.ctl) { ctl = new Int32Array(d.ctl); box = new Uint8Array(d.box); } return; }
     if (d.t === 'reset') { it = null; lastGuiVer = -1; postMessage({t: 'ws', ws: []}); postMessage({t: 'gui', figs: []}); return; }
     if (d.t === 'setvars') { if (!it) it = new MLAB.Interp({out, ctx: {}}); let n = 0; for (const t of d.trees) { const v = mlFromTree(t); if (v != null) { it.setVar(it.base, t.name, v); n++; } } postMessage({t: 'ws', ws: wsList(), msg: n + ' değişken yüklendi (' + d.file + ')' + (d.trees.length > n ? '; ' + (d.trees.length - n) + ' desteklenmeyen değişken atlandı' : '')}); return; }
+    if (d.t === 'simvars') { postMessage({t: 'simvars', id: d.id, vars: it ? smVarsOf(it) : []}); return; }
     if (d.t === 'getvar') { if (!it) { postMessage({t: 'var', id: d.id, v: {err: 'Çalışma alanı boş', expr: d.expr}}); return; } postMessage({t: 'var', id: d.id, v: getVarMsg(d.expr, it.base)}); return; }
     if (d.t === 'vfs') { if (!it) it = new MLAB.Interp({out, ctx: {}}); MLAB.vfsAdd(it, d.name, new Uint8Array(d.buf)); return; }
     if (d.t === 'cb') {   // arayüz olayı
@@ -434,6 +436,7 @@ function codeEnsureWorker() {
 }
 function codeOnMsg(m) {
   if (m.t === 'out') { codeOut(m.s, m.k === 'e' ? 'err' : m.k); return; }
+  if (m.t === 'simvars') { if (SMU.vcb) SMU.vcb(m); return; }
   if (m.t === 'ws') { CODE.ws = m.ws || []; codeRenderWs(); if (m.msg) codeOut(m.msg + '\n', 'warn'); return; }
   if (m.t === 'gui') { guiUpdate(m.figs || []); return; }
   if (m.t === 'note') { guiNote(m.kind, m.payload); return; }

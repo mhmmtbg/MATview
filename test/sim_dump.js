@@ -1,0 +1,3 @@
+// val_sim.py için: stdin'den [{blocks..}] tek blok tanımları, girişler dizi olarak; çıktılar JSON
+const {B, M, sim} = require('./t_sim.js'); const L = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify(L.map(q => { try { const src = q.u.map((u, i) => B('FromWorkspace', 'u' + i, {VariableName: '[' + q.t.map((t, k) => t + ' ' + u[k]).join(';') + ']', Interpolate: q.hold ? 'off' : 'on'})), b = B(q.type, 'b', q.p), o = B('Outport', 'y'); const r = sim(M([...src, b, o], [...src.map((s, i) => [s, 1, b, i + 1]), [b, 1, o, 1]], q.cfg)); return {t: Array.from(r.t), y: r.out.map(z => Array.from(z.y))}; } catch (e) { return {err: e.message}; } })));

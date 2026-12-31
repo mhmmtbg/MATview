@@ -362,6 +362,7 @@ function chByUid(u) { for (const f of allFiles()) for (const c of f.channels) if
 /* ---------- dosya işlemleri ---------- */
 async function openFiles(files) {
   files = [...files];
+  { const sm = files.filter(f => /\.(slx|mdl|mvsim)$/i.test(f.name)); if (sm.length) { const ms = files.filter(f => /\.m$/i.test(f.name)); files = files.filter(f => !sm.includes(f) && !ms.includes(f)); await smOpenFiles(sm, ms); if (!files.length) return; } }
   { // Telemetri: çerçeve tipli binary, çerçeve çözücü ayar JSON'u, kamera videosu
     const mp4 = files.filter(f => /\.mp4$/i.test(f.name)); if (mp4.length) { mp4.forEach(camAddFile); files = files.filter(f => !mp4.includes(f)); }
     const vids = files.filter(f => /\.(h264|264)$/i.test(f.name)); if (vids.length && typeof tlmPlayVideo === 'function') { tlmPlayVideo(vids[0]); files = files.filter(f => !vids.includes(f)); }
@@ -557,8 +558,8 @@ function setMode(m) {
 function switchView(v) {
   if (v === 'spec') specStyleSync();
   S.view = v; for (const b of $('#viewtabs').children) b.classList.toggle('on', b.dataset.v === v);
-  for (const id of ['time', 'spec', 'sgram', 'xy', 'code', 'fig', 'gui', 'tlm']) $('#v-' + id).classList.toggle('hidden', id !== v);
-  $('#toolbar').style.display = (v === 'sgram' || v === 'code' || v === 'fig' || v === 'gui' || v === 'tlm') ? 'none' : '';
-  document.body.classList.toggle('tlm-on', v === 'tlm'); if (v === 'tlm' && typeof tlmShown === 'function') tlmShown();
-  S.plot.resize(); S.specPlot.resize(); S.specView.resize(); if (S.xyPlot) S.xyPlot.resize(); if (v === 'fig' && typeof figShown === 'function') figShown(); if (v === 'code' && typeof codeShown === 'function') codeShown(); if (v === 'gui' && typeof guiShown === 'function') guiShown(); if (typeof syncWelcome === 'function') syncWelcome(); updateStats(); actBar();
+  for (const id of ['time', 'spec', 'sgram', 'xy', 'code', 'fig', 'gui', 'tlm', 'model']) $('#v-' + id).classList.toggle('hidden', id !== v);
+  $('#toolbar').style.display = (v === 'sgram' || v === 'code' || v === 'fig' || v === 'gui' || v === 'tlm' || v === 'model') ? 'none' : '';
+  document.body.classList.toggle('model-on', v === 'model'); document.body.classList.toggle('tlm-on', v === 'tlm'); if (v === 'tlm' && typeof tlmShown === 'function') tlmShown();
+  S.plot.resize(); S.specPlot.resize(); S.specView.resize(); if (S.xyPlot) S.xyPlot.resize(); if (v === 'fig' && typeof figShown === 'function') figShown(); if (v === 'code' && typeof codeShown === 'function') codeShown(); if (v === 'gui' && typeof guiShown === 'function') guiShown(); if (v === 'model') smShown(); if (typeof syncWelcome === 'function') syncWelcome(); updateStats(); actBar();
 }

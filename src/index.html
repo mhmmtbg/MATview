@@ -42,7 +42,7 @@
         <button id="btnHelp" data-ic="help">Yardım</button>
       </div></div>
     <button id="btnTheme" data-ic="theme" title="Açık/koyu tema" aria-label="Tema"></button>
-    <input type="file" id="fileIn" accept=".m,.fig,.mat,.unv,.uff,.csv,.tsv,.txt,.xlsx,.wav,.tdms,.mf4,.mdf,.dxd,.dxz,.d7d,.bin,.binary,.cnv,.dat,.raw,.json,.h264,.264,.mp4" multiple hidden>
+    <input type="file" id="fileIn" accept=".m,.fig,.slx,.mdl,.mvsim,.mat,.unv,.uff,.csv,.tsv,.txt,.xlsx,.wav,.tdms,.mf4,.mdf,.dxd,.dxz,.d7d,.bin,.binary,.cnv,.dat,.raw,.json,.h264,.264,.mp4" multiple hidden>
   </header>
   <aside id="left">
     <div class="lptabs" id="lptabs" role="tablist"><button data-lp="data" class="on noic" role="tab" title="Açık dosyalar, kanallar ve değişkenler">Veri</button><button data-lp="folder" class="noic" role="tab" title="Çalışma klasörü: .mat, binary ve .m dosyalarına buradan erişin (Ctrl+Shift+O)">Klasör</button></div>
@@ -63,7 +63,7 @@
   </aside>
   <main id="center">
     <div id="viewbar">
-      <div class="seg" id="viewtabs"><button data-v="time" class="on">Zaman</button><button data-v="spec">Spektrum</button><button data-v="sgram">Spektrogram</button><button data-v="xy" class="hidden" title="Zamandan bağımsız (özellik / regresyon) veri">Dağılım</button><button data-v="code" title="MATLAB alt kümesi kod çalıştırma (F5)">Kod</button><button data-v="fig" class="hidden" title="Kodun çizdiği figürler (plot / subplot)">Figür</button><button data-v="gui" class="hidden" title="Kodun açtığı arayüz (GUIDE / uicontrol)">Arayüz</button><button data-v="tlm" title="Telemetri: çerçeve tipli binary çözme, dosyadan canlı oynatma, kamera videosu">Telemetri</button></div>
+      <div class="seg" id="viewtabs"><button data-v="time" class="on">Zaman</button><button data-v="spec">Spektrum</button><button data-v="sgram">Spektrogram</button><button data-v="xy" class="hidden" title="Zamandan bağımsız (özellik / regresyon) veri">Dağılım</button><button data-v="code" title="MATLAB alt kümesi kod çalıştırma (F5)">Kod</button><button data-v="fig" class="hidden" title="Kodun çizdiği figürler (plot / subplot)">Figür</button><button data-v="gui" class="hidden" title="Kodun açtığı arayüz (GUIDE / uicontrol)">Arayüz</button><button data-v="tlm" title="Telemetri: çerçeve tipli binary çözme, dosyadan canlı oynatma, kamera videosu">Telemetri</button><button data-v="model" title="Blok diyagramı: model kurma, simülasyon, C kodu, .slx / .mdl açma">Model</button></div>
       <div class="spacer"></div>
       <span id="hoverinfo" class="muted"></span>
       <button id="btnOut" data-ic="share" aria-haspopup="menu" title="Açık görünümü dışa aktar: rapora ekle, PNG ya da SVG olarak kaydet">Dışa aktar ▾</button>
@@ -78,6 +78,7 @@
       <div class="view hidden" id="v-fig"></div>
       <div class="view hidden guiview" id="v-gui"></div>
       <div class="view hidden" id="v-tlm"></div>
+      <div class="view hidden" id="v-model"></div>
       <div id="welcome" class="hidden"><div class="wbox"><h2>MATView</h2><p class="muted">Başlamak için bir veri dosyası açın ya da pencereye sürükleyip bırakın.</p>
         <div class="wcards"><button id="wMat" data-ic="file" class="wcard"><b>MAT dosyası</b><span>MATLAB v5 / v7.3</span></button><button id="wUnv" data-ic="unv" class="wcard"><b>UNV / UFF</b><span>Spektrum kayıtları (58)</span></button><button id="wDaq" data-ic="vib" class="wcard"><b>Ölçüm kaydı</b><span>Dewesoft .dxd · NI TDMS · MDF4</span></button><button id="wTab" data-ic="table" class="wcard"><b>CSV / Excel</b><span>Zaman serisi veya özellik verisi</span></button><button id="wTlm" data-ic="bin" class="wcard"><b>Telemetri binary</b><span>Çerçeve tipleri, canlı oynatma, kamera</span></button><button id="wCode" data-ic="file" class="wcard"><b>MATLAB kodu</b><span>.m betik yaz / aç, çalıştır</span></button></div>
         <div class="wtask"><span class="muted">Göreve göre başla:</span><span id="wTask"></span><button id="wDemo" type="button" class="noic">Örnek kaydı aç</button></div>

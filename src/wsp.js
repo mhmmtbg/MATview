@@ -4,7 +4,7 @@
    - path:   MATView.exe ile açıldığında yazılan yoldan (C:\Veri, \\sunucu\paylaşım) okuma. Tarayıcı yerel dosya yazamadığı için salt okunur. */
 const WSP = {mode: null, stack: [], path: '', items: [], sel: -1, filter: 'all', q: '', pane: 'data', canPath: null, writeOk: false, needPerm: null, loading: false, textCache: new Map(), matCache: new Map(), pushed: new Map(), pushedW: null, recent: []};
 const WSP_TYPES = [
-  [/\.m$/i, 'm', 'M', 'code'], [/\.mat$/i, 'mat', 'MAT', 'data'], [/\.fig$/i, 'fig', 'FIG', 'code'], [/\.(bin|dat|raw|tlm)$/i, 'bin', 'BIN', 'data'],
+  [/\.m$/i, 'm', 'M', 'code'], [/\.mat$/i, 'mat', 'MAT', 'data'], [/\.fig$/i, 'fig', 'FIG', 'code'], [/\.(slx|mdl|mvsim)$/i, 'slx', 'SLX', 'code'], [/\.(bin|dat|raw|tlm)$/i, 'bin', 'BIN', 'data'],
   [/\.xlsx$/i, 'xls', 'XLS', 'data'], [/\.(csv|tsv|txt)$/i, 'tab', 'TXT', 'data'], [/\.(unv|uff)$/i, 'unv', 'UNV', 'data'], [/\.tdms$/i, 'tdms', 'TDMS', 'data'],
   [/\.(mf4|mdf)$/i, 'mdf', 'MDF', 'data'], [/\.(dxd|dxz|d7d)$/i, 'dxd', 'DXD', 'data'], [/\.wav$/i, 'wav', 'WAV', 'data']];
 const wspType = name => { for (const t of WSP_TYPES) if (t[0].test(name)) return {k: t[1], lb: t[2], grp: t[3]}; return {k: 'other', lb: '', grp: 'other'}; };
