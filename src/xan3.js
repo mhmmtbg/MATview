@@ -2,7 +2,7 @@
 let _sh = null;
 async function shockRun() {
   const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin (ivme kanalı)');
-  await busy('Şok darbesi analiz ediliyor…', async () => {
+  await busy('Şok darbesi analiz ediliyor…', async prog => { prog.n(2);
     const ch = tr.ch; await ensureLoaded(ch); const [a0, b0] = specRange(tr, ax, sv('shScope')), n = b0 - a0; if (n < 64) throw new Error('Aralık çok kısa'); const AS = anaSeg(ch, a0, b0), fs = AS.fs, d = AS.x, N = d.length, tAt = i => AS.t0 + i / fs; if (AS.squeezed) throw new Error('Aralıkta çok uzun boşluk var; darbeye yakınlaştırın'); anaWarn([[tr.label, AS]]);
     // taban çizgisi: aralığın ilk %10'u (darbe öncesi) medyanı
     const pre = Array.from(d.subarray(0, Math.max(8, Math.floor(N * 0.1)))).sort((x, y) => x - y), base = pre[pre.length >> 1], x = Float64Array.from(d, v => v - base);

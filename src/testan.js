@@ -1,5 +1,5 @@
 /* ===== Faz 2: Test sekmesi — faz tablosu (B1), şartname uygunluk + şablonlar (B2), hesap kaydı (A2) ===== */
-const APP_VER = '3.12';
+const APP_VER = '3.13';
 function logOp(op, detail) { (S.methodLog = S.methodLog || []).push(Object.assign({t: Date.now(), op}, detail || {})); }
 
 /* ---------- Faz tablosu (düzenlenebilir) ---------- */
@@ -54,9 +54,9 @@ async function complianceRun() {
   await busy('Şartname uygunluk hesaplanıyor…', async prog => {
     const f1 = prof.pts[0][0], f2 = prof.pts[prof.pts.length - 1][0], dfReq = f1 <= 25 ? t.dfL : t.dfH, phases = (S.levels && trs.some(x => x.ch === S.levels.ch)) ? S.levels.segs.map(s => ({level: s.level, a: S.levels.a + s.i0, b: S.levels.a + s.i1, name: lvTxt(s.level) + ' (' + s.t0.toFixed(0) + '–' + s.t1.toFixed(0) + ' s)'})) : null;
     const W_ = [], lvl0 = num('cpLevel') || 0, results = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Şartname uygunluk — ' + prof.name}); sa.ylabel = 'PSD (' + (trs[0].ch.unit || 'g') + '²/Hz)'; sa.xlabel = 'Frekans (Hz)'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
-    const list = phases || [{level: lvl0, a: null, b: null, name: lvl0 ? lvTxt(lvl0) : 'seviye 0 dB'}], groups = mode === 'avg' ? [trs] : trs.map(x => [x]); let step = 0; const tot = list.length * groups.length;
+    const list = phases || [{level: lvl0, a: null, b: null, name: lvl0 ? lvTxt(lvl0) : 'seviye 0 dB'}], groups = mode === 'avg' ? [trs] : trs.map(x => [x]); const tot = list.length * groups.reduce((s, g) => s + g.length, 0); let step = 0; prog.n(2 * tot);
     for (const ph of list) for (const gr of groups) {
-      const spec = []; let fs = 0, poor = false; for (const tr of gr) { const ch = tr.ch; await ensureLoaded(ch); let a, b; if (ph.a != null && ch === S.levels.ch) { a = ph.a; b = ph.b; } else [a, b] = specRange(tr, ax, sv('cpScope'));
+      const spec = []; let fs = 0, poor = false; for (const tr of gr) { prog.at(2 * step++); const ch = tr.ch; await ensureLoaded(ch); let a, b; if (ph.a != null && ch === S.levels.ch) { a = ph.a; b = ph.b; } else [a, b] = specRange(tr, ax, sv('cpScope'));
         const sg = anaSeg(ch, a, b), seg = sg.x; fs = sg.fs; if (seg.length < 512) { toast('Aralık çok kısa: ' + tr.label); continue; } const nfft = Math.min(DSP.nextPow2(Math.ceil(fs / dfReq)), DSP.nextPow2(seg.length)); spec.push(await DSPW.run('welch', [seg, fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}])); const rr = spec[spec.length - 1]; if (anaPoor(sg, rr)) poor = true; W_.push([tr.label, sg, rr]); }
       if (!spec.length) continue; const r0 = spec[0]; let y = r0.y; if (spec.length > 1) { y = new Float64Array(r0.y.length); for (const s of spec) for (let i = 0; i < y.length; i++) y[i] += s.y[i] / spec.length; }
       const sc = Math.pow(10, ph.level / 10), fa = [], dev = [], me = [], ta = []; let sm = 0, st = 0, n = 0;
@@ -67,7 +67,7 @@ async function complianceRun() {
       const col = gr[0].color; sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(me), label: name + ' · ' + ph.name, color: col, width: 1.2, visible: true, raw: Float64Array.from(me), scale: 'psd', df: r0.df, srcKind: gr[0].ch.kind});
       if (gr === groups[0]) { const tg = {kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ta), label: 'Hedef ' + ph.name, color: '#222', width: 2, visible: true, profileId: prof.id}; const up = fa.map((f, i) => ta[i] * Math.pow(10, cpTolAt(t, f)[1] / 10)), lo = fa.map((f, i) => ta[i] / Math.pow(10, cpTolAt(t, f)[0] / 10));
         sa.traces.push(tg, {kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(up), label: 'Üst tolerans', color: '#c0392b', width: 1, dash: [5, 4], visible: true, noLegend: true, profileId: prof.id}, {kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(lo), label: 'Alt tolerans', color: '#c0392b', width: 1, dash: [5, 4], visible: true, noLegend: true, profileId: prof.id}); }
-      prog(++step / tot); await sleep(0);
+      await sleep(0);
     }
     if (!results.length) { P.removeAxes(sa); return toast('Hesaplanacak veri bulunamadı'); }
     anaWarn(W_); S.compliance = {t, prof, results, when: Date.now()}; logOp('compliance', {tpl: t.name, prof: prof.name, n: results.length, pass: results.filter(r => r.ok).length, short: results.filter(r => r.verdict === 'YETERSİZ VERİ').length, why: [...new Set(results.map(r => r.why).filter(Boolean))].slice(0, 5).join(' | '), df: results[0].df, dof: results[0].dof}); P.fitAll(); switchView('spec'); cpShow();

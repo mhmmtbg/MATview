@@ -99,5 +99,9 @@ T('chars','a=\'abc\'; disp(a(end:-1:1)); disp(a+1); disp([a;\'def\'])','cba 98 9
 T('double quote esc','disp("a""b"); disp(\'it\'\'s\')','a"b it\'s');
 T('bool ops','disp(xor(true,false)); disp(any([0 0 1])); disp(all([1 1 0]))','1 1 0');
 T('isa','disp(isa(5,"numeric")); disp(isa(int8(5),"integer")); disp(isa(5,"float"))','1 1 1');
+// yapı dizisi elemanları birbirini etkilemez
+T('yapı repmat',"p=struct('x',1); a=repmat(p,1,3); b=[p p]; c=a([1 1]); a(1).x=5; b(2).x=6; c(1).x=7; disp([a.x b.x c.x p.x])",'5 1 1 1 6 7 1 1');
+T('yapı iç içe',"p.q.r=1; a=[p p]; a(1).q.r=9; d=a; d(2).q.r=4; e(2)=a(1); a(1).q.r=2; disp([a(1).q.r a(2).q.r d(1).q.r d(2).q.r e(2).q.r p.q.r])",'2 1 9 4 9 1');
+T('yapı devrik',"p=struct('x',{1,2,3}); q=fliplr(p); r=p'; q(1).x=8; r(1).x=5; disp([size(r) size(reshape(p,3,1)) p.x q.x r.x])",'3 1 3 1 1 2 3 8 2 1 5 2 3');
 module.exports.done();
 }

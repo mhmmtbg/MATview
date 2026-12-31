@@ -441,7 +441,7 @@ const DEFAULTS = {Tpkt: 0.010, baseFs: 200};
 const DEV_RE = /^([A-Za-z0-9]+?)_([a-z]{2,8})_?(\d+)_(\d+)_(.+)$/;   // <önek>_<cihaz><a>_<b>_<ad> (cihaz başına paket sayacı <..>_cnt)
 
 async function importFile(file, onProgress) {
-  const mat = await MAT.open(file);
+  const mat = await MAT.open(file, onProgress);
   const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, mat, vars: mat.vars, channels: [], mcache: new Map(), Tpkt: DEFAULTS.Tpkt, baseFs: DEFAULTS.baseFs, cnts: {}};
   // paket sayaçları
   for (let vi = 0; vi < mat.vars.length; vi++) {

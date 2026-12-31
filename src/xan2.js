@@ -9,12 +9,12 @@ async function alignGrid(chs, scope, fsT) {
   const fs = fsT || Math.min(...chs.map(c => c.fs)), n = Math.floor((te - ts) * fs) + 1; if (n < 4) throw new Error('Ortak aralık çok kısa'); if (n > 60e6) throw new Error('Ortak ızgara çok büyük; hızı düşürün veya aralığı daraltın');
   const out = [];
   for (const c of chs) { let d = fillGaps(c.data, c.del); if (c.fs > fs * 1.05) { d = DSP.filtfilt(DSP.design('lp', {order: 8, f1: 0.4 * fs}, c.fs), d); } const y = new Float64Array(n);
-    for (let k = 0; k < n; k++) { const p = c.timeIdx(ts + k / fs), i0 = Math.max(0, Math.min(c.n - 1, Math.floor(p))), i1 = Math.min(c.n - 1, i0 + 1), fr = Math.max(0, Math.min(1, p - i0)); y[k] = d[i0] * (1 - fr) + d[i1] * fr; } out.push(y); await sleep(0); }
+    for (let k = 0; k < n; k++) { const p = c.timeIdx(ts + k / fs), i0 = Math.max(0, Math.min(c.n - 1, Math.floor(p))), i1 = Math.min(c.n - 1, i0 + 1), fr = Math.max(0, Math.min(1, p - i0)); y[k] = d[i0] * (1 - fr) + d[i1] * fr; } out.push(y); if (S.prog) S.prog.next(); await sleep(0); }
   return {fs, t0: ts, n, arr: out};
 }
 async function resampleRun() {
   const chs = chsByScope(sv('rsScope')); if (!chs.length) return toast('Kanal seçin'); const fsT = num('rsFs') || 0;
-  await busy('Yeniden örnekleniyor…', async () => { const g = await alignGrid(chs, sv('rsWin'), fsT || null); const ax = activeAxes() || S.plot.addAxes();
+  await busy('Yeniden örnekleniyor…', async prog => { prog.n(2 * chs.length); const g = await alignGrid(chs, sv('rsWin'), fsT || null); const ax = activeAxes() || S.plot.addAxes();
     chs.forEach((c, i) => { const d = addDerived(c.name + '_rs' + Math.round(g.fs), g.arr[i], null, 0, true); d.kind = c.kind; d.unit = c.unit; d.dtS = 1 / g.fs; d.t0 = g.t0; if (ck('rsAdd')) axFront(ax, makeTrace(d)); }); logOp('resample', {n: chs.length, fs: g.fs, t0: g.t0, N: g.n}); refreshAll(); toast(`${chs.length} kanal ${fmtNum(g.fs, 6)} Hz ortak ızgaraya alındı (${g.n} örnek)`); });
 }
 function xcorr(x, y, maxLag) { const n = x.length, N = DSP.nextPow2(2 * n), ar = new Float64Array(N), ai = new Float64Array(N), br = new Float64Array(N), bi = new Float64Array(N); let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; } mx /= n; my /= n; let sx = 0, sy = 0;
@@ -24,14 +24,14 @@ function xcorr(x, y, maxLag) { const n = x.length, N = DSP.nextPow2(2 * n), ar =
 let _co = null;
 async function corrRun() {
   const chs = chsByScope(sv('coScope')); if (chs.length < 2) return toast('En az iki kanal seçin / grafiğe ekleyin');
-  await busy('Korelasyon hesaplanıyor…', async () => {
+  await busy('Korelasyon hesaplanıyor…', async prog => { const nc = chs.length; prog.n(2 * nc + (nc - 1) + nc * (nc - 1) / 2);
     const g = await alignGrid(chs, sv('coWin'), num('coFs') || null), ml = Math.round((num('coLag') || 1) * g.fs), nm = chs.map(c => c.name), P = specAxesReset(), sa = P.addAxes({xlog: false, ylog: false, title: 'Çapraz korelasyon (ref: ' + nm[0] + ')'}); sa.xlabel = 'Gecikme (s) — pozitif: kanal referanstan SONRA'; sa.ylabel = 'Normalize korelasyon';
     const rows = [], M = chs.map(() => new Array(chs.length).fill(1));
-    for (let j = 1; j < chs.length; j++) { const r = xcorr(g.arr[0], g.arr[j], ml); let bi = 0; for (let i = 0; i < r.c.length; i++) if (Math.abs(r.c[i]) > Math.abs(r.c[bi])) bi = i;
+    for (let j = 1; j < chs.length; j++) { await prog.tick(); const r = xcorr(g.arr[0], g.arr[j], ml); prog.next(); let bi = 0; for (let i = 0; i < r.c.length; i++) if (Math.abs(r.c[i]) > Math.abs(r.c[bi])) bi = i;
       // parabolik ara değer
       let d = 0; if (bi > 0 && bi < r.c.length - 1) { const y0 = r.c[bi - 1], y1 = r.c[bi], y2 = r.c[bi + 1], de = y0 - 2 * y1 + y2; if (de) d = 0.5 * (y0 - y2) / de; } const lagS = (r.lag[bi] + d) / g.fs;
       sa.traces.push({kind: 'xy', x: Float64Array.from(r.lag, v => v / g.fs), y: r.c, label: nm[j], color: SUBPAL[j % SUBPAL.length], width: 1.2, visible: true, raw: r.c, scale: 'corr', srcKind: 'corr'}); rows.push([nm[j], r.r0.toFixed(3), r.c[bi].toFixed(3), lagS.toPrecision(5) + ' s']); }
-    for (let i = 0; i < chs.length; i++) for (let j = i + 1; j < chs.length; j++) { const r = xcorr(g.arr[i], g.arr[j], 0); M[i][j] = M[j][i] = r.r0; }
+    for (let i = 0; i < chs.length; i++) for (let j = i + 1; j < chs.length; j++) { await prog.tick(); const r = xcorr(g.arr[i], g.arr[j], 0); prog.next(); M[i][j] = M[j][i] = r.r0; }
     P.fitAll(); sa.xlog = false; switchView('spec'); const mat = h('div', {style: 'overflow:auto;max-height:36vh'}, tblEl(['', ...nm], M.map((r, i) => [nm[i], ...r.map(v => h('span', {style: `display:block;padding:1px 3px;background:rgba(${v >= 0 ? '43,108,176' : '192,57,43'},${Math.min(0.55, Math.abs(v) * 0.55)})`}, v.toFixed(2))) ])));
     _co = {nm, rows, M, fs: g.fs}; logOp('correlation', {n: chs.length, fs: g.fs, lag: num('coLag')}); $('#coBox').replaceChildren(h('div', {class: 'note'}, `Ortak ızgara ${fmtNum(g.fs, 6)} Hz, ${g.n} örnek. Gecikme işareti: referansa göre kanal (pozitif = kanal geç kalır).`), tblEl(['Kanal', 'r (gecikmesiz)', 'r (en büyük)', 'Gecikme'], rows), h('div', {style: 'height:6px'}), mat);
   });
@@ -72,7 +72,7 @@ function evShow(total) { const b = $('#evBox'); if (!b) return; if (!_ev.length)
 function evToReport() { if (!_ev.length) return toast('Olay yok'); REP.items.push({type: 'table', title: 'Olay / anomali listesi', head: ['Tür', 'Kanal', 'Başlangıç (s)', 'Bitiş (s)', 'Değer'], rows: _ev.slice(0, 200).map(e => [e.type, e.ch, fmtNum(e.t0, 7), fmtNum(e.t1, 7), fmtNum(e.val, 5)]), note: _ev.length > 200 ? 'İlk 200 olay.' : ''}); repRefreshList(); toast('Rapora eklendi'); }
 function evNotes() { if (!_ev.length) return; for (const e of _ev.slice(0, 50)) S.notes.push({t0: e.t0, t1: e.t1, text: e.type + ' — ' + e.ch, color: '#b45309'}); S.notes.sort((a, b) => a.t0 - b.t0); noteSave(); toast('İlk ' + Math.min(50, _ev.length) + ' olay nota eklendi'); }
 async function tonalRun() {
-  const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin'); await busy('Tonal bileşenler…', async () => { const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('evRange')); const sg = anaSeg(ch, a, b), seg = sg.x; anaWarn([[tr.label, sg]]); if (seg.length < 1024) throw new Error('Aralık çok kısa');
+  const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin'); await busy('Tonal bileşenler…', async prog => { prog.n(2); const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('evRange')); const sg = anaSeg(ch, a, b), seg = sg.x; anaWarn([[tr.label, sg]]); if (seg.length < 1024) throw new Error('Aralık çok kısa');
     const r = await DSPW.run('welch', [seg, sg.fs, {nfft: Math.min(8192, DSP.nextPow2(seg.length)), win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}]), L = Array.from(r.y, v => 10 * Math.log10(v + 1e-300)), prom = num('evProm') || 10, R = 20, pk = [];
     for (let i = 3; i < L.length - 3; i++) { if (!(L[i] > L[i - 1] && L[i] >= L[i + 1])) continue; const lo = Math.max(0, i - R), hi = Math.min(L.length, i + R + 1), nb = Array.from(L.slice(lo, hi)).sort((x, y) => x - y), med = nb[nb.length >> 1]; if (L[i] - med >= prom) pk.push({f: r.f[i], L: L[i], prom: L[i] - med}); }
     pk.sort((x, y) => y.prom - x.prom); const top = pk.slice(0, 15); _ev = top.map(p => ({type: 'tonal', ch: tr.label, t0: p.f, t1: p.f, val: p.prom})); logOp('tonal', {ch: ch.name, prom, n: pk.length});

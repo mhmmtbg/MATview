@@ -253,6 +253,7 @@
   const textOf = v => isCell(v) ? v.v.map(S).join('\n') : isChar(v) ? Array.from({length: Math.max(1, v.r)}, (_, i) => ML.rowStr(v, i)).join('\n') : '';
   for (const [n, kind] of [['msgbox', 'info'], ['errordlg', 'error'], ['warndlg', 'warn'], ['helpdlg', 'info']]) B[n] = function (a, no) { this.ctx.notify && this.ctx.notify('msg', {kind, text: a.length ? textOf(a[0]) : '', title: a.length > 1 && isChar(a[1]) ? S(a[1]) : ''}); else0(this, kind, a); return no ? num(-1) : undefined; };
   function else0(it, kind, a) { if (!it.ctx.notify) it.out(`[${kind}] ${a.length ? textOf(a[0]) : ''}\n`, kind === 'error' ? 'err' : 'warn'); }
+  B.prog__ = function (a) { if (this._lv !== 'for') this.progress(a[0].re[0], 0, textOf(a[1])); };
   B.waitbar = function (a, no) { const x = a.length && a[0] instanceof M && !isChar(a[0]) ? a[0].re[0] : 0; const msg = a.length > 1 && (isChar(a[1]) || isCell(a[1])) ? textOf(a[1]) : ''; this.ctx.notify && this.ctx.notify('progress', {x, msg}); this.ctx.flushGui && this.ctx.flushGui(); return no ? num(-2) : undefined; };
   function blocking(it, kind, payload, fallback) {
     const r = it.ctx.rpc ? it.ctx.rpc(kind, payload) : undefined;

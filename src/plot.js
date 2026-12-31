@@ -1047,7 +1047,7 @@ function drawTrace(ctx, tr, ax, P, T) {
   if (tr.paint) { ctx.save(); tr.paint(ctx, ax, P, T); ctx.restore(); return; }
   if (tr.kind === 'ts') {
     const ch = tr.ch;
-    if (!ch.data) { ctx.fillStyle = T.muted; ctx.textAlign = 'center'; ctx.font = '12px system-ui'; ctx.fillText('Yükleniyor… ' + ch.label, r.x + r.w / 2, r.y + r.h / 2); return; }
+    if (!ch.data) { ctx.fillStyle = T.muted; ctx.textAlign = 'center'; ctx.font = '12px system-ui'; ctx.fillText('Yükleniyor… ' + (ch._lp > 0 ? pctTxt(ch._lp) + ' · ' : '') + ch.label, r.x + r.w / 2, r.y + r.h / 2); return; }
     const x0 = ax.xlim[0], x1 = ax.xlim[1];
     const f0 = ch.timeIdx(x0), f1 = ch.timeIdx(x1);
     const i0 = Math.max(0, Math.floor(f0) - 1), i1 = Math.min(ch.n - 1, Math.ceil(f1) + 1);

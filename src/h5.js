@@ -20,7 +20,7 @@ const H5 = (() => {
   const cstr = (u8, o) => { let s = ''; while (u8[o] !== 0 && o < u8.length) s += String.fromCharCode(u8[o++]); return s; };
   const pad8 = n => Math.ceil(n / 8) * 8;
 
-  async function open(file, u8) {
+  async function open(file, u8, up) {
     const r = new R(file, u8);
     // imza ara: 0, 512, 1024, ...
     let sig = -1;
@@ -62,7 +62,7 @@ const H5 = (() => {
         for (let i = 0; i < info.count; i++) { const a = Number(rdv.getBigUint64(i * 8, true)); if (a > 0) await addNode(name + br[0] + (i + 1) + br[1], a, top || name, depth + 1); }
       }
     };
-    for (const [name, addr] of links) { if (name === '#refs#' || name === '#subsystem#') continue; await addNode(name, addr, name, 0); }
+    let li = 0; for (const [name, addr] of links) { if (up) up(++li / links.length); if (name === '#refs#' || name === '#subsystem#') continue; await addNode(name, addr, name, 0); }
     return {kind: 'h5', ctx, vars, header: 'MATLAB v7.3 (HDF5)'};
   }
 
@@ -163,18 +163,18 @@ const H5 = (() => {
 
   // ---- veri yükleme ----
   async function inflate(u8) { return MATinflate(u8); }
-  async function load(h5, v) {
-    const out = await loadBytes(h5, v); const dt = v.dt;
+  async function load(h5, v, up) {
+    const out = await loadBytes(h5, v, up); const dt = v.dt;
     if (dt.be) throw new Error('Big-endian HDF5 verisi desteklenmiyor');
     return bytesToF64(out, dt, v.count);
   }
-  async function loadBytes(h5, v) {
+  async function loadBytes(h5, v, up) {
     const {ctx, obj} = v.h5, {r, so, sl} = ctx; const dt = v.dt; const lay = msg(obj, 0x08).data, ldv = dvOf(lay);
     const nbytes = v.count * dt.size, out = new Uint8Array(nbytes); const ver = lay[0];
     if (ver !== 3) throw new Error('Desteklenmeyen veri düzeni sürümü: ' + ver + ' (v7.3 dosyayı -v7 ile yeniden kaydedin)');
     const cls = lay[1];
     if (cls === 0) { const sz = ldv.getUint16(2, true); out.set(lay.subarray(4, 4 + Math.min(sz, nbytes))); }
-    else if (cls === 1) { const addr = rdN(ldv, 2, so), size = rdN(ldv, 2 + so, sl); if (!UNDEF(ldv, 2, so)) { const CH = 1 << 26; for (let o = 0; o < Math.min(size, nbytes); o += CH) out.set(await r.get(addr + o, Math.min(CH, nbytes - o)), o); } }
+    else if (cls === 1) { const addr = rdN(ldv, 2, so), size = rdN(ldv, 2 + so, sl); if (!UNDEF(ldv, 2, so)) { const CH = 1 << 26; for (let o = 0; o < Math.min(size, nbytes); o += CH) { out.set(await r.get(addr + o, Math.min(CH, nbytes - o)), o); if (up) up(Math.min(1, (o + CH) / nbytes)); } } }
     else if (cls === 2) {
       const nd = lay[2], baddr = rdN(ldv, 3, so); const cdims = []; for (let i = 0; i < nd; i++) cdims.push(ldv.getUint32(3 + so + 4 * i, true));
       const esz = cdims.pop(); const ddims = msgDims(obj); const rank = ddims.length;
@@ -184,8 +184,8 @@ const H5 = (() => {
       const cstrides = new Array(rank), dstrides = new Array(rank); let a = 1, b = 1;
       for (let i = rank - 1; i >= 0; i--) { cstrides[i] = a; a *= cdims[i]; dstrides[i] = b; b *= ddims[i]; }
       const csize = a * esz;
-      for (const ch of chunks) {
-        let buf = await r.get(ch.addr, ch.size);
+      let ci = 0; for (const ch of chunks) {
+        if (up) up(ci++ / chunks.length); let buf = await r.get(ch.addr, ch.size);
         for (let fi = filters.length - 1; fi >= 0; fi--) { if (ch.mask & (1 << fi)) continue; const f = filters[fi]; if (f.id === 1) buf = await inflate(buf); else if (f.id === 2) buf = unshuffle(buf, esz); else if (f.id === 3) buf = buf.subarray(0, buf.length - 4); else throw new Error('Desteklenmeyen HDF5 filtresi: ' + f.id); }
         if (buf.length < csize) { const t = new Uint8Array(csize); t.set(buf); buf = t; }
         copyChunk(out, buf, ddims, cdims, ch.off, esz, dstrides, cstrides);
@@ -272,9 +272,9 @@ const H5 = (() => {
     const re = bytesToF64(await loadBytes(null, d), d.dt, d.count);
     return {k: 'num', name, cls: NUMK[mclass] || 'd', dims: d.dims.length === 1 ? [d.dims[0], 1] : d.dims, re};
   }
-  async function readTrees(m) {
-    const out = [];
-    for (const v of m.vars) { if (/[.{(]/.test(v.name) || !v.h5) continue; try { const t = await nodeTree(v.h5.ctx, v.h5.obj, v.name, 0); t.name = v.name; out.push(t); } catch (e) { out.push({k: 'skip', name: v.name}); } }
+  async function readTrees(m, up) {
+    const out = []; let k = 0;
+    for (const v of m.vars) { if (up) up(k++ / m.vars.length); if (/[.{(]/.test(v.name) || !v.h5) continue; try { const t = await nodeTree(v.h5.ctx, v.h5.obj, v.name, 0); t.name = v.name; out.push(t); } catch (e) { out.push({k: 'skip', name: v.name}); } }
     return out;
   }
   return {open, load, SIG, readTrees};

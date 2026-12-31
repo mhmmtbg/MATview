@@ -5,8 +5,8 @@ function saveProfiles() { try { localStorage.setItem(PROFKEY, JSON.stringify(S.p
 
 /* ---------- UNV ---------- */
 async function unvOpen(file) {
-  await busy('UNV okunuyor: ' + file.name, async () => {
-    const funcs = UNV.parseBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+  await busy('UNV okunuyor: ' + file.name, async prog => {
+    const u8 = new Uint8Array(await fileBuf(file, p => prog(0.5 * p))); prog(0.5); await sleep(0); const funcs = UNV.parseBytes(u8, file.name); prog(0.9);
     if (funcs.warn && funcs.warn.length) toast(funcs.warn.join(' · '), 9000);
     if (!funcs.length) throw new Error(funcs.bin58 ? 'İkili UNV (58b) veri kümesi okunamadı.' : 'Dosyada dataset 58 bulunamadı.');
     const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, gcache: {}, baseN: 0, unv: true, funcs};
@@ -177,7 +177,7 @@ function lvCard() {
 function fillLvRef(sel) { const cur = sel.value; sel.replaceChildren(h('option', {value: 'max'}, 'En yüksek seviye = 0 dB'), ...S.profiles.map(p => h('option', {value: p.id}, 'Profil Grms: ' + p.name + ' (' + profGrms(p.pts).toFixed(2) + ' g)'))); if ([...sel.options].some(o => o.value === cur)) sel.value = cur; }
 async function lvDetect() {
   const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin (titreşim kanalı)');
-  await busy('Seviyeler aranıyor…', async () => {
+  await busy('Seviyeler aranıyor…', async prog => { prog.n(2);
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('lvScope')); if (b - a < 1024) throw new Error('Aralık çok kısa');
     const rp = S.profiles.find(p => p.id === sv('lvRef')), x = DSP.segment(ch.data, ch.del, a, b);
     const res = DSP.levelSegments(x, ch.fs, {step: num('lvStep') || 3, minDur: num('lvDur') || 1, win: num('lvWin') || 0.5, ref: rp ? profGrms(rp.pts) : 0});
@@ -191,7 +191,7 @@ async function lvDetect() {
 }
 async function lvSpectra() {
   if (!S.levels || !S.levels.segs.length) { await lvDetect(); if (!S.levels || !S.levels.segs.length) return; }
-  await busy('Seviye başına spektrum…', async () => {
+  await busy('Seviye başına spektrum…', async prog => { prog.n(S.levels.segs.length);
     const {ch, a, segs, prof} = S.levels, o = {nfft: +sv('spN'), win: sv('spWin'), overlap: +sv('spOv'), scale: 'psd'}, ys = sv('spY'), P = S.specPlot; P.axes.slice().forEach(x => P.removeAxes(x));
     const sa = P.addAxes({xlog: sv('spX') === 'log', ylog: ys === 'log', title: ch.name + ' — seviye başına PSD'}); sa.isDb = ys === 'db'; const ku = ch.unit || (ch.kind === 'vib' ? 'g' : 'birim');
     sa.ylabel = ys === 'db' ? `PSD (dB re 1 ${ku}²/Hz)` : `PSD (${ku}²/Hz)`; sa.xlabel = 'Frekans (Hz)';

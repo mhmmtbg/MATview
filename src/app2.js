@@ -104,17 +104,17 @@ function updateStats() {
     const tr = activeTrace(), ax = activeAxes();
     if (S.view !== 'time' || !tr || !tr.ch.data) { el.append(h('span', {class: 'muted'}, S.view === 'time' ? 'İstatistik: bir iz seçin' : '')); return; }
     const [a, b] = visRange(tr, ax), f = v => fmtNum(v, 6), tok = S._stTok = (S._stTok || 0) + 1;
-    if (b - a > 1.5e6) { el.append(h('span', {class: 'muted'}, 'Görünen aralık · ' + tr.label + ' · istatistik hesaplanıyor…')); statsChunked(tr.ch.data, tr.ch.del, a, b, tok).then(s => { if (s) paintStats(el, tr, s); }); return; }
+    if (b - a > 1.5e6) { el.append(h('span', {class: 'muted'}, 'Görünen aralık · ' + tr.label + ' · istatistik hesaplanıyor… '), h('span', {class: 'muted', id: 'stPct'}, '%0')); statsChunked(tr.ch.data, tr.ch.del, a, b, tok, p => { const e = $('#stPct'); if (e) e.textContent = pctTxt(p); }).then(s => { if (s) paintStats(el, tr, s); }); return; }
     paintStats(el, tr, DSP.stats(tr.ch.data, tr.ch.del, a, b));
   }, _big ? 250 : 70);   // büyük kanalda istatistik, etkileşim durulunca hesaplanır
 }
 // büyük aralıkta istatistik parça parça hesaplanır (arayüz donmaz); görünüm değişirse yarıda bırakılır
-async function statsChunked(x, del, i0, i1, tok) {
+async function statsChunked(x, del, i0, i1, tok, prog) {
   let n = 0, s = 0, s2 = 0, mn = Infinity, mx = -Infinity, nd = 0, c = NaN; const CH = 1 << 20;
   for (let a = i0; a < i1; a += CH) {
     const e = Math.min(i1, a + CH);
     for (let i = a; i < e; i++) { if (del && del[i]) { nd++; continue; } const v = x[i]; if (!isFinite(v)) continue; if (!n) c = v; n++; const u = v - c; s += u; s2 += u * u; if (v < mn) mn = v; if (v > mx) mx = v; }
-    await new Promise(r => setTimeout(r, 0)); if (S._stTok !== tok) return null;
+    if (prog) prog((e - i0) / (i1 - i0)); await new Promise(r => setTimeout(r, 0)); if (S._stTok !== tok) return null;
   }
   const du = n ? s / n : NaN, mean = c + du, vr = n ? Math.max(0, s2 / n - du * du) : NaN, rms = n ? Math.sqrt(vr + mean * mean) : NaN, std = n > 1 ? Math.sqrt(vr * n / (n - 1)) : NaN;
   return {n, mean, rms, std, min: mn, max: mx, p2p: mx - mn, deleted: nd};
@@ -173,7 +173,7 @@ function onSelect(sel) {
 }
 async function findOutliers(kind) {
   const ax = activeAxes(), tr = activeTrace(); if (!tr) return toast('Önce bir iz seçin');
-  await busy('Aranıyor…', async () => {
+  await busy('Aranıyor…', async prog => { prog.n(kind === 'hampel' ? 2 : 1);
     const ch = tr.ch; await ensureLoaded(ch);
     const scope = kind === 'th' ? sv('thScope') : kind === 'hampel' ? sv('hmScope') : 'all';
     let [a, b] = scope === 'vis' ? visRange(tr, ax) : [0, ch.n]; const d = ch.data, del = ch.del; let idx = [];
@@ -200,14 +200,14 @@ async function autoSpikeClean(apply) {
   if (!list.length) return toast('Önce Zaman grafiğine bir iz ekleyin');
   const hits = [], info = [];
   await busy('Gürültü aranıyor…', async prog => {
-    let k = 0;
+    let k = 0; prog.n(2 * list.length);
     for (const [tr, ax] of list) {
       if (S.cancel) break; const ch = tr.ch; await ensureLoaded(ch);
       const [a, b] = scope === 'vis' ? visRange(tr, ax) : [0, ch.n]; if (b - a < 8) continue;
       const r = await DSPW.run('spikeAuto', [ch.data.subarray(a, b), ch.del ? ch.del.subarray(a, b) : null, opt]);
       if (r.idx.length) { const idx = new Uint32Array(r.idx.length); for (let i = 0; i < idx.length; i++) idx[i] = r.idx[i] + a; hits.push({tr, idx}); }
       info.push(`${tr.label}: ${fmtCnt(r.idx.length)} nokta` + (r.idx.length ? ` (bozuk ${fmtCnt(r.gross)}, sıçrama ${fmtCnt(r.local)})` : ''));
-      prog(++k / list.length);
+      prog.at(2 * ++k);
     }
   });
   if (S.cancel) return;
@@ -263,14 +263,13 @@ async function computeSpectrum(only, all) {
   if (!axs.length || !axs.some(a => a.traces.length)) return toast('Önce Zaman grafiğine bir iz ekleyin');
   await busy(axs.length > 1 ? `Spektrum hesaplanıyor (${axs.length} alt grafik)…` : 'Spektrum hesaplanıyor…', async prog => {
     const P = S.specPlot; P.axes.slice().forEach(a => P.removeAxes(a));
-    const info = [], W = [];
+    const info = [], W = []; prog.n(2 * Math.max(1, axs.reduce((s, ax) => s + (only ? 1 : ax.traces.filter(t => t.ch && t.visible).length), 0)));
     for (let i = 0; i < axs.length; i++) {
       const ax = axs[i], list = only ? [only] : ax.traces.filter(t => t.ch);
       // birimleri farklı izler ayrı eksene (g²/Hz ile Pa²/Hz aynı ölçekte okunmasın); birimi yazılmamış izler ilk gruba katılır
       const gu = new Map(); for (const t of list.filter(t => t.visible)) { const u = specUnit(t.ch), k = u || [...gu.keys()][0] || ''; if (u && gu.has('') && gu.size === 1) { gu.set(u, gu.get('')); gu.delete(''); } if (!gu.has(k)) gu.set(k, []); gu.get(k).push(t); }
       const inf = []; for (const L of gu.values()) inf.push(...await spectrumOfAxes(ax, L, P, W));
       if (inf.length) info.push((axs.length > 1 ? `[${i + 1}. grafik${ax.title ? ' · ' + ax.title : ''}]\n` : '') + inf.join('\n'));
-      prog((i + 1) / axs.length);
     }
     anaWarn(W); $('#spInfo').textContent = info.join('\n'); $('#spInfo').style.whiteSpace = 'pre-line';
     if (!P.axes.length) return;
@@ -323,7 +322,7 @@ function findPeaks(f, y, n) {
 }
 async function computeSpectrogram() {
   const ax = activeAxes(), tr = activeTrace(); if (!tr) return toast('Önce bir iz seçin');
-  await busy('Spektrogram hesaplanıyor…', async () => {
+  await busy('Spektrogram hesaplanıyor…', async prog => { prog.n(2);
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('sgScope'));
     if (b - a < +sv('sgN') * 2) throw new Error('Aralık NFFT için çok kısa');
     const sg = anaSeg(ch, a, b), seg = sg.x; if (sg.squeezed) toast('Kayıtta çok uzun boşluk var: spektrogramın zaman ekseninde boşluk kısaltıldı; aralığı daraltın', 9000); else anaWarn([[tr.label, sg]]);
@@ -396,7 +395,7 @@ function drawBode() {
 }
 async function applyFilterUI() {
   const tr = activeTrace(), ax = activeAxes(); if (!tr) return toast('Önce bir iz seçin');
-  await busy('Süzülüyor…', async () => {
+  await busy('Süzülüyor…', async prog => { prog.n(2);
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('flScope'));
     const sp = filterSpec(), zero = ck('flZero'); if (sp.type === 'notch') sp.family = sp.family === 'fir' ? 'butter' : 'butter';
     if ((sp.type === 'bp' || sp.type === 'bs') && !(sp.f2 > sp.f1)) throw new Error('f2, f1\'den büyük olmalı');
@@ -475,7 +474,7 @@ function buildAcoustic() {
   return r;
 }
 async function acAuto(add) {
-  await busy('Parazitler analiz ediliyor…', async () => {
+  await busy('Parazitler analiz ediliyor…', async prog => { prog.n(2);
     const {tr, ax} = acGetSeg(), ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('acScope'));
     if (b - a < 1024) throw new Error('Aralık çok kısa');
     const x = DSP.segment(ch.data, ch.del, a, b), r = await DSPW.run('autoClean', [x, ch.fs]), p = r.plan;
@@ -518,6 +517,8 @@ function acUp(y, k) {
 }
 function acFit(y, rate) { if (rate >= 8000) return {y, rate}; const k = Math.ceil(8000 / rate); if (y.length * k > 1.2e8) throw new Error('Bu örnekleme hızında aralık dinlemek için çok uzun: daha kısa bir aralık seçin ya da hız çarpanını yükseltin'); return {y: acUp(y, k), rate: rate * k}; }
 function opts() { return {dc: sv('acDc'), hp: ck('acHpOn') ? num('acHp') : 0, lp: ck('acLpOn') ? num('acLp') : 0, notch: ck('acNOn') ? num('acNf') : 0, nq: num('acNq'), nh: num('acNh') | 0, click: ck('acClOn'), ck: num('acClK') | 0, cs: num('acClS'), dn: ck('acDnOn'), dnDb: num('acDnDb'), dnA: num('acDnA'), q: num('acQ') > 0 ? num('acQ') : 0, protect: ck('acProt'), crackle: ck('acCrOn'), crDb: num('acCrDb') || 8, dnM: sv('acDnM'), sp: ck('acSpOn'), eq: ck('acEqOn') ? num('acEqDb') || 0 : 0}; }
+// acPrepare'de çalışacak arka plan hesabı sayısı (yüzde için)
+function acSteps(clean) { if (!clean || acCached(true)) return 0; const o = opts(), q = acSource(), fs = q && q.tr.ch ? q.tr.ch.fs : 48000, pc = (o.hp ? 1 : 0) + (o.lp && o.lp < fs / 2 ? 1 : 0) + (o.notch ? 1 : 0), w = o.dn && o.dnM === 'wiener'; return pc + (o.click ? 1 : 0) + (o.crackle ? 1 : 0) + (o.dn ? 1 : 0) + (w ? (num('acN1') > num('acN0') ? pc : 1) : 0) + (o.sp ? 1 : 0) + (o.eq && 3000 < fs * 0.45 ? 1 : 0); }
 async function preChain(x, fs, o, log) {
   let y = x;
   if (o.dc === 'mean') { let m = 0; for (const v of y) m += v; m /= y.length; y = y.map(v => v - m); } else if (o.dc === 'lin') y = DSP.detrendLinear(y);
@@ -668,7 +669,7 @@ async function acCtxReady(c) {
 async function acPlay(clean) {
   const ctx0 = acCtx();
   acStop();
-  await busy(clean && !acCached(true) ? 'Temizleniyor…' : 'Hazırlanıyor…', async () => {
+  await busy(clean && !acCached(true) ? 'Temizleniyor…' : 'Hazırlanıyor…', async prog => { prog.n(1 + acSteps(clean) + (ck('acAgc') ? 1 : 0) + (ck('acPitch') && Math.abs((num('acSpeed') || 1) - 1) > 1e-3 ? 1 : 0));
     const p = await acPrepare(clean); $('#acLog').textContent = p.log.join('\n');
     let y = p.y, fs = p.fs, dec = 1; while (fs / dec > 96000) dec++; if (dec > 1) { const o = new Float64Array(Math.floor(y.length / dec)); for (let i = 0; i < o.length; i++) o[i] = y[i * dec]; y = o; fs /= dec; }
     const speed = Math.max(0.05, num('acSpeed') || 1);
@@ -710,7 +711,7 @@ function acPresetApply() {
   else { $('#acDnDb').value = 25; set('acSpOn', false); set('acEqOn', false); set('acAgc', false); toast('Temiz dinleme: OM-LSA 25 dB, tam bant'); }
 }
 async function acFindMarks() {
-  await busy('Konuşma ve olaylar aranıyor…', async () => {
+  await busy('Konuşma ve olaylar aranıyor…', async prog => { prog.n(3 + acSteps(true));
     const p = await acPrepare(true), T = i => p.ch.t(p.a + i), fs = p.fs;
     let base = p.raw; { let m = 0; for (const v of base) m += v; m /= base.length; base = base.map(v => v - m); }
     const ev = await DSPW.run('transientEvents', [base, fs, {thrDb: 12}]);
@@ -776,13 +777,13 @@ window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') { e.preventDefault(); acSkip(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); acSkip(1); } else if (e.key === ' ') { e.preventDefault(); acTogglePause(); }
 }, true);
 async function acAddClean() {
-  await busy('Temizleniyor…', async () => {
+  await busy('Temizleniyor…', async prog => { prog.n(1 + acSteps(true));
     const p = await acPrepare(true); $('#acLog').textContent = p.log.join('\n');
     S.opDesc = 'akustik otomatik/elle temizleme'; const c = addDerived(p.ch.name + '_temiz', p.y, p.ch, p.a, p.a === 0 && p.b === p.ch.n); if (c.n !== p.ch.n) derTiming(c, p.ch, p.a); c.acClean = true; await addDerivedToPlot(c, p.ax);
   });
 }
 async function acCompare() {
-  await busy('Spektrum karşılaştırılıyor…', async () => {
+  await busy('Spektrum karşılaştırılıyor…', async prog => { prog.n(2 + acSteps(true));
     const o = await acPrepare(false), c = await acPrepare(true); acDrawCompare(o, c); $('#acLog').textContent = c.log.join('\n');
   });
 }
@@ -802,7 +803,7 @@ function acDrawCompare(o, c) {
 // Tek tık: tespit et + uygula + temiz kanalı ekle + önce/sonra spektrum + ölçülen etki
 async function acAutoRun() {
   await acAuto(false);
-  await busy('Temizleniyor…', async () => {
+  await busy('Temizleniyor…', async prog => { prog.n(2 + acSteps(true));
     const o = await acPrepare(false), c = await acPrepare(true), m = acDrawCompare(o, c), p = opts();
     const ch = c.ch, d = addDerived(ch.name + '_temiz', c.y, ch, c.a, c.a === 0 && c.b === ch.n); if (d.n !== ch.n) derTiming(d, ch, c.a); d.acClean = true; await addDerivedToPlot(d, c.ax); switchView('spec');
     const lines = [$('#acLog').textContent, '', 'UYGULANAN: ' + [p.dc !== 'none' ? 'DC' : '', p.hp ? 'HP ' + p.hp + ' Hz' : '', p.lp ? 'LP ' + p.lp + ' Hz' : '', p.notch ? 'Notch ' + p.notch + ' Hz×' + p.nh : '', p.click ? 'tık temizleme' : '', p.crackle ? 'çıtırtı bastırma' : '', p.dn ? (p.dnM === 'wiener' ? 'Wiener ' : 'OM-LSA ') + p.dnDb + ' dB' : '', p.protect ? 'olay koruma' : ''].filter(Boolean).join(', '),
@@ -813,7 +814,7 @@ async function acAutoRun() {
   });
 }
 async function acWav(clean, calib) {
-  await busy('WAV hazırlanıyor…', async () => {
+  await busy('WAV hazırlanıyor…', async prog => { prog.n(1 + acSteps(clean));
     const p = await acPrepare(clean); let y = p.y, fs = p.fs;
     if (calib) { const r = Math.round(fs); if (Math.abs(r - fs) > 1e-6 * fs) toast('Örnekleme ' + fmtNum(fs, 8) + ' Hz → WAV başlığına ' + r + ' Hz yazıldı', 6000); await saveBlob(DSP.wavBlob(y, r, {float: true}), sanitizeName(p.ch.name) + (clean ? '_temiz' : '') + '_' + (p.ch.unit || 'kalibre').replace(/[^A-Za-z0-9]/g, '') + '.wav'); return; } let dec = 1; while (fs / dec > 96000) dec++; if (dec > 1) { const o = new Float64Array(Math.floor(y.length / dec)); for (let i = 0; i < o.length; i++) o[i] = y[i * dec]; y = o; fs /= dec; }
     let pk = 0; for (let i = 0; i < y.length; i++) { const a = Math.abs(y[i]); if (a > pk) pk = a; } const g = 0.95 / (pk || 1);
@@ -882,18 +883,18 @@ async function exportData(kind) {
   const list = plotChannels(); if (!list.length) return toast('Grafikte iz yok');
   const wr = kind === 'mat' ? await refAsk(list.map(q => q.ch)) : false; if (wr == null) return;
   await busy('Dışa aktarılıyor…', async prog => {
-    const dec = Math.max(1, num('exDec') | 0), nan = sv('exDel') === 'nan', cols = []; let k = 0;
+    const dec = Math.max(1, num('exDec') | 0), nan = sv('exDel') === 'nan', cols = []; let k = 0; prog.n(list.length + 1);
     for (const {ch, ax} of list) {
       await ensureLoaded(ch); const [a, b] = sv('exScope') === 'vis' ? [Math.max(0, Math.floor(ch.timeIdx(ax.xlim[0]))), Math.min(ch.n, Math.ceil(ch.timeIdx(ax.xlim[1])) + 1)] : [0, ch.n];
       const idx = []; for (let i = a; i < b; i += dec) { if (ch.del && ch.del[i] && !nan) continue; idx.push(i); }
       const t = new Float64Array(idx.length), v = new Float64Array(idx.length);
       for (let j = 0; j < idx.length; j++) { t[j] = ch.t(idx[j]); v[j] = (ch.del && ch.del[idx[j]]) ? NaN : ch.data[idx[j]]; }
-      cols.push({name: ch.name, t, v, ch}); prog(++k / list.length);
+      cols.push({name: ch.name, t, v, ch}); prog.at(++k); await prog.tick();
     }
     if (kind === 'csv') {
       const rows = Math.max(...cols.map(c => c.v.length)); if (rows > 1048576) toast('Uyarı: ' + fmtCnt(rows) + ' satır, Excel sınırını (1.048.576) aşıyor.', 6000);
       const parts = [cols.map(c => `t[${c.name}],${c.name}`).join(',') + '\n']; const CH = 50000;
-      for (let s = 0; s < rows; s += CH) { const lines = []; for (let i = s; i < Math.min(rows, s + CH); i++) lines.push(cols.map(c => i < c.v.length ? c.t[i] + ',' + c.v[i] : ',').join(',')); parts.push(lines.join('\n') + '\n'); }
+      for (let s = 0; s < rows; s += CH) { const lines = []; for (let i = s; i < Math.min(rows, s + CH); i++) lines.push(cols.map(c => i < c.v.length ? c.t[i] + ',' + c.v[i] : ',').join(',')); parts.push(lines.join('\n') + '\n'); prog.unit(s / rows); await prog.tick(); }
       await saveBlob(new Blob(parts, {type: 'text/csv'}), 'veri.csv');
     } else {
       const vars = [], used = new Set(); for (const c of cols) { const mx = wr && c.ch.ref ? 52 : 61; let nm = sanitizeName(c.name).slice(0, mx), k = 2; while (used.has(nm)) nm = sanitizeName(c.name).slice(0, mx - 4) + '_' + k++; used.add(nm); vars.push({name: nm, data: c.v}, {name: nm + '_t', data: c.t}); if (wr) refVars(vars, nm, c.ch, c.v); }   // <ad>_t açarken kanalın zamanı
@@ -964,7 +965,7 @@ async function loadSession(file) {
   // 3.08 ve öncesi: yalnız kanal adı kayıtlı. Aynı ad birden çok açık dosyadaysa tahmin etme, sor
   let pick = null; if (!(o.v >= 3)) { const nm = new Set([...Object.keys(o.deletions || {}), ...(o.axes || []).flatMap(a => (a.traces || []).map(t => t.name)), ...(o.phases ? [o.phases.ch] : [])]), amb = [...nm].filter(n => chAllByName(n).length > 1); if (amb.length) pick = await sessAsk(amb); }
   const R = r => chByRef(r, pick), maps = [];
-  await busy('Oturum yükleniyor…', async () => {
+  await busy('Oturum yükleniyor…', async prog => { prog.n((o.derived || []).length + (o.axes || []).reduce((s, a) => s + (a.traces || []).length, 0) + Object.keys(o.deletions || {}).length + (o.dels || []).length + (o.timing || []).filter(t => t.tmap).length);
     for (const t of o.timing || []) { const f = t.ref ? fileByRef(t.ref) : S.files.find(x => x.name === t.name); if (f) { f.Tpkt = t.Tpkt; f.baseFs = t.baseFs; applyTiming(f); if (isFinite(t.off)) offRefOf(f).s = +t.off; if (t.sha) { f.shaWas = t.sha; if (f.sha && f.sha !== t.sha) toast(`UYARI — ${f.name}: içerik oturumun kaydedildiği dosyayla aynı değil`, 10000); } if (t.tmap) maps.push([f, t.tmap]); } }
     // kanal ad değişiklikleri (izler yeni adlarla kayıtlı)
     if (o.renames && typeof chRenamesRestore === 'function') chRenamesRestore(o.renames);

@@ -109,7 +109,7 @@
   B.char = function (a) { if (a.length === 1 && a[0] instanceof M) { const m = castM(a[0], 'd'); m.t = 'c'; return m; } const rows = []; for (const x of a) { if (isCell(x)) for (const y of x.v) rows.push(S(y)); else rows.push(S(x)); } const w = Math.max(...rows.map(s => s.length)); return ML.vcat(rows.map(s => str(s.padEnd(w)))); };
   B.cast = a => B[S(a[1])]([a[0]]); B.isnan = a => { const m = mat(a[0]); const o = zeros(m.r, m.c, 'l'); for (let i = 0; i < o.re.length; i++) o.re[i] = Number.isNaN(m.re[i]) || (m.im && Number.isNaN(m.im[i])) ? 1 : 0; return o; };
   B.isinf = a => { const m = mat(a[0]); const o = zeros(m.r, m.c, 'l'); for (let i = 0; i < o.re.length; i++) o.re[i] = Math.abs(m.re[i]) === Infinity ? 1 : 0; return o; }; B.isfinite = a => { const m = mat(a[0]); const o = zeros(m.r, m.c, 'l'); for (let i = 0; i < o.re.length; i++) o.re[i] = Number.isFinite(m.re[i]) ? 1 : 0; return o; };
-  B.reshape = function (a) {
+  B.reshape = function (a) { if (a[0] && a[0].sa) { const x = a[0], P = new M(x.r, x.c, Float64Array.from({length: x.v.length}, (_, i) => i)), q = B.reshape.call(this, [P, ...a.slice(1)]), z = Array.isArray(q) ? q[0] : q; return {sa: true, r: z.r, c: z.c, v: Array.from(z.re, i => x.v[i])}; }
     const x = a[0], n = ML.numelOf(x); let d;
     if (a.length === 2) d = Array.from(mat(a[1]).re); else { d = a.slice(1).map(v => mat(v).re.length ? v.re[0] : NaN); }
     const unk = d.filter(v => Number.isNaN(v)).length; if (unk > 1) E('MATLAB:getReshapeDims:unknownDim', 'reshape: yalnız bir boyut [] olabilir.');
@@ -123,8 +123,10 @@
   B.numel_ = null; delete B.numel_;
   B.transpose = a => ML.transpose(a[0], false); B.ctranspose = a => ML.transpose(a[0], true);
   B.horzcat = a => ML.hcat(a); B.vertcat = a => ML.vcat(a); B.cat = a => sc1(a[0]) === 1 ? ML.vcat(a.slice(1)) : ML.hcat(a.slice(1));
-  B.fliplr = a => { const m = a[0]; const idx = []; for (let j = m.c; j >= 1; j--) idx.push(j); return ML.readM(m, [ML.COLON, rowv(idx)]); };
-  B.flipud = a => { const m = a[0]; const idx = []; for (let j = m.r; j >= 1; j--) idx.push(j); return ML.readM(m, [rowv(idx), ML.COLON]); };
+  // yapı / hücre dizisi: konum matrisi üzerinden
+  const viaPos = (x, f) => { const P = new M(x.r, x.c, Float64Array.from({length: x.v.length}, (_, i) => i)), q = f(P); return Object.assign(x.sa ? {sa: true} : {cell: true}, {r: q.r, c: q.c, v: Array.from(q.re, i => x.v[i])}); }, boxed = x => x && (x.sa || x.cell) && Array.isArray(x.v);
+  B.fliplr = a => { if (boxed(a[0])) return viaPos(a[0], P => B.fliplr([P])); const m = a[0]; const idx = []; for (let j = m.c; j >= 1; j--) idx.push(j); return ML.readM(m, [ML.COLON, rowv(idx)]); };
+  B.flipud = a => { if (boxed(a[0])) return viaPos(a[0], P => B.flipud([P])); const m = a[0]; const idx = []; for (let j = m.r; j >= 1; j--) idx.push(j); return ML.readM(m, [rowv(idx), ML.COLON]); };
   B.flip = a => { const m = a[0]; const d = a[1] ? sc1(a[1]) : (m.r === 1 ? 2 : 1); return d === 1 ? B.flipud([m]) : B.fliplr([m]); };
   B.circshift = a => { const m = a[0]; const n = sc1(a[1]); const d = a[2] ? sc1(a[2]) : (m.r === 1 ? 2 : 1); const L = d === 1 ? m.r : m.c; const idx = []; for (let i = 0; i < L; i++) idx.push(((i - n) % L + L) % L + 1); return d === 1 ? ML.readM(m, [rowv(idx), ML.COLON]) : ML.readM(m, [ML.COLON, rowv(idx)]); };
   B.triu = a => { const m = ML.transpose(ML.transpose(a[0])); const kk = a[1] ? sc1(a[1]) : 0; for (let j = 0; j < m.c; j++) for (let i = 0; i < m.r; i++) if (j - i < kk) m.re[i + j * m.r] = 0; return m; }; B.tril = a => { const m = ML.transpose(ML.transpose(a[0])); const kk = a[1] ? sc1(a[1]) : 0; for (let j = 0; j < m.c; j++) for (let i = 0; i < m.r; i++) if (j - i > kk) m.re[i + j * m.r] = 0; return m; };
@@ -306,7 +308,7 @@
   B.fieldnames = a => { if (!isSA(a[0])) E('MATLAB:fieldnames:InvalidInput', 'fieldnames: yapı bekleniyordu.'); const k = Object.keys(a[0].v[0] || {}); return {cell: true, r: k.length, c: 1, v: k.map(str)}; };
   B.isfield = a => { if (!isSA(a[0])) return bool(false); const o = a[0].v[0] || {}; if (isCell(a[1])) { const r = zeros(a[1].r, a[1].c, 'l'); a[1].v.forEach((f, i) => { r.re[i] = S(f) in o ? 1 : 0; }); return r; } return bool(S(a[1]) in o); };
   B.rmfield = a => { const o = Object.assign(Object.create(null), a[0].v[0]); delete o[S(a[1])]; return {sa: true, r: 1, c: 1, v: [o]}; };
-  B.getfield = a => { const o = a[0].v[0]; if (!(S(a[1]) in o)) E('MATLAB:nonExistentField', `Yapıda '${S(a[1])}' alanı yok.`); return o[S(a[1])]; };
+  B.getfield = function (a) { if (!isSA(a[0])) { if (B.get) return B.get.call(this, a, 1); E('MATLAB:getfield', 'getfield: ilk değer yapı olmalı.'); } const o = a[0].v[0]; if (!(S(a[1]) in o)) E('MATLAB:nonExistentField', `Yapıda '${S(a[1])}' alanı yok.`); return o[S(a[1])]; };
   B.setfield = a => { const o = Object.assign(Object.create(null), a[0].v[0]); o[S(a[1])] = a[2]; return {sa: true, r: 1, c: 1, v: [o]}; };
   B.struct = function (a) {
     if (!a.length) return {sa: true, r: 1, c: 1, v: [Object.create(null)]};

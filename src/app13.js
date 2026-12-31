@@ -169,7 +169,7 @@ function codeBuildView() {
   const fileIn = h('input', {type: 'file', accept: '.m,.fig,.txt', multiple: true, hidden: true, onchange: e => { codeOpenM(e.target.files); e.target.value = ''; }});
   const matIn = h('input', {type: 'file', accept: '.mat', multiple: true, hidden: true, onchange: e => { codeLoadMatFiles(e.target.files); e.target.value = ''; }});
   const tb = h('div', {class: 'codebar'},
-    btn('Çalıştır (F5)', () => codeRun('all'), 'primary', 'codeRun'), btn('Bölümü çalıştır (Ctrl+Enter)', () => codeRun('section'), '', 'codeRunSec'), btn('Seçimi çalıştır (F9)', () => codeRun('sel'), '', 'codeRunSel'), btn('Durdur', codeStop, '', 'codeStop'),
+    btn('Çalıştır (F5)', () => codeRun('all'), 'primary', 'codeRun'), btn('Bölümü çalıştır (Ctrl+Enter)', () => codeRun('section'), '', 'codeRunSec'), btn('Seçimi çalıştır (F9)', () => codeRun('sel'), '', 'codeRunSel'), btn('Durdur', codeStop, '', 'codeStop'), h('span', {id: 'codeProg', class: 'cprog', role: 'status'}),
     h('span', {class: 'vsep'}),
     btn('Aç (.m / .fig)', () => fileIn.click()), btn('Kaydet (Ctrl+S)', () => codeSaveM(CODE.cur)), btn('.mat yükle', () => matIn.click(), '', 'codeMatLoad'),
     h('span', {class: 'sp'}),
@@ -273,7 +273,12 @@ function codeOut(s, kind) {
   o.append(sp); if (o.childNodes.length > 4000) { while (o.childNodes.length > 3000) o.removeChild(o.firstChild); }
   const c = o.parentElement; if (c) c.scrollTop = c.scrollHeight;
 }
-function codeRunUI(run) { CODE.running = run; for (const id of ['codeRun', 'codeRunSec', 'codeRunSel', 'codeMatLoad']) { const b = $('#' + id); if (b) b.disabled = run; } const s = $('#codeStop'); if (s) s.disabled = !run; const c = $('#codeCmd'); if (c) c.disabled = run; }
+// çalışan betiğin ilerlemesi: en dıştaki for döngüsü, ode çözücüsü ya da waitbar değeri. p yoksa yalnız yazı
+function codeProg(p, what, wb) {
+  if (!CODE.running && p != null) return; if (wb) CODE.pgWb = true; else if (CODE.pgWb && p != null) return; const s = $('#codeProg'), g = $('#guiStatus'); if (p == null) { if (s) { s.textContent = what || ''; s.title = ''; } return; }
+  if (CODE.pgK !== what || p < CODE.pgP) { CODE.pgK = what; CODE.pg0 = performance.now(); CODE.pgA = p; } CODE.pgP = p; const f = CODE.pgA < 1 ? (p - CODE.pgA) / (1 - CODE.pgA) : p, t = pctTxt(p) + leftTxt(CODE.pg0, f); if (s) { s.textContent = t; s.title = what || ''; } if (g) g.textContent = (what ? what + ' ' : '') + t;
+}
+function codeRunUI(run) { CODE.running = run; CODE.pgWb = false; CODE.pgK = null; clearTimeout(CODE.pgT); if (run) CODE.pgT = setTimeout(() => { if (CODE.running && !($('#codeProg') || {}).textContent) codeProg(null, 'çalışıyor…'); }, 600); else codeProg(null, ''); for (const id of ['codeRun', 'codeRunSec', 'codeRunSel', 'codeMatLoad']) { const b = $('#' + id); if (b) b.disabled = run; } const s = $('#codeStop'); if (s) s.disabled = !run; const c = $('#codeCmd'); if (c) c.disabled = run; }
 function codeRenderWs() {
   const w = $('#codeWs'); if (!w) return;
   if (!CODE.ws.length) { w.replaceChildren(h('div', {class: 'note', style: 'padding:6px'}, 'Değişken yok. Kod çalıştırınca ya da “.mat yükle” ile burada listelenir.')); return; }
@@ -334,6 +339,7 @@ function codeWorkerSrc() {
     loadMatRpc: n => ctl ? loadMatRpc(n) : null,
     saveMat: (n, vars) => { const sk = [], trees = []; for (const k in vars) { const t = mlToTree(vars[k], sk, k); if (t) { t.name = k; trees.push(t); } } saved.push({name: n, trees, skipped: sk}); },
     figLayout: n => { const f = cur.figs || {}; const k = Object.keys(f).find(x => x.toLowerCase() === (n + '.fig').toLowerCase() || x.toLowerCase() === n.toLowerCase()); return k ? f[k] : (ctl ? rpc('fig', n) : null); },
+    prog: (p, line, what) => postMessage({t: 'prog', p, line, what}),
     notify: (kind, payload) => { flush(); if (kind === 'download') postMessage({t: 'note', kind, payload}, [payload.bytes.buffer]); else postMessage({t: 'note', kind, payload}); },
     keyboard: ctl ? () => { it.hook = dHook; dPause('kb', it.topScope && it.topScope.fn ? it.topScope : it.base); } : null, rpc: ctl ? rpc : null, readFile: ctl ? readFile : null, statFile: n => ctl ? rpc('stat', n) : null,
     flushGui: () => { flush(); guiPost(true); }, sleep: ms => { if (ctl) { const z = new Int32Array(new SharedArrayBuffer(4)); Atomics.wait(z, 0, 0, ms); } },
@@ -436,6 +442,7 @@ function codeEnsureWorker() {
 }
 function codeOnMsg(m) {
   if (m.t === 'out') { codeOut(m.s, m.k === 'e' ? 'err' : m.k); return; }
+  if (m.t === 'prog') { codeProg(m.p, m.what || (m.line ? m.line + '. satırdaki döngü' : '')); return; }
   if (m.t === 'simvars') { if (SMU.vcb) SMU.vcb(m); return; }
   if (m.t === 'ws') { CODE.ws = m.ws || []; codeRenderWs(); if (m.msg) codeOut(m.msg + '\n', 'warn'); return; }
   if (m.t === 'gui') { guiUpdate(m.figs || []); return; }
@@ -487,17 +494,17 @@ async function codeSavedMat(sv) {
 }
 /* ---------- .mat dosyalarını çalışma alanına yükleme ---------- */
 CODE.matFiles = new Map();   // ad → ağaç listesi (load('ad') için)
-async function matTrees(m, fname) {
-  if (!m.h5) return MAT.readAll(m);
-  try { return await MAT.readAll(m); } catch (_) { /* eski yol: yalnız sayısal */ }
+async function matTrees(m, fname, up) {
+  if (!m.h5) return MAT.readAll(m, null, up);
+  try { return await MAT.readAll(m, null, up); } catch (_) { /* eski yol: yalnız sayısal */ }
   const out = []; for (const v of m.vars) { if (!v.numeric || /[.{(]/.test(v.name) || !v.dims) continue; try { const d = await MAT.load(m, v); const dims = v.dims.slice(); out.push({k: 'num', name: v.name, cls: 'd', dims, re: Float64Array.from(d)}); } catch (_) {} } return out;
 }
 async function codeLoadMatFiles(files) {
   codeBuildView(); if (CODE.running) return toast('Önce çalışmayı durdurun');
   for (const f of files) {
-    await busy('Yükleniyor: ' + f.name, async () => {
+    await busy('Yükleniyor: ' + f.name, async prog => {
       try {
-        const m = await MAT.open(f), trees = await matTrees(m, f.name); CODE.matFiles.set(f.name.toLowerCase(), trees);
+        const m = await MAT.open(f, p => prog(0.4 * p)), trees = await matTrees(m, f.name, p => prog(0.4 + 0.6 * p)); CODE.matFiles.set(f.name.toLowerCase(), trees);
         const w = codeEnsureWorker();
         if (w) w.postMessage({t: 'setvars', trees, file: f.name});
         else { const ML = MLAB; if (!CODE.mainIt) CODE.mainIt = new ML.Interp({out: (s, k) => codeOut(s, k), ctx: {}}); const fromTree = new Function('MLAB', ML_TREE_SRC + '; return mlFromTree;')(ML); for (const t of trees) { const v = fromTree(t); if (v != null) CODE.mainIt.setVar(CODE.mainIt.base, t.name, v); } codeOut(trees.length + ' değişken yüklendi (' + f.name + ')\n', 'warn'); }
@@ -510,8 +517,9 @@ async function codeLoadMatFiles(files) {
 function codeStrings(src) { const s = new Set(); const re = /'((?:[^'\n]|'')*)'|"((?:[^"\n]|"")*)"/g; let m; while ((m = re.exec(src))) { const v = (m[1] != null ? m[1].replace(/''/g, "'") : m[2].replace(/""/g, '"')); if (v && v.length < 200) s.add(v); } return [...s]; }
 async function codeGather(src) {
   const chans = {}, srcFor = []; const names = []; for (const f of allFiles()) for (const c of f.channels) { if (names.length < 20000) names.push(c.name); }
-  const lits = codeStrings(src), mats = {};
+  const lits = codeStrings(src), mats = {}; let li = 0;
   for (const lit of lits) {
+    if (li++ && lits.length > 3) codeProg(null, 'veri hazırlanıyor ' + pctTxt(li / lits.length));
     const low = lit.toLowerCase(), lowM = /\.mat$/.test(low) ? low : low + '.mat';
     if (CODE.matFiles.has(lowM)) { mats[lit] = CODE.matFiles.get(lowM); continue; }
     if (typeof wspMatTrees === 'function') { const wt = await wspMatTrees(lit); if (wt) { mats[lit] = wt; continue; } }
@@ -659,8 +667,9 @@ function figShowFile(name, F) {
   const fb = document.querySelector('#viewtabs button[data-v=fig]'); if (fb) fb.classList.remove('hidden'); switchView('fig'); renderFigure();
   toast(`${name}: ${f.axes.length} eksen, ${F.nLines} çizgi — Figür sekmesinde`, 6000);
 }
+async function figTrees(file) { let t = null, err = null; await busy('.fig okunuyor: ' + file.name, async prog => { try { const m = await MAT.open(file, p => prog(0.5 * p)); t = await MAT.readAll(m, null, p => prog(0.5 + 0.5 * p)); } catch (e) { if (isCancel(e)) throw e; err = e; } }); if (err) toast('.fig okunamadı: ' + err.message); return t; }
 async function figFileOpen(file) {
-  let trees; try { const m = await MAT.open(file); trees = await MAT.readAll(m); } catch (e) { toast('.fig okunamadı: ' + e.message); return; }
+  const trees = await figTrees(file); if (!trees) return;
   const root = trees.find(t => /^hgS_/.test(t.name));
   // arayüz öğesi (uicontrol / uitable) yoksa grafik figürüdür: eksen ve çizgileri Figür sekmesinde çiz
   let F = null; if (root && root.k === 'struct') try { F = hgsFigure(root); } catch (e) { F = null; }
@@ -679,7 +688,7 @@ async function figFileOpen(file) {
 }
 function codeRunGui(mName) { const di = CODE.docs.findIndex(d => d.name.toLowerCase() === mName.toLowerCase()); if (di < 0) return toast(mName + ' açık değil'); codeStoreCur(); CODE.cur = di; codeShowDoc(); codeRun('all'); }
 async function figFilePreview(file, pre) {
-  let trees = pre; if (!trees) try { const m = await MAT.open(file); trees = await MAT.readAll(m); } catch (e) { toast('.fig okunamadı: ' + e.message); return; }
+  const trees = pre || await figTrees(file); if (!trees) return;
   const root = trees.find(t => /^hgS_/.test(t.name));
   if (!root || root.k !== 'struct') { modal(file.name, h('div', null, 'Bu .fig dosyasında arayüz/figür yapısı bulunamadı.')); return; }
   const chr = t => { if (!t) return ''; if (t.k === 'num' && t.cls === 'c') { const r = t.dims[0] || 0, c = t.dims[1] || 0, rows = []; for (let i = 0; i < r; i++) { let s = ''; for (let j = 0; j < c; j++) s += String.fromCharCode(t.re[i + j * r]); rows.push(s.replace(/\s+$/, '')); } return rows.join('\n'); } if (t.k === 'cell') return t.v.map(chr).join('\n'); if (t.k === 'num' && t.re.length) return Array.from(t.re).slice(0, 4).map(v => +v.toFixed(3)).join(' '); return ''; };
@@ -970,7 +979,7 @@ function guiAfterRun() { const s = $('#guiStatus'); if (s) s.textContent = ''; c
 // işçiden bildirimler
 function guiNote(kind, p) {
   if (kind === 'msg') { const icon = p.kind === 'error' ? 'Hata' : p.kind === 'warn' ? 'Uyarı' : 'Bilgi'; modal(p.title || icon, h('div', {style: 'white-space:pre-wrap;min-width:260px'}, p.text), [{t: 'Tamam', primary: true}]); if (p.kind === 'error') codeOut(`[${icon}] ${p.text}\n`, 'err'); return; }
-  if (kind === 'progress') { const s = $('#guiStatus'); if (s) s.textContent = `${p.msg ? p.msg + ' ' : ''}%${Math.round((p.x || 0) * 100)}`; return; }
+  if (kind === 'progress') { codeProg(p.x || 0, p.msg || '', true); return; }
   if (kind === 'cd') { if (typeof wspCd === 'function') wspCd(p); return; }
   if (kind === 'download' && typeof wspWriteOut === 'function' && wspCanWrite()) { wspWriteOut(p.name, new Blob([p.bytes])).then(ok => { if (!ok) guiNote('download!', p); }); return; }
   if (kind === 'download!') kind = 'download';
@@ -1025,7 +1034,7 @@ function guiPickFile(p) {
     let done = false; const fin = v => { if (!done) { done = true; res(v); } };
     const inp = h('input', {type: 'file', multiple: !!p.multi, accept: pats.filter(x => /^\*\.\w+$/.test(x)).map(x => x.slice(1)).join(','), onchange: e => { const fs = [...e.target.files]; if (!fs.length) return; for (const f of fs) CODE.vfs.set(f.name, f); $('#modal').classList.add('hidden'); guiRenderBar(); fin(fs.map(f => f.name)); }});
     const list = known.length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'note'}, 'Daha önce eklenenler:'), ...known.map(f => h('button', {style: 'display:block;margin:3px 0', onclick: () => { $('#modal').classList.add('hidden'); fin([f.name]); }}, f.name + ' (' + fmtCnt(f.size) + ' bayt)'))) : null;
-    const pickF = async it => { $('#modal').classList.add('hidden'); const f = await busy('Okunuyor: ' + it.name, () => wspGetFile(it.name)); if (!f) { toast('Okunamadı: ' + it.name); fin(null); return; } CODE.vfs.set(f.name, f); codeVfsPush(f.name, f); guiRenderBar(); fin([f.name]); };
+    const pickF = async it => { $('#modal').classList.add('hidden'); const f = await busy('Okunuyor: ' + it.name, prog => wspGetFile(it.name, prog)); if (!f) { toast('Okunamadı: ' + it.name); fin(null); return; } CODE.vfs.set(f.name, f); codeVfsPush(f.name, f); guiRenderBar(); fin([f.name]); };
     const fl = inFolder.length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'note'}, 'Çalışma klasöründe (' + wspDir() + '):'), h('div', {style: 'max-height:40vh;overflow:auto'}, ...inFolder.slice(0, 300).map(it => h('button', {class: 'noic', style: 'display:block;margin:3px 0;text-align:left', onclick: () => pickF(it)}, it.name + (it.size != null ? '  (' + wspFmtSize(it.size) + ')' : ''))))) : null;
     modal(p.title || 'Dosya seçin', h('div', {style: 'min-width:340px'}, h('div', {class: 'note'}, 'Filtre: ' + pats.join('; ')), fl, h('div', {style: 'margin-top:8px'}, btn('Bilgisayardan seç…', () => inp.click(), inFolder.length ? '' : 'primary')), list, inp), [{t: 'Vazgeç', fn: () => fin(null)}]);
     $('#mclose').onclick = () => { $('#modal').classList.add('hidden'); fin(null); };

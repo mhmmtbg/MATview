@@ -324,6 +324,7 @@
   }
   ML.prepFn = prepFn;
   ML.prepFn = prepFn;
+  const saOwner = new WeakMap();   // yapı dizisi elemanı → onu değiştirebilecek dizi
   class Interp {
     constructor(opts) {
       opts = opts || {}; this.out = opts.out || (() => {}); this.funcs = new Map(); this.globalVars = new Map(); this.persist = new Map(); this.classes = new Map(); this.hook = null; this.tryD = 0; this.onErr = null; this.onTick = null;
@@ -363,6 +364,7 @@
       const st = this.execBlock(ast.body, this.base);
       return st;
     }
+    progress(p, line, what) { const q = Date.now(); if (q - (this._lt || 0) > 150) { this._lt = q; if (this.ctx.prog) this.ctx.prog(p, line, what); } }
     tick(line) { if ((++this.steps & 0x3fff) === 0) { if (this.onTick) this.onTick(); if (this.stop) E('MATLAB:interrupted', 'Çalışma durduruldu.'); if (this.deadline && Date.now() > this.deadline) E('MATLAB:timeout', 'Zaman aşımı: betik çok uzun sürdü (sonsuz döngü olabilir).'); } }
     execBlock(body, sc) {
       for (let i = 0; i < body.length; i++) { const s = this.exec(body[i], sc); if (s) return s; }
@@ -392,19 +394,22 @@
           if (rng instanceof M) {
             const R = rng.r, C = rng.c;
             if (R * C === 0) return 0;
-            if (R === 1 || true) {
+            // en dıştaki döngü ilerleme yüzdesi bildirir (while içindeki for bildirmez: toplam bilinmez)
+            const top = !this._lv && C > 1 && this.ctx.prog; if (top) this._lv = 'for';
+            try {
               for (let j = 0; j < C; j++) {
+                if (top) this.progress(j / C, s.line);
                 let v; if (R === 1) { v = new M(1, 1, Float64Array.of(rng.re[j]), rng.im ? Float64Array.of(rng.im[j]) : null, rng.t); } else { v = new M(R, 1, rng.re.slice(j * R, (j + 1) * R), rng.im ? rng.im.slice(j * R, (j + 1) * R) : null, rng.t); }
                 setLoop(v); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st;
               }
-            }
+            } finally { if (top) this._lv = null; }
           } else if (isCell(rng)) { for (let j = 0; j < rng.c; j++) { const col = rng.v.slice(j * rng.r, (j + 1) * rng.r); setLoop({cell: true, r: rng.r, c: 1, v: col}); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } }
           else if (isSA(rng)) { for (let j = 0; j < rng.v.length; j++) { setLoop({sa: true, r: 1, c: 1, v: [rng.v[j]]}); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } }
           else if (rng && rng.arr) { const R = rng.r || 1; for (let j = 0; j < rng.c; j++) { setLoop(ML.arrSub(rng, Array.from({length: R}, (_, i) => i + j * R), R, 1)); const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } }
           else { setLoop(rng); const st = this.execBlock(s.body, sc); if (st === RETURN) return st; }
           return 0;
         }
-        case 'while': { while (isTrue(this.condVal(s.c, sc))) { const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; this.tick(); } return 0; }
+        case 'while': { const top = !this._lv; if (top) this._lv = 'while'; try { while (isTrue(this.condVal(s.c, sc))) { const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; this.tick(); } } finally { if (top) this._lv = null; } return 0; }
         case 'dountil': { do { const st = this.execBlock(s.body, sc); if (st === BREAK) break; if (st === RETURN) return st; } while (!isTrue(this.condVal(s.c, sc))); return 0; }
         case 'switch': {
           const v = this.eval(s.e, sc);
@@ -541,7 +546,9 @@
       if (isSA(cur)) {
         const pos = this.cellPos(cur, idx, true);
         if (last) { if (!isSA(rhs) || rhs.v.length !== 1) E('MATLAB:unsupported', 'Yapı dizisi elemanına yapı atanmalı.'); const o = rhs.v[0]; this.growSA(cur, pos); cur.v[pos] = Object.assign(Object.create(null), o); return cur; }
-        this.growSA(cur, pos); const el = {sa: true, r: 1, c: 1, v: [cur.v[pos]], _o: tok}; const nv = this.setPath(el, accs, i + 1, rhs, sc, tok); cur.v[pos] = nv.v[0]; return cur;
+        // repmat(p, 1, 3), [p p], s([1 1]) aynı eleman nesnesini paylaşır: bu diziye ait olmayan eleman ilk yazmada kopyalanır
+        this.growSA(cur, pos); { const e0 = cur.v[pos]; if (e0 && saOwner.get(e0) !== cur) { const e1 = Object.create(null); for (const k in e0) { const v = e0[k]; if (v && typeof v === 'object') v._o = null; e1[k] = v; } saOwner.set(e1, cur); cur.v[pos] = e1; } }
+        const el = {sa: true, r: 1, c: 1, v: [cur.v[pos]], _o: tok}; const nv = this.setPath(el, accs, i + 1, rhs, sc, tok); cur.v[pos] = nv.v[0]; return cur;
       }
       if (cur && cur.obj && ML.objSetIdx) { if (!last) E('MATLAB:unsupported', 'Bu nesnede indisten sonra erişimle atama desteklenmiyor.'); return ML.objSetIdx(this, cur, idx, rhs); }
       if (cur && cur.map) { if (!last) E('MATLAB:map', 'containers.Map değerine iç içe atama yapılamaz (MATLAB gibi): değeri önce değişkene alın.'); ML.mapSet(cur, idx[0], rhs); return cur; }
@@ -588,7 +595,7 @@
         case 'andand': { const a = this.eval(node.a, sc); if (!(a instanceof M)) E('MATLAB:nonLogicalConditional', '&& işleneni mantıksal olmalı.'); if (!isTrue(a)) return [bool(false)]; const b = this.eval(node.b, sc); return [bool(isTrue(b))]; }
         case 'oror': { const a = this.eval(node.a, sc); if (!(a instanceof M)) E('MATLAB:nonLogicalConditional', '|| işleneni mantıksal olmalı.'); if (isTrue(a)) return [bool(true)]; const b = this.eval(node.b, sc); return [bool(isTrue(b))]; }
         case 'un': { const a = this.eval(node.a, sc); if (a && a.uo) return [ML.uoUn(this, node.op, a)]; if (a && a.obj && ML.objUnary) return [ML.objUnary(node.op, a)]; if (!(a instanceof M)) E('MATLAB:undefinedFunction', 'Tekli işleç bu tür için tanımlı değil.'); return [node.op === '-' ? uminus(a) : unot(a)]; }
-        case 'post': { const a = this.eval(node.a, sc); if (a && (a.uo || a.arr)) return [ML.uoUn(this, node.op, a)]; if (a && a.obj && ML.objPost) return [ML.objPost(a)]; if (a instanceof M) return [ctranspose(a, node.op === "'")]; if (isCell(a)) { const o = {cell: true, r: a.c, c: a.r, v: new Array(a.v.length)}; for (let i = 0; i < a.r; i++) for (let j = 0; j < a.c; j++) o.v[j + i * a.c] = a.v[i + j * a.r]; return [o]; } E('MATLAB:undefinedFunction', 'Devrik bu tür için tanımlı değil.'); break; }
+        case 'post': { const a = this.eval(node.a, sc); if (a && (a.uo || a.arr)) return [ML.uoUn(this, node.op, a)]; if (a && a.obj && ML.objPost) return [ML.objPost(a)]; if (a instanceof M) return [ctranspose(a, node.op === "'")]; if (isCell(a)) { const o = {cell: true, r: a.c, c: a.r, v: new Array(a.v.length)}; for (let i = 0; i < a.r; i++) for (let j = 0; j < a.c; j++) o.v[j + i * a.c] = a.v[i + j * a.r]; return [o]; } if (isSA(a)) { const o = {sa: true, r: a.c, c: a.r, v: new Array(a.v.length)}; for (let i = 0; i < a.r; i++) for (let j = 0; j < a.c; j++) o.v[j + i * a.c] = a.v[i + j * a.r]; return [o]; } E('MATLAB:undefinedFunction', 'Devrik bu tür için tanımlı değil.'); break; }
         case 'range': { const a = this.eval(node.a, sc), b = this.eval(node.b, sc), s = node.s ? this.eval(node.s, sc) : null; if (!(a instanceof M && b instanceof M) || !a.re.length || !b.re.length) return [new M(1, 0)]; const r = range(a.re[0], s ? s.re[0] : 1, b.re[0]); if (isInt(a.t) || isInt(b.t)) r.t = isInt(a.t) ? a.t : b.t; else if (a.t === 'c' && b.t === 'c') r.t = 'c'; return [r]; }
         case 'mat': return [this.buildMatrix(node, sc)];
         case 'cellLit': return [this.buildCell(node, sc)];
@@ -701,7 +708,8 @@
         if (!idx.length) return [base];
         const ix = idx.length === 1 ? idxList(idx[0], base.v.length) : (() => { const ri = idxList(idx[0], base.r), ci = idxList(idx[1], base.c), o = []; for (const c of ci) for (const r of ri) o.push(r + c * base.r); return o; })();
         for (const p of ix) if (p >= base.v.length) E('MATLAB:badsubscript', `Dizin, yapı dizisi boyutunu aşıyor (${base.v.length}).`);
-        return [{sa: true, r: 1, c: ix.length, v: Array.from(ix, p => base.v[p])}];
+        let R = 1, C = ix.length; if (idx.length === 1) { const a = idx[0]; if (a === COLON) { R = ix.length; C = 1; } else if (a.r > 1 && a.c > 1 && a.t !== 'b') { R = a.r; C = a.c; } else if (base.c === 1 && base.r > 1) { R = ix.length; C = 1; } } else { C = idxList(idx[1], base.c).length; R = C ? ix.length / C : idxList(idx[0], base.r).length; }
+        return [{sa: true, r: R, c: C, v: Array.from(ix, p => base.v[p])}];
       }
       E('MATLAB:badsubscript', 'Bu değer indislenemez.');
     }

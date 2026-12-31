@@ -288,8 +288,8 @@ const DXD = (() => {
     const ra = mkRA(src); let ms = null, hb = null;
     try { hb = await ra.read(0, 32);
       if (hb[0] === 0x50 && hb[1] === 0x4b) { if (ra.size > 1.9e9) throw new Error('.dxz (sıkıştırılmış) dosya 1,9 GB’tan büyük; Dewesoft’ta .dxd olarak kaydedin'); ms = await zipOpen(src instanceof ArrayBuffer ? src : await src.arrayBuffer()); }
-      else ms = await msOpen(ra);
-      return await open(ms, opts); }
+      else ms = await msOpen(ra); const up = opts && opts.prog; if (up) up(0.4);
+      const r = await open(ms, opts); if (up) up(1); return r; }
     catch (e) { const m = ms; e.diag = () => ['MATView Dewesoft tanılama raporu (kanal adı ve değer içermez)', 'Hata: ' + e.message, 'Boyut: ' + ra.size, 'Başlık: ' + (hb ? asc(hb, 0, 26).replace(/[^\x20-\x7e]/g, '.') : '-'), m ? 'Akışlar: ' + [...m.streams.entries()].map(([k, v]) => k + '=' + v.len).join(', ') : 'Kap çözülemedi'].join('\n'); throw e; }
   }
   return {read, msOpen, events};

@@ -262,7 +262,7 @@ function faz4Cards() {
 }
 async function computeRainflow() {
   const tr = activeTrace(), ax = activeAxes(); if (!tr || !tr.ch) return toast('Önce bir zaman izi seçin');
-  await busy('Rainflow sayımı…', async () => {
+  await busy('Rainflow sayımı…', async prog => { prog.n(2);
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('rfScope'));
     const seg = ch.data.subarray ? ch.data.subarray(a, b) : ch.data.slice(a, b), del = ch.del ? ch.del.subarray(a, b) : null;
     const rf = await DSPW.run('rainflow', [Float64Array.from(seg), del ? Uint8Array.from(del) : null]);
@@ -285,7 +285,7 @@ async function computeRainflow() {
 }
 async function computeSliding() {
   const tr = activeTrace(), ax = activeAxes(); if (!tr || !tr.ch) return toast('Önce bir zaman izi seçin');
-  await busy('Kayan istatistikler…', async () => {
+  await busy('Kayan istatistikler…', async prog => { prog.n(2);
     const ch = tr.ch; await ensureLoaded(ch); const [a, b] = specRange(tr, ax, sv('ksScope'));
     const win = num('ksWin'), hop = num('ksHop') || win / 2; if (!(win > 0)) throw new Error('Pencere süresi > 0 olmalı');
     const seg = DSP.segment(ch.data, ch.del, a, b); if (seg.length < Math.round(win * ch.fs)) throw new Error('Aralık pencereden kısa');

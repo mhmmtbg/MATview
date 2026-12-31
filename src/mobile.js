@@ -150,7 +150,7 @@ function androidInit() {
   window.mvaShared = async () => {
     if (AND.taking) return; const list = JSON.parse(A.shared()); if (!list.length) return; AND.taking = true; let fs;
     try {
-      fs = await busy('Dosya alınıyor…', async () => { const out = []; for (const x of list) { const r = await fetch(`/shared?t=${AND.info.token}&i=${x.i}`); if (!r.ok) throw new Error(x.name + ' okunamadı: ' + (await r.text())); out.push(new File([await r.blob()], x.name)); } return out; });
+      fs = await busy('Dosya alınıyor…', async prog => { const out = []; for (const x of list) { prog(out.length / list.length); const r = await fetch(`/shared?t=${AND.info.token}&i=${x.i}`); if (!r.ok) throw new Error(x.name + ' okunamadı: ' + (await r.text())); const L = +r.headers.get('Content-Length') || +x.size || 0, rd = L > 4e6 && r.body ? r.body.getReader() : null, cs = []; if (rd) { let n = 0; for (;;) { const {done, value} = await rd.read(); if (done) break; cs.push(value); n += value.length; prog((out.length + Math.min(1, n / L)) / list.length); } } out.push(new File(rd ? cs : [await r.blob()], x.name)); } return out; });
     } finally { for (const x of list) A.sharedDone(x.i); AND.taking = false; }   // önce okunur, sonra listeden düşülür
     if (fs && fs.length) await openFiles(fs); window.mvaShared();
   };

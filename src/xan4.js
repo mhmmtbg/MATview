@@ -10,9 +10,9 @@ const DSPW = (() => {
     try {
       if (typeof Worker === 'undefined' || typeof __DSP_SRC !== 'string') throw new Error('worker yok');
       // sonuçtaki tamponlar kopyalanmadan geri aktarılır (Transferable)
-      const src = __DSP_SRC + '\nconst bufs = (r, s) => { if (r && ArrayBuffer.isView(r)) { if (!(typeof SharedArrayBuffer !== \'undefined\' && r.buffer instanceof SharedArrayBuffer)) s.add(r.buffer); } else if (r && typeof r === \'object\') for (const k in r) { const v = r[k]; if (v && (ArrayBuffer.isView(v) || typeof v === \'object\')) bufs(v, s); } return s; };\nonmessage = e => { const {id, fn, args} = e.data; try { const r = DSP[fn](...args); postMessage({id, r}, [...bufs(r, new Set())]); } catch (err) { postMessage({id, err: String(err && err.message || err)}); } };';
+      const src = __DSP_SRC + '\nconst bufs = (r, s) => { if (r && ArrayBuffer.isView(r)) { if (!(typeof SharedArrayBuffer !== \'undefined\' && r.buffer instanceof SharedArrayBuffer)) s.add(r.buffer); } else if (r && typeof r === \'object\') for (const k in r) { const v = r[k]; if (v && (ArrayBuffer.isView(v) || typeof v === \'object\')) bufs(v, s); } return s; };\nonmessage = e => { const {id, fn, args} = e.data; let last = 0; DSP.onProg(p => { if (p - last >= 0.01) { last = p; postMessage({id, p}); } }); try { const r = DSP[fn](...args); postMessage({id, r}, [...bufs(r, new Set())]); } catch (err) { postMessage({id, err: String(err && err.message || err)}); } };';
       w = new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'})));
-      w.onmessage = e => { const p = pend.get(e.data.id); if (!p) return; pend.delete(e.data.id); if (e.data.err) p.rej(new Error(e.data.err)); else p.res(e.data.r); };
+      w.onmessage = e => { const p = pend.get(e.data.id); if (!p) return; if (e.data.p != null) { if (p.prog && S.prog === p.prog) p.prog.unit(e.data.p); return; } pend.delete(e.data.id); if (p.prog && S.prog === p.prog) p.prog.next(); if (e.data.err) p.rej(new Error(e.data.err)); else p.res(e.data.r); };
       w.onerror = e => { dead = true; try { w.terminate(); } catch (_) {} w = null; if (typeof logErr === 'function') logErr('worker', e && e.message || 'worker hatası'); for (const [, p] of pend) { try { p.res(fallback(p.fn, p.args)); } catch (er) { p.rej(er); } } pend.clear(); };
     } catch (_) { dead = true; w = null; }
     return !!w;
@@ -21,9 +21,10 @@ const DSPW = (() => {
   const slim = a => (ArrayBuffer.isView(a) && a.buffer.byteLength > a.byteLength * 1.5) ? a.slice() : a;
   // own: çağıranın bir daha kullanmayacağı geçici diziler (ör. DSP.segment çıktısı) — kopyalanmadan işçiye aktarılır
   function run(fn, args, own) {
-    if (!start()) return Promise.resolve().then(() => fallback(fn, args));
+    const prog = S.busyDepth && S.prog ? S.prog : null;
+    if (!start()) return Promise.resolve().then(() => { const r = fallback(fn, args); if (prog) prog.next(); return r; });
     return new Promise((res, rej) => {
-      const id = ++seq; pend.set(id, {res, rej, fn, args});
+      const id = ++seq; pend.set(id, {res, rej, fn, args, prog});
       try {
         const sent = args.map(a => own && own.includes(a) ? a : slim(a)), tr = [];
         if (own) for (const a of own) if (a && ArrayBuffer.isView(a) && a.byteOffset === 0 && a.byteLength === a.buffer.byteLength && !tr.includes(a.buffer)) tr.push(a.buffer);
@@ -52,6 +53,15 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.13', d: 'Model: S-Function, matris, uçuş blokları; her yerde yüzde', items: [
+    'İlerleme gösterilen her yerde tamamlanma yüzdesi ve uzun işlerde kalan süre yazar: dosya açma, kanal yükleme, spektrum ve diğer bütün analizler, temizleme, akustik, dışa aktarma, kaydetme, rapor, istatistik ve model simülasyonu. Kod sekmesinde en dıştaki for döngüsünün, ode45 çözümünün ya da waitbar’ın yüzdesi Durdur düğmesinin yanında görünür',
+    'Model: .m S-Function (Level-1 ve Level-2) çalışır; Simulink dosyasındaki S-Function blokları .m kaynaklarıyla açılır. Çoğu doğrudan çevrilir (hızlı çalışır, C koduna girer); çevrilemeyen yorumlayıcıyla çalışır ve bu yazılır. Derlenmiş .mex çalışmaz',
+    'Model: matris sinyaller — matris çarpımı ve tersi, devrik, birleştirme, eleman seçme ve atama, yeniden boyutlandırma; boyutlar tutmuyorsa hangi blokta olduğu yazılır',
+    'Model: uçuş blokları — 6 serbestlik dereceli hareket (Euler ve kuaterniyon), 3 serbestlik, standart atmosfer (1976) ve ISA, WGS84 yerçekimi, dönüşüm matrisi ve kuaterniyon işlemleri, hücum / yana kayma açısı, aerodinamik kuvvetler, düz yer ↔ enlem-boylam. Aerospace Blockset’teki karşılıkları dosyadan tanınır',
+    'Model: cebirsel döngüler yinelemeyle çözülür; çözülemezse nedeni yazılır. If, Switch Case, Merge, Data Store, Bus Assignment, sayaç, eşik geçişi ve benzeri bloklar eklendi',
+    'Model: bağlı modeller (Model Reference) birlikte seçilen .slx dosyalarından gömülür. Eksik .m dosyaları Kod sekmesinde ya da açık klasörde aranır, bulunamazsa raporda listelenir',
+    'Kod: repmat ya da [p p] ile çoğaltılan yapı dizisinde bir elemanı değiştirmek diğerlerini de değiştiriyordu; düzeltildi'
+  ]},
   {v: '3.12', d: 'Model sekmesi: blok diyagramı, simülasyon, C kodu, Simulink dosyaları', items: ['Model: blok diyagramı çizilip çalıştırılır. 85 kadar blok: kaynaklar, sürekli ve ayrık sistemler, PID, tablolar, mantık, doğrusal olmayanlar, MATLAB Function, alt sistem (etkinleştirmeli / tetiklemeli), Mux, bus, Goto / From. Çözücüler: ode1–ode5 sabit adım, ode45 ve ode23s değişken adım', 'Model: Simulink modelleri (.slx, .mdl) açılır; alt sistemler, maskeler, MATLAB Function betikleri ve çözücü ayarları okunur. Tanımsız değişkenler ve desteklenmeyen bloklar / seçenekler raporda listelenir; desteklenmeyen blok varken simülasyon çalışmaz, sessizce yanlış sonuç verilmez', 'Model: C kodu üretilir (C99; .h, .c ve örnek main.c). Başlatma ve adım işlevi, giriş / çıkış / parametre yapıları; dinamik bellek kullanılmaz', 'Model: MATView kanalı doğrudan modele giriş olur; sonuçlar “Kanal yap” ile soldaki listeye eklenir. Kod sekmesindeki değişkenler ve .m dosyaları modelde kullanılır', 'Desteklenmeyenler: S-Function, Stateflow şeması, Simscape, model referansı, matris sinyaller, sabit noktalı türler (bütün hesap double). Model .mvsim olarak kaydedilir; .slx olarak yazılamaz']},
   {v: '3.11', d: 'Soldaki parametreler kodda adıyla', items: ['Kod: soldaki listede açık olan parametreler betikte ve komut satırında adıyla doğrudan tanınır: max(abs(ivme_X)), plot(ivme_X_t, ivme_X). Adın sonuna _t eklenirse zaman ekseni (s), _fs eklenirse örnekleme frekansı gelir', 'Kod: parametreyi soldan tutup betiğe ya da komut satırına sürükleyince adı bırakılan yere yazılır; birden çok seçiliyse adlar virgülle yazılır. Sağ tık menüsünde “Adını koda yaz” da var (dokunmatik ekranda basılı tutun)', 'Kod: aynı ad birden çok dosyada varsa hangi dosyanın kullanıldığı yazılır; belirli dosya için ad_dosya biçimi kullanılır (sürükleyince kendiliğinden). Boşluk, Türkçe harf, / gibi karakterler alt çizgiye ya da karşılığına çevrilir', 'Kod: otomatik tamamlama kanal adlarını da önerir; kanal adları için “tanımsız” uyarısı verilmez. Kendi değişkeniniz aynı adlı kanaldan önceliklidir']},
   {v: '3.10', d: 'Yeni analizler, algılayıcı listesi, görev rehberi', items: [
@@ -711,9 +721,9 @@ async function batchRun() {
   if (!todo.length) return toast('Kalıba uyan kanal bulunamadı');
   await busy('Toplu özet hesaplanıyor…', async prog => {
     const W_ = [], rows = [], P = specAxesReset(), sa = P.addAxes({xlog: true, ylog: true, title: 'Toplu özet — PSD karşılaştırması'}); sa.xlabel = 'Frekans (Hz)'; sa.ylabel = 'PSD'; sa.xlim = [1, 1000]; sa.ylim = [1e-6, 1];
-    let k = 0, tgDone = false; const fcol = new Map();
+    let k = 0, tgDone = false; const fcol = new Map(); prog.n(2 * todo.length);
     for (const [f, c] of todo) {
-      await ensureLoaded(c); const sg = anaSeg(c, 0, c.n), seg = sg.x; if (seg.length < 512) { prog(++k / todo.length); continue; }
+      prog.at(2 * k++); await ensureLoaded(c); const sg = anaSeg(c, 0, c.n), seg = sg.x; if (seg.length < 512) continue;
       const nfft = Math.min(DSP.nextPow2(Math.ceil(sg.fs / dfReq)), DSP.nextPow2(seg.length)), r = await DSPW.run('welch', [seg, sg.fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: sg.bad}]), st = DSP.stats(c.data, c.del, 0, c.n); W_.push([c.name, sg, r]);
       const f1 = prof ? prof.pts[0][0] : (num('batF1') || 1), f2 = prof ? prof.pts[prof.pts.length - 1][0] : (num('batF2') || c.fs / 2.56); let sm = 0, sT = 0, nb = 0, outN = 0, maxDev = 0, fMax = 0; const fa = [], ya = [], ta = [];
       for (let i = 0; i < r.f.length; i++) { const fq = r.f[i]; if (fq < f1 || fq > f2 || !(r.y[i] > 0)) continue; sm += r.y[i] * r.df; nb++; fa.push(fq); ya.push(r.y[i]);
@@ -723,7 +733,7 @@ async function batchRun() {
       rows.push(row); if (!fcol.has(f.name)) fcol.set(f.name, SUBPAL[fcol.size % SUBPAL.length]);
       sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ya), label: `${f.name} · ${c.name}`, color: fcol.get(f.name), width: 1.1, visible: true, raw: Float64Array.from(ya), scale: 'psd', df: r.df, srcKind: c.kind});
       if (prof && !tgDone) { tgDone = true; sa.traces.push({kind: 'xy', x: Float64Array.from(fa), y: Float64Array.from(ta), label: 'Hedef ' + prof.name, color: '#222', width: 2, visible: true, profileId: prof.id}); }
-      prog(++k / todo.length); await sleep(0);
+      await sleep(0);
     }
     if (!rows.length) { P.removeAxes(sa); return toast('Hesaplanacak veri yok'); }
     anaWarn(W_); _bat = {rows, prof, t, lvl, when: Date.now()}; logOp('batch', {files: new Set(rows.map(r => r.file)).size, n: rows.length, prof: prof ? prof.name : '-', tol: t ? t.name : '-', df: dfReq}); P.fitAll(); switchView('spec'); batShow();

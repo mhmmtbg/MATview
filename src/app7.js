@@ -33,8 +33,8 @@ function parseCSV(text) {
   if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
   return {rows, delim, skipped};
 }
-async function readTextSmart(file) {
-  const buf = await file.arrayBuffer(), u = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+async function readTextSmart(file, prog) {
+  const buf = await fileBuf(file, prog), u = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
   if (u[0] === 0xFF && u[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf); if (u[0] === 0xFE && u[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf);
   try { return new TextDecoder('utf-8', {fatal: true}).decode(buf); } catch (e) { return new TextDecoder('windows-1254').decode(buf); }
 }
@@ -78,14 +78,16 @@ function analyzeSheet(T) {
 }
 function numsOf(col) { if (!col._n) { const o = new Float64Array(col.raw.length); for (let i = 0; i < o.length; i++) o[i] = col.kind === 'date' ? toDateSec(col.raw[i]) : toNum(col.raw[i]); col._n = o; } return col._n; }
 async function tableOpen(file, sheets) {
-  const T = {name: file.name, si: 0};
+  const T = {name: file.name, si: 0}; let ok = false; await busy('Tablo okunuyor: ' + file.name, async prog => { ok = await tableRead(T, file, sheets, prog); }); if (ok) tableDialog(T);
+}
+async function tableRead(T, file, sheets, prog) {
   try {
     if (sheets) T.sheets = sheets; else if (/\.xlsx$/i.test(file.name)) T.sheets = await XLSX.read(file);
-    else { const p = parseCSV(await readTextSmart(file)); T.sheets = [{name: /\.txt$/i.test(file.name) ? 'TXT' : 'CSV', rows: p.rows}]; if (p.skipped) toast(`${fmtCnt(p.skipped)} açıklama/giriş satırı atlandı (ayraç: ${p.delim === 'ws' ? 'boşluk' : p.delim === '\t' ? 'sekme' : p.delim})`, 5000); }
+    else { const txt = await readTextSmart(file, p => prog(0.4 * p)); prog(0.4); await sleep(0); const p = parseCSV(txt); prog(0.8); await sleep(0); T.sheets = [{name: /\.txt$/i.test(file.name) ? 'TXT' : 'CSV', rows: p.rows}]; if (p.skipped) toast(`${fmtCnt(p.skipped)} açıklama/giriş satırı atlandı (ayraç: ${p.delim === 'ws' ? 'boşluk' : p.delim === '\t' ? 'sekme' : p.delim})`, 5000); }
     if (!T.sheets.length || !T.sheets.some(s => s.rows && s.rows.length > 1)) throw new Error('Dosyada veri satırı bulunamadı');
     T.si = Math.max(0, T.sheets.findIndex(s => s.rows && s.rows.length > 1)); analyzeSheet(T);
-  } catch (e) { console.error(e); toast('Tablo okunamadı: ' + (e.message || e) + ' — .csv, .tsv, .txt veya .xlsx kullanın.', 9000); return; }
-  tableDialog(T);
+  } catch (e) { console.error(e); toast('Tablo okunamadı: ' + (e.message || e) + ' — .csv, .tsv, .txt veya .xlsx kullanın.', 9000); return false; }
+  return true;
 }
 function tableDialog(T) {
   const dyn = h('div'), body = h('div', null, dyn);
@@ -253,8 +255,8 @@ function featAdd(list) {
 
 /* ---------- WAV içe aktarma ---------- */
 async function wavOpen(file) {
-  await busy('WAV okunuyor: ' + file.name, async () => {
-    const w = DSP.parseWav(new Uint8Array(await file.arrayBuffer())), n = w.channels[0].length;
+  await busy('WAV okunuyor: ' + file.name, async prog => {
+    const u8 = new Uint8Array(await fileBuf(file, p => prog(0.7 * p))); await sleep(0); const w = DSP.parseWav(u8), n = w.channels[0].length;
     const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, table: true, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1 / w.rate, baseFs: w.rate, cnts: {}, baseN: n, cols: []};
     w.channels.forEach((v, i) => { const nm = w.channels.length === 1 ? 'ses' : 'kanal_' + (i + 1), ch = new Channel({name: nm, rest: nm, base: nm, comp: '', dev: 'Sütunlar', kind: 'other', n, file: f, label: nm, varIdx: -1, unit: '', tbl: true, binLoad: async () => v});
       ch.dtS = 1 / w.rate; ch.t0 = 0; ch.spp = 1; ch.Tpkt = 1 / w.rate; ch.data = v; f.channels.push(ch); f.cols.push({name: nm, unit: '', data: v}); });
@@ -266,8 +268,8 @@ async function wavOpen(file) {
 /* ---------- TDMS içe aktarma ---------- */
 function tdmsKind(u) { u = String(u || '').toLowerCase(); if (/^(g|m\/s2|m\/s²)$/.test(u)) return 'vib'; if (u === 'pa') return 'ac'; if (/^(°?c|k|degc)$/.test(u)) return 'temp'; if (/^(bar|psi|kpa|mpa)$/.test(u)) return 'press'; if (/strain|µe|ue|µm\/m/.test(u)) return 'strain'; if (u === 'v' || u === 'mv') return 'volt'; if (u === 'a' || u === 'ma') return 'curr'; return 'other'; }
 async function tdmsOpen(file) {
-  await busy('TDMS okunuyor: ' + file.name, async () => {
-    let r; try { r = TDMS.parse(new Uint8Array(await file.arrayBuffer())); } catch (e) { toast('TDMS okunamadı: ' + (e.message || e), 8000); return; }
+  await busy('TDMS okunuyor: ' + file.name, async prog => {
+    let r; try { const u8 = new Uint8Array(await fileBuf(file, p => prog(0.6 * p))); await sleep(0); r = TDMS.parse(u8); prog(0.95); } catch (e) { toast('TDMS okunamadı: ' + (e.message || e), 8000); return; }
     const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, table: true, tdms: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0;
     for (const g of r.groups) for (const c of g.channels) {
@@ -292,18 +294,18 @@ async function tdmsOpen(file) {
 
 // Dewesoft .dxd / .dxz / .d7d: senkron kanallar doğrudan; asenkron (zaman damgalı) kanallar düzenli ızgaraya doğrusal aradeğerlenir
 async function dxdOpen(file) {
-  await busy('Dewesoft dosyası okunuyor: ' + file.name, async () => {
+  await busy('Dewesoft dosyası okunuyor: ' + file.name, async prog => {
     // dosya belleğe alınmaz: yalnız dizin / kurulum / blok dizini okunur, kanal verisi istenince diskten parça parça gelir
-    let r; try { r = await DXD.read(file); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
+    let r; try { r = await DXD.read(file, {prog: p => prog(0.5 * p)}); } catch (e) { toast('Dewesoft dosyası okunamadı: ' + (e.message || e), 15000, e.diag ? {t: 'Tanılama raporu', fn: () => dxdDiagShow(file.name, e.diag())} : null); return; }
     const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, table: true, dxd: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irr = 0, empty = 0;
     const grp = c => c.name.includes('/') ? c.name.split('/')[0] : c.kind === 'sync' ? 'Senkron' : 'Asenkron';
-    for (const c of r.channels) {
-      const rest = c.name.includes('/') ? c.name.slice(c.name.indexOf('/') + 1) : c.name, unit = c.unit || '';
+    let ci = 0; for (const c of r.channels) {
+      prog(0.5 + 0.5 * ci++ / r.channels.length); const rest = c.name.includes('/') ? c.name.slice(c.name.indexOf('/') + 1) : c.name, unit = c.unit || '';
       let n = c.n, dt = c.dt, t0 = 0, load;
       if (c.kind === 'sync') { if (!n) { empty++; continue; }
         // önbellekte değilse disk geçişi: ilerleme çubuğu + iptal (aynı anda istenen kanallar tek geçişte okunur)
-        load = async () => c.cached() ? (await c.load()).y : (await busy(file.name + ': kanal verisi okunuyor (' + wspFmtSize(r.size) + ')…', setP => c.load(setP))).y; }
+        load = async up => c.cached() ? (await c.load()).y : S.busyDepth && up ? (await c.load(p => { checkCancel(); up(p); })).y : (await busy(file.name + ': kanal verisi okunuyor (' + wspFmtSize(r.size) + ')…', setP => c.load(setP))).y; }
       else {
         let L; try { L = await c.load(); } catch (e) { r.warn.push(c.name + ': ' + e.message); continue; }
         const y = L.y, t = L.t; if (!y.length) { empty++; continue; }
@@ -336,13 +338,13 @@ function dxdDiagShow(name, txt) {
 }
 
 async function mdfOpen(file) {
-  await busy('MDF okunuyor: ' + file.name, async () => {
+  await busy('MDF okunuyor: ' + file.name, async prog => {
     if (file.size > 1.9e9) { toast('MDF dosyası çok büyük (>1,9 GB); tarayıcı belleğine sığmaz', 8000); return; }
-    let r; try { r = await MDF.open(await file.arrayBuffer()); } catch (e) { toast('MDF okunamadı: ' + (e.message || e), 8000); return; }
+    let r; try { r = await MDF.open(await fileBuf(file, p => prog(0.6 * p))); } catch (e) { toast('MDF okunamadı: ' + (e.message || e), 8000); return; }
     const f = {id: 'f' + (importFile.seq++), name: file.name, size: file.size, srcFile: file, table: true, mdf: r, mat: null, vars: [], channels: [], mcache: new Map(), Tpkt: 1, baseFs: 1, cnts: {}, baseN: 0, cols: []};
     let nch = 0, minDt = Infinity, maxN = 0, irregular = 0, notime = 0;
-    for (const g of r.groups) {
-      if (!g.channels.length) continue; let t = null; try { t = await r.time(g); } catch (e) { r.warn.push('Zaman kanalı okunamadı (' + g.name + '): ' + e.message); }
+    let gi = 0; for (const g of r.groups) {
+      prog(0.6 + 0.4 * gi++ / r.groups.length); await prog.tick(); if (!g.channels.length) continue; let t = null; try { t = await r.time(g); } catch (e) { r.warn.push('Zaman kanalı okunamadı (' + g.name + '): ' + e.message); }
       let n = t ? t.length : await r.count(g); if (n < 1) continue;
       let dt = 1, t0 = 0, uniform = true; if (t && n > 1) { t0 = t[0]; dt = (t[n - 1] - t[0]) / (n - 1); if (!(dt > 0)) { dt = 1; uniform = true; } else { let mx = 0; for (let i = 0; i < n; i += Math.max(1, (n / 5000) | 0)) mx = Math.max(mx, Math.abs(t[i] - (t0 + i * dt))); uniform = mx <= 0.25 * dt; } } else notime++;
       if (!uniform) irregular++;

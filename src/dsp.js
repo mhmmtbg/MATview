@@ -1,6 +1,10 @@
 /* Sinyal işleme: FFT, PSD, STFT, Butterworth, filtfilt, Hampel, gürültü azaltma */
 const DSP = (() => {
   const twCache = {};
+  // İlerleme: uzun işlevler 0–1 arası bildirir (işçide yüzdeye çevrilir); iç içe çağrılar üst işlevin aralığına eşlenir. Dinleyen yoksa bedeli yok
+  const PR = {on: null, a: 0, b: 1}, prg = p => { if (PR.on) PR.on(PR.a + (PR.b - PR.a) * p); };
+  const part = (a, b, f) => { if (!PR.on) return f(); const a0 = PR.a, b0 = PR.b; PR.a = a0 + (b0 - a0) * a; PR.b = a0 + (b0 - a0) * b; try { return f(); } finally { PR.a = a0; PR.b = b0; } };
+  function onProg(f) { PR.on = f; PR.a = 0; PR.b = 1; }
   function tw(n) {
     if (twCache[n]) return twCache[n];
     const c = new Float64Array(n / 2), s = new Float64Array(n / 2);
@@ -81,7 +85,7 @@ const DSP = (() => {
       for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
       F(re, im, false);
       for (let k = 0; k < nb; k++) acc[k] += re[k] * re[k] + im[k] * im[k];
-      nseg++;
+      nseg++; prg(st / x.length);
     } }
     if (!nseg) { // veri nfft'den kısa
       for (let i = 0; i < nfft; i++) { re[i] = (i < x.length ? x[i] : 0) * w[i]; im[i] = 0; }
@@ -133,7 +137,7 @@ const DSP = (() => {
         for (let i = 0; i < nfft; i++) { re[i] = (x[st + i] - mean) * w[i]; im[i] = 0; }
         fft(re, im, false); for (let k = 0; k < nb; k++) pw[k] += re[k] * re[k] + im[k] * im[k];
       }
-      for (let k = 0; k < nb; k++) z[fI * nb + k] = 10 * Math.log10(pw[k] / c / (fs * s2) + 1e-30);
+      for (let k = 0; k < nb; k++) z[fI * nb + k] = 10 * Math.log10(pw[k] / c / (fs * s2) + 1e-30); prg(fI / nf);
     }
     return {z, nf, nb, hop, nfft, df: fs / nfft, dt: hop / fs, tStart: (nfft / 2) / fs};
   }
@@ -177,8 +181,8 @@ const DSP = (() => {
   function sosRun(sos, x, y, reverse) {
     const n = x.length;
     for (let i = 0; i < n; i++) y[i] = x[i];
-    for (const [b0, b1, b2, a1, a2] of sos) {
-      let z1 = 0, z2 = 0;
+    let sk = 0; for (const [b0, b1, b2, a1, a2] of sos) {
+      let z1 = 0, z2 = 0; prg(sk++ / sos.length);
       if (!reverse) {
         for (let i = 0; i < n; i++) { const v = y[i]; const o = b0 * v + z1; z1 = b1 * v - a1 * o + z2; z2 = b2 * v - a2 * o; y[i] = o; }
       } else {
@@ -194,7 +198,7 @@ const DSP = (() => {
     for (let i = 0; i < pad; i++) { ext[pad - 1 - i] = 2 * x[0] - x[i + 1]; ext[pad + n + i] = 2 * x[n - 1] - x[n - 2 - i]; }
     ext.set(x, pad);
     const t = new Float64Array(ext.length);
-    sosRun(sos, ext, t, false); sosRun(sos, t, ext, true);
+    part(0, 0.5, () => sosRun(sos, ext, t, false)); part(0.5, 1, () => sosRun(sos, t, ext, true));
     return ext.slice(pad, pad + n);
   }
 
@@ -214,6 +218,7 @@ const DSP = (() => {
     const LB = robust ? Math.max(nsig * q, gmin || 0) : 0;   // eşiğin alt sınırı
     const sideMed = (a, b) => { let m = 0; for (let j = a; j <= b; j++) if (!(del && del[j]) && isFinite(x[j])) buf[m++] = x[j]; if (!m) return NaN; const s2 = buf.subarray(0, m).sort(); return s2[m >> 1]; };
     for (let i = 0; i < n; i++) {
+      if (!(i & 32767)) prg(i / n);
       if (del && del[i]) continue;
       if (!isFinite(x[i])) continue;
       const a = Math.max(0, i - k), b = Math.min(n - 1, i + k); let m = 0;
@@ -269,7 +274,7 @@ const DSP = (() => {
       if (sm.length > 10) { const so = Float64Array.from(sm).sort(), L = so.length; gmin = Math.max(gmin, opt.gminFrac * (so[Math.floor(L * 0.99)] - so[Math.floor(L * 0.01)])); } }
     let local = 0;
     if (opt.local !== false) for (let r = 0; r < it; r++) {
-      const f = hampelFlags(x, k, nsig, dm, gmin, true); if (!f.length) break;
+      const f = part(r / it, (r + 1) / it, () => hampelFlags(x, k, nsig, dm, gmin, true)); if (!f.length) break;
       for (const i of f) { dm[i] = 1; m[i] = 1; } local += f.length;
     }
     const idx = new Uint32Array(gross + local); let j = 0; for (let i = 0; i < n; i++) if (m[i]) idx[j++] = i;
@@ -324,7 +329,7 @@ const DSP = (() => {
     for (let f = 0; f < use; f++) {
       const st = Math.round(f * (nfr - 1) / Math.max(1, use - 1)) * (N / 2);
       for (let i = 0; i < N; i++) { re[i] = x[st + i] * w[i]; im[i] = 0; } fft(re, im, false);
-      for (let k = 0; k < nb; k++) P[k][f] = re[k] * re[k] + im[k] * im[k];
+      for (let k = 0; k < nb; k++) P[k][f] = re[k] * re[k] + im[k] * im[k]; prg(f / use);
     }
     const out = new Float64Array(nb), q = Math.max(0, Math.floor(pct * (use - 1))), c = -Math.log(1 - pct) ;
     for (let k = 0; k < nb; k++) { P[k].sort(); out[k] = P[k][q] / c; }
@@ -374,7 +379,7 @@ const DSP = (() => {
     // "müzikal" kalıntıyı ve arka plan dip gürültüsünü klasik spektral çıkarmadan çok daha iyi bastırır
     let prevG = new Float64Array(nb).fill(1); const prevS = new Float64Array(nb), dd = opt.dd ?? 0.98, ov = alpha / 2;
     for (let st = 0; st + N <= pad.length; st += hop) {
-      for (let i = 0; i < N; i++) { re[i] = pad[st + i] * w[i]; im[i] = 0; }
+      prg(st / pad.length); for (let i = 0; i < N; i++) { re[i] = pad[st + i] * w[i]; im[i] = 0; }
       fft(re, im, false);
       const G = new Float64Array(nb);
       for (let k = 0; k < nb; k++) {
@@ -455,7 +460,7 @@ const DSP = (() => {
     const pad = new Float64Array(n + 2 * N); pad.set(x, N);
     const out = new Float64Array(n + 2 * N), norm = new Float64Array(n + 2 * N), nfr = Math.floor((pad.length - N) / hop) + 1;
     if (opt.noisePower) lam.set(opt.noisePower);
-    else lam.set(noiseFloorMinStat(x.length >= N * 8 ? x : Float64Array.from({length: N * 8}, (_, i) => x[i % x.length] || 0), N, 0.2));
+    else lam.set(part(0, 0.03, () => noiseFloorMinStat(x.length >= N * 8 ? x : Float64Array.from({length: N * 8}, (_, i) => x[i % x.length] || 0), N, 0.2)));
     // noiseFloor: sessiz bölümden ölçülen profil (|FFT|², N noktalı Hann) — izlenen gürültü hiçbir zaman bunun altına inmez;
     // çıtırtılı / dürtülü arka planda MCRA'nın minimuma dayalı tahmini gürültüyü düşük gösterir, profil tabanı bunu önler
     const nfl = opt.noiseFloor ? Float64Array.from(opt.noiseFloor, v => v * (opt.floorScale ?? 1)) : null;
@@ -464,7 +469,7 @@ const DSP = (() => {
     const zl = 0.1, zh = Math.pow(10, -0.5), lz = Math.log10(zh / zl), pmap = z => z <= zl ? 0 : z >= zh ? 1 : Math.log10(z / zl) / lz;
     let evHold = 0, prevE = 0, evOn = -1; const events = [], cz = new Float64Array(nb + 1);
     for (let f = 0; f < nfr; f++) {
-      const st = f * hop;
+      const st = f * hop; prg(0.03 + 0.97 * f / nfr);
       for (let i = 0; i < N; i++) { re[i] = pad[st + i] * w[i]; im[i] = 0; } fft(re, im, false);
       for (let k = 0; k < nb; k++) Y2[k] = re[k] * re[k] + im[k] * im[k];
       // MCRA: zaman-frekansta yumuşatılmış güç, yerel minimum, konuşma varlığı → değişken yumuşatmalı gürültü
@@ -534,7 +539,7 @@ const DSP = (() => {
     const k0 = Math.max(1, Math.round(300 / fs * N)), k1 = Math.min(nb - 1, Math.round(Math.min(3400, fs * 0.45) / fs * N)), nf = Math.max(0, Math.floor((x.length - N) / hop) + 1);
     const E = new Float64Array(nf), F = new Float64Array(nf);
     for (let f = 0; f < nf; f++) {
-      let m = 0; for (let i = 0; i < N; i++) m += x[f * hop + i]; m /= N;
+      prg(f / nf); let m = 0; for (let i = 0; i < N; i++) m += x[f * hop + i]; m /= N;
       for (let i = 0; i < N; i++) { re[i] = (x[f * hop + i] - m) * w[i]; im[i] = 0; } fft(re, im, false);
       let s = 0, lg = 0; for (let k = k0; k <= k1; k++) { const p = re[k] * re[k] + im[k] * im[k] + 1e-300; s += p; lg += Math.log(p); }
       const c = k1 - k0 + 1; E[f] = s / c; F[f] = Math.exp(lg / c) / (s / c);
@@ -588,6 +593,7 @@ const DSP = (() => {
     const nOut = Math.floor(n / speed), y = new Float64Array(nOut + Wl), nw = new Float64Array(nOut + Wl), w = window('hann', Wl);
     let prev = 0;
     for (let k = 0; k * Hs < nOut; k++) {
+      prg(k * Hs / nOut);
       const nom = Math.round(k * Ha); let best = Math.max(0, Math.min(n - Wl, nom));
       if (k > 0) {
         const nat = prev + Hs, a0 = Math.max(0, nom - D), a1 = Math.min(n - Wl, nom + D); let bc = -Infinity;
@@ -609,7 +615,7 @@ const DSP = (() => {
   // konuşma patlamaları — dokunulmadan kalır. Dönüş: {y, bursts, rate (1/s), kept}
   function decrackle(x, fs, opt) {
     opt = opt || {}; const n = x.length, W = Math.max(4, Math.round(fs * 0.001)), nf = Math.floor(n / W);
-    const hp = filtfilt(design('hp', {order: 4, f1: Math.min(300, fs * 0.2)}, fs), x), e = new Float64Array(nf);
+    const hp = part(0, 0.3, () => filtfilt(design('hp', {order: 4, f1: Math.min(300, fs * 0.2)}, fs), x)), e = new Float64Array(nf);
     for (let j = 0; j < nf; j++) { let q = 0; for (let i = j * W; i < (j + 1) * W; i++) q += hp[i] * hp[i]; e[j] = Math.sqrt(q / W); }
     const B = 200, bg = new Float64Array(nf), tmp = [];
     for (let j = 0; j < nf; j += 20) { tmp.length = 0; for (let k = Math.max(0, j - B / 2); k < Math.min(nf, j + B / 2); k++) tmp.push(e[k]); tmp.sort((a, b) => a - b); const md = tmp[tmp.length >> 1] || 1e-300; for (let k = j; k < Math.min(nf, j + 20); k++) bg[k] = md; }
@@ -624,6 +630,7 @@ const DSP = (() => {
     const f4 = fs / D4, Lw = Math.round(f4 * 0.04), l0 = Math.max(1, Math.floor(f4 / 400)), l1 = Math.ceil(f4 / 80), hopB = Math.max(1, Math.round(f4 * 0.01)), voiced = new Uint8Array(nf), seg = new Float64Array(Lw + l1);
     let run = 0;
     for (let c = 0; c + Lw + l1 < m4; c += hopB) {
+      prg(0.3 + 0.7 * c / m4);
       let mu = 0; for (let i = 0; i < Lw + l1; i++) { seg[i] = r4[c + i]; mu += seg[i]; } mu /= Lw + l1; for (let i = 0; i < Lw + l1; i++) seg[i] -= mu;
       let e0 = 0; for (let i = 0; i < Lw; i++) e0 += seg[i] * seg[i]; if (e0 <= 0) continue; let best = 0;
       for (let l = l0; l <= l1; l++) { let cc = 0, el = 0; for (let i = 0; i < Lw; i++) { cc += seg[i] * seg[i + l]; el += seg[i + l] * seg[i + l]; } const r = cc / Math.sqrt(e0 * el + 1e-300); if (r > best) best = r; }
@@ -722,11 +729,11 @@ const DSP = (() => {
     }
     // PSD
     const nfft = Math.min(8192, nextPow2(n) >> (n < 16384 ? 1 : 0)); if (nfft < 256) return res;
-    const P = welch(plan.dc === 'lin' ? dl : x, fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 600}), f = P.f, y = P.y, df = P.df, nyq = fs / 2;
+    const P = part(0, 0.05, () => welch(plan.dc === 'lin' ? dl : x, fs, {nfft, win: 'hann', overlap: 0.5, scale: 'psd', maxSeg: 600})), f = P.f, y = P.y, df = P.df, nyq = fs / 2;
     const med = (a, b) => { const c = Array.from(y.slice(Math.max(0, a), Math.min(y.length, b))).sort((p, q) => p - q); return c.length ? c[c.length >> 1] : 0; };
     // tonal parazit (şebeke 50/60 Hz ya da herhangi bir temel frekans + harmonikleri): yalnız arka planda (en sessiz
     // pencerelerde) aranır; böylece yalnızca olay sırasında görünen gerçek sinyal tonları parazit sayılmaz
-    const tn = tonalFamily(plan.dc === 'lin' ? dl : x, fs);
+    const tn = part(0.05, 0.1, () => tonalFamily(plan.dc === 'lin' ? dl : x, fs));
     if (tn) {
       plan.notch = tn.f0; plan.nh = tn.nh; plan.nq = 30;
       log.push(`${tn.mains ? 'Şebeke uğultusu' : 'Tonal parazit'}: ${tn.f0} Hz ve harmonikleri (${tn.hits.join(', ')}. harmonik, arka plandan ${tn.prom.toFixed(0)} dB yüksek) → notch ×${tn.nh}`);
@@ -738,18 +745,18 @@ const DSP = (() => {
     if (fs > 44100) { plan.lp = 20000; log.push('Örnekleme >44,1 kHz: 20 kHz üstü alçak geçiren ile kesilecek'); }
     // ön temizleme kopyası (tık ve sessiz bölüm analizi için)
     let z = plan.dc === 'lin' ? dl : Float64Array.from(x, v => v - mean);
-    if (plan.hp) z = filtfilt(design('hp', {order: 4, f1: plan.hp}, fs), z);
-    if (plan.notch) z = filtfilt(design('notch', {f1: plan.notch, Q: plan.nq, harmonics: plan.nh}, fs), z);
+    if (plan.hp) z = part(0.1, 0.15, () => filtfilt(design('hp', {order: 4, f1: plan.hp}, fs), z));
+    if (plan.notch) z = part(0.15, 0.25, () => filtfilt(design('notch', {f1: plan.notch, Q: plan.nq, harmonics: plan.nh}, fs), z));
     // tık / pop
     if (coarse) log.push('Tık/pop: kuantalı sinyalde 1 adımlık geçişler tık sayılmaz; atlandı');
     else for (const sg of [8, 12]) {
-      const fl = hampelFlags(z, 5, sg, null, clickMin(z)), frac = fl.length / n;
+      const fl = part(sg === 8 ? 0.25 : 0.4, sg === 8 ? 0.4 : 0.55, () => hampelFlags(z, 5, sg, null, clickMin(z))), frac = fl.length / n;
       if (frac < 0.005) { if (fl.length) { plan.click = true; plan.cs = sg; log.push(`Tık/pop: ${fl.length} olay (σ>${sg}) → temizlenecek`); } else log.push('Tık/pop bulunmadı'); break; }
       if (sg === 12) log.push(`Tık/pop: aykırı örnek oranı yüksek (%${(100 * frac).toFixed(2)}), sinyalin doğal yapısı olabilir; otomatik temizleme atlandı`);
     }
     // çıtırtı: sık, çok kısa geniş bant patlamalar (saniyede ≥ 5) → bastırılır; darbe olayları (sönümlü / güçlü) korunur
     if (!coarse && n >= fs * 2) {
-      const cr = decrackle(z, fs, {thrDb: 8});
+      const cr = part(0.55, 0.97, () => decrackle(z, fs, {thrDb: 8}));
       if (cr.rate >= 5) { plan.crackle = true; log.push(`Çıtırtı: saniyede ${cr.rate.toFixed(0)} kısa patlama → bastırılacak (${cr.kept} uzun/güçlü olay korunuyor)`); }
       else log.push('Çıtırtı bulunmadı');
     }
@@ -857,7 +864,7 @@ const DSP = (() => {
       // artık yanıt: giriş bittikten sonra sıfır girişle salınım (en fazla ~2 periyot)
       const tail = Math.min(Math.ceil(2 * fs / freqs[j]), 200000);
       for (let i = 0; i < tail; i++) { const yy = b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = 0; y2 = y1; y1 = yy; if (yy > mx) mx = yy; if (yy < mn) mn = yy; }
-      pos[j] = mx; neg[j] = -mn;
+      pos[j] = mx; neg[j] = -mn; prg((j + 1) / freqs.length);
     }
     const mm = pos.map((v, i) => Math.max(v, neg[i])); return {f: Float64Array.from(freqs), pos, neg, maximax: mm};
   }
@@ -877,7 +884,7 @@ const DSP = (() => {
       for (let i = 0; i < nfft; i++) { ar[i] = (x[st + i] - mx) * w[i]; ai[i] = 0; br[i] = (y[st + i] - my) * w[i]; bi[i] = 0; }
       fft(ar, ai, false); fft(br, bi, false);
       for (let k = 0; k < nb; k++) { Sxx[k] += ar[k] * ar[k] + ai[k] * ai[k]; Syy[k] += br[k] * br[k] + bi[k] * bi[k]; Sr[k] += ar[k] * br[k] + ai[k] * bi[k]; Si[k] += ar[k] * bi[k] - ai[k] * br[k]; }   // conj(X)*Y
-      nseg++;
+      nseg++; prg(st / n0);
     } }
     if (!nseg) throw new Error('Veri NFFT için çok kısa');
     const f = new Float64Array(nb), h1 = new Float64Array(nb), h2 = new Float64Array(nb), ph = new Float64Array(nb), coh = new Float64Array(nb);
@@ -1025,6 +1032,7 @@ const DSP = (() => {
     const hr = new Float64Array(N), hi = new Float64Array(N); hr.set(b); fft(hr, hi, false);
     const xr = new Float64Array(N), xi = new Float64Array(N);
     for (let s0 = 0; s0 < n; s0 += blk) {
+      prg(s0 / n);
       xr.fill(0); xi.fill(0); const e = Math.min(n, s0 + blk); for (let i = s0; i < e; i++) xr[i - s0] = x[i];
       fft(xr, xi, false);
       for (let k = 0; k < N; k++) { const a = xr[k] * hr[k] - xi[k] * hi[k], c = xr[k] * hi[k] + xi[k] * hr[k]; xr[k] = a; xi[k] = c; }
@@ -1075,8 +1083,8 @@ const DSP = (() => {
   }
   function rainflow(x, del) {
     const {tp} = turningPoints(x, del), st = [], cyc = [];   // [aralık, ortalama, sayım]
-    for (const v of tp) {
-      st.push(v);
+    let ti = 0; for (const v of tp) {
+      if (!(ti++ & 32767)) prg(ti / tp.length); st.push(v);
       while (st.length >= 3) {
         const n = st.length, X = Math.abs(st[n - 1] - st[n - 2]), Y = Math.abs(st[n - 2] - st[n - 3]);
         if (X < Y) break;
@@ -1104,7 +1112,7 @@ const DSP = (() => {
     const W = Math.max(4, Math.round(win * fs)), H = Math.max(1, Math.round((hop || win / 2) * fs)), n = x.length;
     const nf = Math.max(0, Math.floor((n - W) / H) + 1), kurt = new Float64Array(nf), crest = new Float64Array(nf), rms = new Float64Array(nf);
     for (let j = 0; j < nf; j++) {
-      const a = j * H; let s = 0; for (let i = a; i < a + W; i++) s += x[i]; const mu = s / W;
+      if (!(j & 63)) prg(j / nf); const a = j * H; let s = 0; for (let i = a; i < a + W; i++) s += x[i]; const mu = s / W;
       let m2 = 0, m4 = 0, pk = 0; for (let i = a; i < a + W; i++) { const d = x[i] - mu, d2 = d * d; m2 += d2; m4 += d2 * d2; const ad = Math.abs(d); if (ad > pk) pk = ad; }
       m2 /= W; m4 /= W; kurt[j] = m2 > 0 ? m4 / (m2 * m2) : NaN; rms[j] = Math.sqrt(m2); crest[j] = m2 > 0 ? pk / Math.sqrt(m2) : NaN;
     }
@@ -1145,7 +1153,7 @@ const DSP = (() => {
         if ((y1 > y2 && y1 >= y) || (y1 < y2 && y1 <= y)) { const p = y2 - 2 * y1 + y, q = p ? 0.5 * (y2 - y) / p : 0; push(y1 - 0.25 * (y2 - y) * q); }   // parabolik tepe
         y2 = y1; y1 = y;
       }
-      push(y1); for (let i = 0; i + 1 < top; i++) add(Math.abs(st[i + 1] - st[i]), 0.5); D[j] = d; rms[j] = Math.sqrt(s2 / (n || 1));
+      push(y1); for (let i = 0; i + 1 < top; i++) add(Math.abs(st[i + 1] - st[i]), 0.5); D[j] = d; rms[j] = Math.sqrt(s2 / (n || 1)); prg((j + 1) / freqs.length);
     }
     return {f: Float64Array.from(freqs), D, rms, dur: n / fs};
   }
@@ -1164,18 +1172,18 @@ const DSP = (() => {
     const out = []; let best = null;
     for (let N = 16; N <= 1024 && N * 40 <= x.length; N *= 2) {
       const w = window('hann', N), nb = N / 2 + 1, m2 = new Float64Array(nb), m4 = new Float64Array(nb), re = new Float64Array(N), im = new Float64Array(N), hop = Math.max(N / 2, Math.floor(x.length / 60000)); let c = 0;
-      for (let s = 0; s + N <= x.length; s += hop) { let mu = 0; for (let i = 0; i < N; i++) mu += x[s + i]; mu /= N; for (let i = 0; i < N; i++) { re[i] = (x[s + i] - mu) * w[i]; im[i] = 0; } fft(re, im, false); for (let k = 0; k < nb; k++) { const p = re[k] * re[k] + im[k] * im[k]; m2[k] += p; m4[k] += p * p; } c++; }
+      for (let s = 0; s + N <= x.length; s += hop) { let mu = 0; for (let i = 0; i < N; i++) mu += x[s + i]; mu /= N; for (let i = 0; i < N; i++) { re[i] = (x[s + i] - mu) * w[i]; im[i] = 0; } fft(re, im, false); for (let k = 0; k < nb; k++) { const p = re[k] * re[k] + im[k] * im[k]; m2[k] += p; m4[k] += p * p; } if (!(c++ & 255)) prg((Math.log2(N) - 4 + s / x.length) / 7); }
       for (let k = 2; k < nb - 2; k++) { const sk = m2[k] > 0 ? m4[k] * c / (m2[k] * m2[k]) - 2 : 0, q = {f: k * fs / N, bw: 2 * fs / N, sk, n: c, N}; if (sk - 4 / Math.sqrt(c) * 2 > (best ? best.sk - 8 / Math.sqrt(best.n) : 0)) best = q; } out.push(N);
     }
     return best;
   }
   function envelope(x, fs, f1, f2) {   // f1–f2 bandının genlik zarfı: karmaşık demodülasyon + alçak geçiren (sıfır faz)
     const n = x.length, fc = (f1 + f2) / 2, hb = (f2 - f1) / 2, a = new Float64Array(n), b = new Float64Array(n), w = 2 * Math.PI * fc / fs; for (let i = 0; i < n; i++) { a[i] = x[i] * Math.cos(w * i); b[i] = -x[i] * Math.sin(w * i); }
-    const F = design('lp', {order: 4, f1: Math.min(hb, 0.45 * fs)}, fs), p = filtfilt(F, a), q = filtfilt(F, b), e = new Float64Array(n); for (let i = 0; i < n; i++) e[i] = 2 * Math.hypot(p[i], q[i]); return e;
+    const F = design('lp', {order: 4, f1: Math.min(hb, 0.45 * fs)}, fs), p = part(0.05, 0.5, () => filtfilt(F, a)), q = part(0.5, 0.95, () => filtfilt(F, b)), e = new Float64Array(n); for (let i = 0; i < n; i++) e[i] = 2 * Math.hypot(p[i], q[i]); return e;
   }
   function envSpec(x, fs, f1, f2, opt) {
-    const e = envelope(x, fs, f1, f2), D = Math.max(1, Math.floor(fs / (4 * (f2 - f1)))), m = Math.floor(e.length / D), y = new Float64Array(m); for (let i = 0; i < m; i++) { let s = 0; for (let k = 0; k < D; k++) s += e[i * D + k]; y[i] = s / D; }
-    const fd = fs / D, df = Math.max(opt && opt.df || 0.5, 2 * fd / m), r = welch(y, fd, {df, win: 'hann', overlap: 0.5, scale: 'amp'}); let mu = 0; for (const v of y) mu += v; return Object.assign(r, {mean: mu / m, fsd: fd});
+    const e = part(0, 0.9, () => envelope(x, fs, f1, f2)), D = Math.max(1, Math.floor(fs / (4 * (f2 - f1)))), m = Math.floor(e.length / D), y = new Float64Array(m); for (let i = 0; i < m; i++) { let s = 0; for (let k = 0; k < D; k++) s += e[i * D + k]; y[i] = s / D; }
+    const fd = fs / D, df = Math.max(opt && opt.df || 0.5, 2 * fd / m), r = part(0.9, 1, () => welch(y, fd, {df, win: 'hann', overlap: 0.5, scale: 'amp'})); let mu = 0; for (const v of y) mu += v; return Object.assign(r, {mean: mu / m, fsd: fd});
   }
   // ---- Sinüs tarama: izleyici süzgeç ---- frekans ve faz referansın yukarı sıfır geçişlerinden; her pencerede (cyc çevrim) her kanala
   // a·cos φ + b·sin φ + c en küçük kareler uydurulur. chs[0] = referans
@@ -1185,6 +1193,7 @@ const DSP = (() => {
     const K = Z.length, f = [], t = [], amp = chs.map(() => []), ph = chs.map(() => []), res = []; if (K < cyc + 1) return {f, t, amp, ph, res, cycles: K};
     const step = Math.max(1, Math.floor(cyc / 2));
     for (let k = 0; k + cyc < K; k += step) {
+      prg(0.1 + 0.9 * k / K);
       const P = (Z[k + cyc] - Z[k]) / cyc, fr = fs / P; let okk = true; for (let i = k; i < k + cyc; i++) { const d = Z[i + 1] - Z[i]; if (d > 1.5 * P || d < 0.6 * P) { okk = false; break; } } if (!okk || (opt.f1 && fr < opt.f1) || (opt.f2 && fr > opt.f2)) continue;
       const i0 = Math.ceil(Z[k]), i1 = Math.floor(Z[k + cyc]); if (i1 - i0 < 8) continue; let q = k, cc = 0, ss = 0, cs = 0, c1 = 0, s1 = 0, N = 0; const ac = chs.map(() => 0), as = chs.map(() => 0), a0 = chs.map(() => 0), pw = chs.map(() => 0);
       for (let i = i0; i <= i1; i++) { while (q < k + cyc - 1 && i > Z[q + 1]) q++; const u = 2 * Math.PI * (i - Z[q]) / (Z[q + 1] - Z[q]), c = Math.cos(u), s = Math.sin(u); cc += c * c; ss += s * s; cs += c * s; c1 += c; s1 += s; N++; for (let j = 0; j < chs.length; j++) { const v = chs[j][i]; ac[j] += v * c; as[j] += v * s; a0[j] += v; pw[j] += v * v; } }
@@ -1199,6 +1208,6 @@ const DSP = (() => {
     const s = stats(x, del, 0, x.length), h = new Float64Array(nb), w = (s.max - s.min) / nb || 1; let m3 = 0, m4 = 0, m2 = 0, o3 = 0, n = 0; for (let i = 0; i < x.length; i++) { if (del && del[i]) continue; const v = x[i]; if (!isFinite(v)) continue; n++; h[Math.min(nb - 1, Math.floor((v - s.min) / w))]++; const d = v - s.mean, d2 = d * d; m2 += d2; m3 += d2 * d; m4 += d2 * d2; if (Math.abs(d) > 3 * s.std) o3++; }
     m2 /= n; const sd = Math.sqrt(m2); return {x: Float64Array.from({length: nb}, (_, i) => s.min + (i + 0.5) * w), y: h.map(v => v / n / w), n, mean: s.mean, std: s.std, skew: m3 / n / (sd * m2), kurt: m4 / n / (m2 * m2), crest: Math.max(s.max - s.mean, s.mean - s.min) / s.std, out3: o3 / n, w};
   }
-  return {fds, psdFds, fdsPsd, gammaFn, specKurt, envelope, envSpec, sweepTrack, distrib, chi2q, psdCI, noiseFloorMinStat, levelSegments, autoClean, quantStep, omlsa, omlsaN, noiseProfile, decrackle, transientEvents, speechSegments, levelAgc, wsola, fft, window, nextPow2, segment, welch, spectrogram, design, filtfilt, hampelFlags, spikeAuto, grossFlags, detrendLinear, declick, spectralDenoise, resample, stats, wavBlob, octaveBands, resonances, parseWav, srs, srsFreqs, frf, wA, wC, iirDesign, firwin, firApply, filterDesign, filterApply, freqResp, rainflow, rainflowSummary, turningPoints, slidingStats, fftAny, polyRoots};
+  return {onProg, fds, psdFds, fdsPsd, gammaFn, specKurt, envelope, envSpec, sweepTrack, distrib, chi2q, psdCI, noiseFloorMinStat, levelSegments, autoClean, quantStep, omlsa, omlsaN, noiseProfile, decrackle, transientEvents, speechSegments, levelAgc, wsola, fft, window, nextPow2, segment, welch, spectrogram, design, filtfilt, hampelFlags, spikeAuto, grossFlags, detrendLinear, declick, spectralDenoise, resample, stats, wavBlob, octaveBands, resonances, parseWav, srs, srsFreqs, frf, wA, wC, iirDesign, firwin, firApply, filterDesign, filterApply, freqResp, rainflow, rainflowSummary, turningPoints, slidingStats, fftAny, polyRoots};
 })();
 if (typeof module !== 'undefined') module.exports = DSP;

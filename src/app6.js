@@ -82,8 +82,9 @@ async function evalFormula(src, pre) {
   // "Kanal ekle" ile eklenen adlar seçilen kanala bağlıdır (aynı adlı kanal başka dosyada da olsa)
   let picks = {}; try { picks = JSON.parse(($('#exprIn') && $('#exprIn').dataset.picks) || '{}'); } catch (_) {}
   for (const id of ids) if (!pre[id] && picks[id]) { const c = allFiles().flatMap(f => f.channels).find(c => c.uid === picks[id]); if (c) pre[id] = c; }
-  const map = {};
+  const map = {}; if (S.prog && !S.prog.on()) S.prog.n(ids.length + 1);
   for (const id of ids) { const c = pre[id] || resolveChannel(id); await ensureLoaded(c); map[id] = {v: c.del ? DSP.segment(c.data, c.del, 0, c.n) : c.data, fs: c.fs, ch: c}; }
+  if (S.busyDepth) await sleep(0);
   return EXPR.run(src, {DSP, resolve: n => { if (!map[n]) throw new Error('Yüklenmemiş: ' + n); return map[n]; }});
 }
 const UNIT_FX = {int: u => u ? u + '·s' : '', der: u => u ? u + '/s' : '', none: () => '', fs: u => u};
@@ -129,7 +130,7 @@ async function runPair() {
 async function runScal() {
   const ax = activeAxes(), out = $('#sOut'); out.textContent = ''; if (!ax) return toast('Önce grafikte iz olmalı');
   const fn = sv('sOp'), arg = fn === 'percentile' ? ',' + num('sP') : '', lines = [];
-  await busy('Hesaplanıyor…', async () => {
+  await busy('Hesaplanıyor…', async prog => { prog.n(ax.traces.filter(t => t.visible && t.ch).length);
     try { for (const t of ax.traces) { if (!t.visible || !t.ch) continue; const v = await evalFormula(fn + '(A' + arg + ')', {A: t.ch}); lines.push(t.label + ':  ' + (+v.toPrecision(7)) + (t.ch.unit && ['rms', 'mean', 'std', 'max', 'min', 'p2p', 'median', 'meanabs', 'percentile'].includes(fn) ? ' ' + t.ch.unit : '')); } }
     catch (e) { lines.push('Hata: ' + e.message); }
   });
@@ -176,7 +177,7 @@ function editDerivedFormula(c) {
     const src = ta.value.trim(); if (!src) { msg.textContent = 'Formül boş'; return false; }
     (async () => {
       try {
-        msg.textContent = 'Hesaplanıyor…'; const res = await evalFormulaFor(src, ta); msg.textContent = '';
+        msg.textContent = ''; let res, er = null; await busy('Hesaplanıyor…', async () => { try { res = await evalFormulaFor(src, ta); } catch (e) { if (isCancel(e)) throw e; er = e; } }); if (er) throw er; if (res === undefined) return;
         if (typeof res === 'number') { msg.textContent = 'Sonuç skaler (' + res + '); kanal için dizi gerekir'; return; }
         const s0 = res.ch; c.data = res.v; c.n = res.v.length; c.pyr = null; c._mm = null; c.del = null; c.delCount = 0;
         if (s0 && s0.n === c.n) c.copyTiming(s0); else if (s0) { c.g = null; c.tmap = null; c.offRef = null; c.srcOff = s0.offRef || offRefOf(s0.file) || s0.srcOff; c.t0 = s0.t(0); if (res.fs) c.setFs(res.fs); }

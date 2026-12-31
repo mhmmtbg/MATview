@@ -19,7 +19,7 @@ function dxTable(head, rows, widths, o = {}) {
     + (head ? `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${head.map((t, i) => cp(t, widths[i], 'E5E8EE', true)).join('')}</w:tr>` : '')
     + rows.map(r => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((t, i) => cp(t, widths[i], o.firstShd && i === 0 ? 'EEF0F4' : null, o.firstShd && i === 0)).join('')}</w:tr>`).join('') + '</w:tbl>';
 }
-async function repDocx(m) {
+async function repDocx(m, prog) {
   const items = REP.items, W = 10206, rels = [], media = [], enc = new TextEncoder(); let rid = 10, imgN = 0, did = 1;
   const addImg = url => { const id = 'rId' + (rid++), ext = dxExt(url), name = 'image' + (++imgN) + '.' + ext; media.push(['word/media/' + name, dxBytes(url)]); return {id, name, ext}; };
   // üst bilgi için logo (header1 kendi ilişki dosyasına sahip)
@@ -56,6 +56,7 @@ async function repDocx(m) {
   let figN = 0, tabN = 0, ti = 0; const tocRows = [];
   const bmark = (inner, name) => { const id = ++bm; return `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${id}"/>`; };
   for (let ii = 0; ii < items.length; ii++) {
+    if (prog) { prog(0.95 * ii / items.length); await prog.tick(); }
     const it = items[ii], nx = items[ii + 1];
     if (it.type === 'fig' && it.half && nx && nx.type === 'fig' && nx.half) {
       const cell = q => { figN++; const nm = '_Ref_f' + figN, a = addImg(q.url), w = 85, hh = Math.min(w * q.ar, 110), ww = hh / q.ar; tocRows.push([`Şekil ${figN}: ${q.title || ''}`, nm, toc[ti++]?.[1] ?? '', 'f']);
@@ -89,4 +90,4 @@ async function repDocx(m) {
   if (m.logo) { files.push(['word/media/logo.' + logoExt, logoBytes], ['word/_rels/header1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLogo" Type="${R}/image" Target="media/logo.${logoExt}"/></Relationships>`]); if (logoExt === 'svg') toast('SVG logo Word’de görünmeyebilir; PNG/JPEG önerilir', 6000); }
   return XLSX.zip([...files, ...media], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 }
-async function repDocxSave() { const m = repMeta(); try { const b = await repDocx(m); await saveBlob(b, sanitizeName(m.docNo || m.title || 'rapor') + '_' + sanitizeName(m.rev || 'A') + '.docx'); } catch (e) { toast('Word çıktısı hatası: ' + e.message, 8000); } }
+async function repDocxSave() { const m = repMeta(); try { let b = null, er = null; await busy('Word raporu hazırlanıyor…', async prog => { try { b = await repDocx(m, prog); } catch (e) { if (isCancel(e)) throw e; er = e; } }); if (er) throw er; if (!b) return; await saveBlob(b, sanitizeName(m.docNo || m.title || 'rapor') + '_' + sanitizeName(m.rev || 'A') + '.docx'); } catch (e) { toast('Word çıktısı hatası: ' + e.message, 8000); } }

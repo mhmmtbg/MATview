@@ -339,6 +339,7 @@ while (tf-t)*d>0 && ~stop
   for m=1:numel(tq), n=n+1; if n>numel(T), T(2*n)=0; Y(1,2*n)=0; end, T(n)=tq(m); if tq(m)==tn, Y(:,n)=yn; else, Y(:,n)=odi(y,K,hd,(tq(m)-t)/hd,D); end, end
   if ~bad, g=1.25*(er/rt)^(1/q); if g>0.2, h=h/g; else, h=5*h; end, end
   t=tn; y=yn; K(:,1)=K(:,s); if ~isempty(nn), K(:,1)=f(t,y,ex{:}); end
+  prog__((t-ts(1))/(tf-ts(1)),'diferansiyel denklem');
 end
 T=T(1:n)'; Y=Y(:,1:n).'; if nargout==1 , varargout={struct('x',T','y',Y.','xe',te','ye',ye.','ie',ie','stats',struct('nsteps',nst,'nfailed',nf))}; else, varargout={T,Y,te,ye,ie}; end
 end

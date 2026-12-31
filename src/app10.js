@@ -29,7 +29,8 @@ async function binMatBuild(f, o, prog, subs) {
     let k = 0; for (const c of fl) {
       await ensureLoaded(c); let d = c.data; if (o.nan && c.del) { d = Float64Array.from(d); for (let i = 0; i < d.length; i++) if (c.del[i]) d[i] = NaN; }
       const own = d.length !== n && o.time !== false, vn = uniq(c.name, own ? 55 : 63); vars.push({name: vn, data: d});
-      if (own) { const tt = new Float64Array(d.length); for (let i = 0; i < tt.length; i++) tt[i] = c.t(i); vars.push({name: uniq(vn + '_zaman_s'), data: tt}); }   // açarken <ad>_zaman_s kanalın zamanı olur if (prog) prog(++k / (fl.length + 1) * 0.3);
+      if (own) { const tt = new Float64Array(d.length); for (let i = 0; i < tt.length; i++) tt[i] = c.t(i); vars.push({name: uniq(vn + '_zaman_s'), data: tt}); }   // açarken <ad>_zaman_s kanalın zamanı olur
+      if (prog) prog(++k / (fl.length + 1) * (o.raw ? 0.3 : 1));
     }
   }
   if (o.raw) for (const s of subs) {

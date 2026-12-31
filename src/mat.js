@@ -4,14 +4,14 @@ const MAT = (() => {
   const CLS = {1:'cell',2:'struct',3:'object',4:'char',5:'sparse',6:'double',7:'single',8:'int8',9:'uint8',10:'int16',11:'uint16',12:'int32',13:'uint32',14:'int64',15:'uint64'};
   const NUMERIC = new Set([6,7,8,9,10,11,12,13,14,15]);
 
-  async function inflate(u8, maxBytes) {
+  async function inflate(u8, maxBytes, up) {   // up(bayt): açılan toplam bayt
     const stream = (u8 instanceof Blob ? u8 : new Blob([u8])).stream().pipeThrough(new DecompressionStream('deflate'));
     const reader = stream.getReader();
     const chunks = []; let total = 0;
     for (;;) {
       const {done, value} = await reader.read();
       if (done) break;
-      chunks.push(value); total += value.length;
+      chunks.push(value); total += value.length; if (up) up(total);
       if (maxBytes && total >= maxBytes) { try { await reader.cancel(); } catch (e) {} break; }
     }
     if (chunks.length === 1) return chunks[0];
@@ -171,11 +171,11 @@ const MAT = (() => {
         else await walkLazy(file, o, le, null, null, out, 0, hb);                        // tek değişken: başlık zaten okundu
       }
       if (next <= o) break;
-      o = next;
+      o = next; if (onProgress) onProgress(0.5 * Math.min(1, o / file.size));
     }
     let k = 0, done = 0;
     await Promise.all(Array.from({length: Math.min(WALK_PAR, jobs.length)}, async () => {
-      while (k < jobs.length) { const j = jobs[k++]; await walkLazy(file, j.o, le, null, null, j.out, 0, j.hb); done++; if (onProgress) onProgress(done / jobs.length); }
+      while (k < jobs.length) { const j = jobs[k++]; await walkLazy(file, j.o, le, null, null, j.out, 0, j.hb); done++; if (onProgress) onProgress(0.5 + 0.5 * done / jobs.length); }
     }));
     const vars = items.flat();
     return {file, lazy: true, le, vars, header: head.trim()};
@@ -199,8 +199,8 @@ const MAT = (() => {
       get size() { return mem.size; }
     };
   })();
-  async function lazyBytes(m, v) {
-    if (v.compressed) return inflate(m.file.slice(v.compOff, v.compOff + v.compSize));
+  async function lazyBytes(m, v, up) {
+    if (v.compressed) return inflate(m.file.slice(v.compOff, v.compOff + v.compSize), 0, up);
     if (v.endOff - v.off > 2.1e9) throw new Error(v.name + ' tek parçada okunamayacak kadar büyük (' + ((v.endOff - v.off) / 1e9).toFixed(1) + ' GB)');
     return rd(m.file, v.off, v.endOff - v.off);
   }
@@ -224,25 +224,27 @@ const MAT = (() => {
   }
   // sayısal veriyi dosyadan PIECE baytlık dilimlerle doğrudan out[at…] içine okur (2 GB'lık tek okuma ve ikinci kopya yok)
   const PIECE = 1 << 28;
-  async function loadInto(m, v, out, at) {
+  async function loadInto(m, v, out, at, up) {
     const hd = hdrOf(await rd(m.file, v.off, 4096), m.le), dt = readTag(hd.dv, hd.o, m.le), T = TYPE[dt.type]; if (!T) throw new Error('Desteklenmeyen veri türü: ' + dt.type);
-    const sz = T[1], n = Math.min(v.count, Math.floor(dt.size / sz)), per = Math.floor(PIECE / sz), base = v.off + dt.data;
-    for (let i = 0; i < n; i += per) { const k = Math.min(per, n - i), b = await rd(m.file, base + i * sz, k * sz); if (b.length < k * sz) throw new Error(v.name + ': dosya beklenenden kısa'); out.set(readNumeric(new DataView(b.buffer, b.byteOffset, b.byteLength), 0, dt.type, k, m.le), at + i); }
+    const sz = T[1], n = Math.min(v.count, Math.floor(dt.size / sz)), per = Math.floor((PIECE >> 2) / sz), base = v.off + dt.data;
+    for (let i = 0; i < n; i += per) { const k = Math.min(per, n - i), b = await rd(m.file, base + i * sz, k * sz); if (b.length < k * sz) throw new Error(v.name + ': dosya beklenenden kısa'); out.set(readNumeric(new DataView(b.buffer, b.byteOffset, b.byteLength), 0, dt.type, k, m.le), at + i); if (up) up(Math.min(1, (i + k) / n)); }
   }
   const alloc = (n, name) => { try { return new Float64Array(n); } catch (_) { throw new Error(name + ' belleğe sığmıyor (' + (n * 8 / 1e9).toFixed(1) + ' GB)'); } };
-  async function open(file) { return joinParts(await open0(file)); }
-  async function open0(file) {
+  // tamamı belleğe alınan dosya: büyükse parça parça okunur (yüzde bildirmek için)
+  async function readBuf(file, up) { const C = 1 << 25; if (!up || file.size < 2 * C) return file.arrayBuffer(); const o = new Uint8Array(file.size); for (let i = 0; i < file.size; i += C) { o.set(new Uint8Array(await file.slice(i, Math.min(file.size, i + C)).arrayBuffer()), i); up(Math.min(1, (i + C) / file.size)); } return o.buffer; }
+  async function open(file, up) { return joinParts(await open0(file, up)); }
+  async function open0(file, up) {
     const pre = new Uint8Array(await file.slice(0, 2048).arrayBuffer()); const hasSig = p => pre.length >= p + 4 && pre[p] === 0x89 && pre[p + 1] === 0x48 && pre[p + 2] === 0x44 && pre[p + 3] === 0x46;
     const head0 = new TextDecoder('latin1').decode(pre.subarray(0, 116));
     if (/7\.3/.test(head0.slice(0, 40)) || hasSig(0) || hasSig(512) || hasSig(1024)) {
       const big = file.size > 1.5e9; // çok büyük dosyalar parça parça okunur
-      const m = await H5.open(file, big ? null : new Uint8Array(await file.arrayBuffer())); m.h5 = true; return m;
+      const m = await H5.open(file, big ? null : new Uint8Array(await readBuf(file, up && (p => up(0.7 * p)))), up && (p => up(big ? p : 0.7 + 0.3 * p))); m.h5 = true; return m;
     }
     if (file.size >= api.lazyMin) {
       if (api.idxCache) { const c = await IDX.get(file); if (c && c.vars && c.vars.length) return {file, lazy: true, le: c.le, vars: c.vars, header: c.header, fromIdx: true}; }
-      const m = await openLazy(file, pre, api.onScan); if (api.idxCache) IDX.put(file, m); return m;
+      const m = await openLazy(file, pre, up || api.onScan); if (api.idxCache) IDX.put(file, m); return m;
     }
-    const buf = await file.arrayBuffer();
+    const buf = await readBuf(file, up && (p => up(0.6 * p)));
     const u8 = new Uint8Array(buf);
     const head = new TextDecoder('latin1').decode(u8.subarray(0, 116));
     const dv = new DataView(buf);
@@ -263,7 +265,7 @@ const MAT = (() => {
           if (info.cls === 1 || info.cls === 2) { try { walkContainer(u8.subarray(o, t.next), le, info.name, info.name, vars, 0); } catch (e) { info.walkErr = String(e.message || e); } } }
       }
       if (t.next <= o) break;
-      o = t.next;
+      o = t.next; if (up) up(0.6 + 0.4 * Math.min(1, o / u8.length));
     }
     return {buf, u8, le, vars, header: head.trim()};
   }
@@ -282,18 +284,19 @@ const MAT = (() => {
     if (dt.type === 2 || dt.type === 1) { const a = v.off + dt.data, e = a + dt.size; return m.lazy ? m.file.slice(a, e) : new Blob([m.u8.subarray(a, e)]); }
     return new Blob([Uint8Array.from(await load(m, v))]);
   }
-  async function load(m, v) {
+  async function load(m, v, up) {   // up(0–1): ilerleme
+    const ub = up && v.compressed ? (t => up(Math.min(1, t / (v.count * (ESZ[v.cls] || 8))))) : null;
     if (v.parts) {
       const out = alloc(v.count, v.name); let at = 0;
-      for (const p of v.parts) { if (m.lazy && !p.compressed && !p.inline) await loadInto(m, p, out, at); else out.set(await load(m, p), at); at += p.count; }
+      for (const p of v.parts) { const a0 = at, uq = up && (q => up((a0 + q * p.count) / v.count)); if (m.lazy && !p.compressed && !p.inline) await loadInto(m, p, out, at, uq); else out.set(await load(m, p, uq), at); at += p.count; }
       return out;
     }
-    if (m.h5) return H5.load(m, v);
+    if (m.h5) return H5.load(m, v, up);
     if (v.inline) return parseMatrix(v.inline, m.le, true).data;
-    if (m.lazy && !v.compressed && v.numeric && v.endOff - v.off > PIECE) { const out = alloc(v.count, v.name); await loadInto(m, v, out, 0); return out; }
-    if (m.lazy) return parseMatrix(await lazyBytes(m, v), m.le, true).data;
+    if (m.lazy && !v.compressed && v.numeric && v.endOff - v.off > PIECE) { const out = alloc(v.count, v.name); await loadInto(m, v, out, 0, up); return out; }
+    if (m.lazy) return parseMatrix(await lazyBytes(m, v, ub), m.le, true).data;
     let bytes;
-    if (v.compressed) bytes = await inflate(m.u8.subarray(v.compOff, v.compOff + v.compSize));
+    if (v.compressed) bytes = await inflate(m.u8.subarray(v.compOff, v.compOff + v.compSize), 0, ub);
     else bytes = m.u8.subarray(v.off, v.endOff);
     const info = parseMatrix(bytes, m.le, true);
     return info.data;
@@ -340,19 +343,19 @@ const MAT = (() => {
     return {k: 'skip', name, cls};
   }
   // ağaç çıktısında bölünmüş değişkenler: parçalar yerine birleşik <ad>
-  async function readAll(m, only) {
-    const J = m.vars ? m.vars.filter(v => v.parts) : []; if (!J.length) return readAll0(m, only);
+  async function readAll(m, only, up) {
+    const J = m.vars ? m.vars.filter(v => v.parts) : []; if (!J.length) return readAll0(m, only, up);
     const pn = new Set(J.flatMap(v => v.parts.map(p => p.name))), plain = Object.assign({}, m, {vars: m.vars.filter(v => !v.parts)});
-    const out = (await readAll0(plain, only)).filter(t => !pn.has(t.name));
-    for (const v of J) if (!only || only.includes(v.name)) out.push({k: 'num', name: v.name, cls: CLSK[v.cls], dims: v.dims.slice(), re: await load(m, v), im: null});
+    const out = (await readAll0(plain, only, up && (p => up(0.5 * p)))).filter(t => !pn.has(t.name)); let jk = 0;
+    for (const v of J) if (!only || only.includes(v.name)) out.push({k: 'num', name: v.name, cls: CLSK[v.cls], dims: v.dims.slice(), re: await load(m, v, up && (p => up(0.5 + 0.5 * (jk + p) / J.length))), im: null}), jk++;
     return out;
   }
-  async function readAll0(m, only) {
-    if (m.h5) { const t = await H5.readTrees(m); return only ? t.filter(x => only.includes(x.name)) : t; }
+  async function readAll0(m, only, up) {
+    if (m.h5) { const t = await H5.readTrees(m, up); return only ? t.filter(x => only.includes(x.name)) : t; }
     if (m.lazy) {
-      const out = [];
+      const out = []; let k = 0;
       for (const v of m.vars) {
-        if (v.top != null || (only && !only.includes(v.name))) continue;
+        if (up) up(k++ / m.vars.length); if (v.top != null || (only && !only.includes(v.name))) continue;
         const b = await lazyBytes(m, v); out.push(treeAt(new DataView(b.buffer, b.byteOffset, b.byteLength), 0, m.le, 0));
       }
       return out;
@@ -362,7 +365,7 @@ const MAT = (() => {
       const t = readTag(dv0, o, m.le);
       if (t.type === 15) { const b = await inflate(u8.subarray(t.data, t.data + t.size)); const dv = new DataView(b.buffer, b.byteOffset, b.byteLength); const tr = treeAt(dv, 0, m.le, 0); if (!only || only.includes(tr.name)) out.push(tr); }
       else if (t.type === 14) { const tr = treeAt(dv0, o, m.le, 0); if (!only || only.includes(tr.name)) out.push(tr); }
-      if (t.next <= o) break; o = t.next;
+      if (t.next <= o) break; o = t.next; if (up) up(Math.min(1, o / u8.length));
     }
     return out;
   }

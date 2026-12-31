@@ -56,8 +56,8 @@ async function timeDiagReport(f, opt) {
   const tcand = []; vars.forEach((v, i) => { if (isVec(v) && (TIME_RE.test(leaf(v)) || /(_t|_time|_zaman_s|_zaman)$/.test(v.name) || used.has(i))) tcand.push(i); });
   L.push('== Zaman vektörleri (' + tcand.length + ') ==');
   if (!tcand.length) L.push('(yok — dosyada t / time / zaman / <ad>_t biçiminde vektör bulunamadı)');
-  for (const i of tcand.slice(0, 400)) {
-    const v = vars[i]; let s = an(v.name) + ' · n=' + v.count + ' · ' + v.clsName + (used.has(i) ? ' · ' + used.get(i) + ' kanal kullanıyor' : ' · kullanılmıyor');
+  let ti = 0; for (const i of tcand.slice(0, 400)) {
+    if (opt.prog) opt.prog(0.8 * ti++ / Math.min(400, tcand.length)); const v = vars[i]; let s = an(v.name) + ' · n=' + v.count + ' · ' + v.clsName + (used.has(i) ? ' · ' + used.get(i) + ' kanal kullanıyor' : ' · kullanılmıyor');
     try {
       const t = await MAT.load(m, v); const n = t.length; let dup = 0, back = 0, nan = 0, maxGap = 0, dmin = Infinity, dmax = -Infinity;
       const ds = []; for (let j = 1; j < n; j++) { const q = t[j] - t[j - 1]; if (q !== q) { nan++; continue; } if (q === 0) dup++; else if (q < 0) back++; else { if (q < dmin) dmin = q; if (q > dmax) dmax = q; } if (j % Math.max(1, Math.floor(n / 50000)) === 0) ds.push(q); }
@@ -167,8 +167,8 @@ async function diagCursors(f, an, L, tcand) {
 }
 function timeDiagDlg(f, withCur) {
   if (withCur == null) withCur = true;
-  busy('Zaman tanılaması…', async () => {
-    let txt = await (f.tlm ? tlmDiagReport(f, {cursors: withCur}) : timeDiagReport(f, {cursors: withCur})); const pre = h('pre', {class: 'mx-rep'}, txt);
+  busy('Zaman tanılaması…', async prog => {
+    const up = p => prog(p); let txt = await (f.tlm ? tlmDiagReport(f, {cursors: withCur, prog: up}) : timeDiagReport(f, {cursors: withCur, prog: up})); const pre = h('pre', {class: 'mx-rep'}, txt);
     const cb = h('input', {type: 'checkbox', checked: withCur ? '' : null}); cb.onchange = () => timeDiagDlg(f, cb.checked);
     const nC = (S.plot.cursors || []).filter(c => c.tr && c.tr.ch && c.tr.ch.file === f).length;
     modal('Zaman tanılama raporu (anonim)', h('div', null, h('div', {class: 'note', style: 'margin-bottom:6px'}, 'Adlar gizlenmiştir; ölçüm değeri içermez. Sorun bildirirken bu metni paylaşabilirsiniz.'),
@@ -258,7 +258,7 @@ function matContentDlg(f) {
   async function pick(i) {
     sel = i; page = 0; cpage = 0; data = null; renderList(); const v = vars[i];
     right.replaceChildren(h('div', {class: 'note'}, 'Yükleniyor…'));
-    if (v.numeric && !v.complex) { try { data = await MAT.load(m, v); } catch (e) { data = null; right.replaceChildren(info(v), h('div', {class: 'note'}, 'Okunamadı: ' + (e.message || e))); return; } }
+    if (v.numeric && !v.complex) { const nt = right.firstChild; try { data = await MAT.load(m, v, p => { if (nt) nt.textContent = 'Yükleniyor… ' + pctTxt(p); }); } catch (e) { data = null; right.replaceChildren(info(v), h('div', {class: 'note'}, 'Okunamadı: ' + (e.message || e))); return; } }
     renderRight();
   }
   function info(v) {
@@ -311,14 +311,14 @@ function matContentDlg(f) {
   $('#modal').classList.add('mx-modal');   // geniş pencere; sonraki modal() çağrısı kaldırır
 }
 // düzenlenmiş kopya: değişmeyen üst düzey öğeler bayt bayt kopyalanır (sıkıştırılmışlar da), değişenler ağaçtan yeniden yazılır
-async function matBuildEdited(f) {
+async function matBuildEdited(f, prog) {
   const m = f.mat, st = MXV[f.id], file = m.file || new Blob([m.u8]), le = m.le !== false;
   if (!le) throw new Error('Büyük-endian .mat dosyası düzenlenemiyor');
   const rd = async (a, n) => new Uint8Array(await file.slice(a, Math.min(file.size, a + n)).arrayBuffer());
   const touched = new Set(); for (const k of st.edits.keys()) { const v = m.vars.find(x => x.name === k); if (v) touched.add(v.top == null ? v.name : v.top); } for (const k of st.ren.keys()) touched.add(k);
   const parts = [await rd(0, 128)], seen = new Set(); let o = 128, nEnc = 0;
   while (o + 8 <= file.size) {
-    const tb = await rd(o, 8), dv = new DataView(tb.buffer), type = dv.getUint32(0, true), size = dv.getUint32(4, true);
+    if (prog) prog(o / file.size); const tb = await rd(o, 8), dv = new DataView(tb.buffer), type = dv.getUint32(0, true), size = dv.getUint32(4, true);
     const next = o + 8 + (type === 15 ? size : Math.ceil(size / 8) * 8); if (next <= o || next > file.size + 8) break;
     let name = '';
     if (type === 14 || type === 15) {
@@ -344,8 +344,8 @@ async function matBuildEdited(f) {
   return {blob: new Blob(parts), nEnc};
 }
 function matSaveEdited(f) {
-  busy('Düzenlenmiş .mat hazırlanıyor…', async () => {
-    const {blob} = await matBuildEdited(f), nm = f.name.replace(/\.mat$/i, '') + '_duzenlenmis.mat';
+  busy('Düzenlenmiş .mat hazırlanıyor…', async prog => {
+    const {blob} = await matBuildEdited(f, prog), nm = f.name.replace(/\.mat$/i, '') + '_duzenlenmis.mat';
     const ok = await saveBlob(blob, nm);
     if (ok !== false) toast(nm + ' kaydedildi', 7000, {t: 'MATView\'de aç', fn: () => openFiles([new File([blob], nm)])});
   });
@@ -400,6 +400,7 @@ async function tlmDiagReport(f, opt) {
   L.push('== Birimler (' + ss.units.length + ') ==');
   const rows = [];
   for (let ui = 0; ui < ss.units.length; ui++) {
+    if (opt.prog) opt.prog(0.5 * ui / ss.units.length);
     const u = ss.units[ui]; let g = null; try { g = await rowT(ui); } catch (_) {}
     let gaps = 0, miss = 0, back = 0, dup = 0; if (g) for (let k = 1; k < g.length; k++) { const d = g[k] - g[k - 1]; if (d > 1) { gaps++; miss += d - 1; } else if (d === 0) dup++; else if (d < 0) back++; }
     rows[ui] = g;
@@ -423,6 +424,7 @@ async function tlmDiagReport(f, opt) {
   // parametreler: MATView'in kullandığı zaman
   const modes = new Map(), lines = [];
   for (let ui = 0; ui < ss.units.length; ui++) {
+    if (opt.prog) opt.prog(0.5 + 0.5 * ui / ss.units.length);
     const u = ss.units[ui], g = rows[ui] || [];
     for (const col of u.cols) {
       if (col.kind === 'bytes' || !col.n) continue;
@@ -551,7 +553,7 @@ async function timeFromChannel(ch, scale, offMode) {
 }
 function timeAxisDlg(ch) {
   const f = ch.file; if (!f) return;
-  busy('Parametre inceleniyor…', async () => {
+  busy('Parametre inceleniyor…', async prog => { prog.n(1);
     await ensureLoaded(ch); const n = ch.n, d = ch.data, sl = [], st = Math.max(1, Math.floor(n / 5000));
     for (let i = st; i < n; i += st) { const dx = ch.tRaw(i) - ch.tRaw(i - st), dy = Number(d[i]) - Number(d[i - st]); if (dx > 0 && isFinite(dy)) sl.push(dy / dx); }
     sl.sort((a, b) => a - b); const m = sl.length ? sl[sl.length >> 1] : NaN;
@@ -565,7 +567,7 @@ function timeAxisDlg(ch) {
     modal('Zaman ekseni olarak kullan', body, [{t: 'Uygula', primary: true, fn: () => {
       const k = parseFloat(String(sc.value).replace(',', '.')); if (!(k > 0)) { toast('Ölçek pozitif olmalı'); return false; }
       const add = offParse(of.value); if (add == null) { toast('Ofset sayı olmalı'); return false; }
-      busy('Zaman ekseni kuruluyor…', async () => {
+      busy('Zaman ekseni kuruluyor…', async prog => { prog.n(2);
         const M = await timeFromChannel(ch, k, sv('taOff')); timeChange(f, () => { f.tmap = M; }); timeOffsetSet(f, add, true);
         S.plot.fitAll(true); refreshAll(); renderTree();
         toast(`${f.name}: zaman ekseni “${ch.name}” × ${k} (${fmtCnt(M.n)} nokta${M.drop ? ', ' + fmtCnt(M.drop) + ' bozuk değer atlandı' : ''}${M.wraps ? ', ' + M.wraps + ' taşma açıldı' : ''}${M.resets ? ', ' + M.resets + ' sıfırlanma / sıçrama köprülendi' : ''}${add ? ', ofset ' + offTxt(add) : ''})`, 9000, {t: 'Geri al', fn: () => timeAxisReset(f)});

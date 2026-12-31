@@ -33,8 +33,8 @@ async function wspRemember() {
 }
 
 /* ---------- yol kipi (MATView.exe: --allow-file-access-from-files) ---------- */
-function wspXhr(url, type) {
-  return new Promise(res => { try { const q = new XMLHttpRequest(); q.open('GET', url); if (type) q.responseType = type; q.onload = () => res({ok: true, status: q.status, r: q.response}); q.onerror = () => res({ok: false}); q.send(); } catch (e) { res({ok: false}); } });
+function wspXhr(url, type, prog) {
+  return new Promise(res => { try { const q = new XMLHttpRequest(); q.open('GET', url); if (type) q.responseType = type; if (prog) q.onprogress = e => { if (e.lengthComputable) try { prog(e.loaded / e.total); } catch (_) { q.abort(); res({ok: false}); } }; q.onload = () => res({ok: true, status: q.status, r: q.response}); q.onerror = () => res({ok: false}); q.send(); } catch (e) { res({ok: false}); } });
 }
 async function wspPathAvail() {
   if (WSP.canPath != null) return WSP.canPath;
@@ -74,8 +74,8 @@ async function wspListPath(p) {
   }
   return items;
 }
-async function wspReadPath(p, name) {
-  const r = await wspXhr(wspPathUrl(p), 'arraybuffer');
+async function wspReadPath(p, name, prog) {
+  const r = await wspXhr(wspPathUrl(p), 'arraybuffer', prog);
   if (!r.ok || !r.r) throw new Error('Dosya okunamadı: ' + p);
   return new File([r.r], name || p.split(/[\\/]/).pop());
 }
@@ -169,15 +169,15 @@ function wspItem(name) {
   const b = String(name).replace(/^.*[\\/]/, '').toLowerCase(); if (!b) return null;
   return WSP.items.find(x => x.name.toLowerCase() === b) || null;
 }
-async function wspFileOf(item) {
+async function wspFileOf(item, prog) {
   if (item.dir) throw new Error(item.name + ' bir klasör');
   if (item.file) return item.file;
-  const f = WSP.mode === 'handle' ? await item.h.getFile() : await wspReadPath(wspJoin(WSP.path, item.rel || item.name), item.name);
+  const f = WSP.mode === 'handle' ? await item.h.getFile() : await wspReadPath(wspJoin(WSP.path, item.rel || item.name), item.name, prog);
   if (WSP.mode === 'handle') item.file = f;   // disk üzerindeki File: önbellek ucuz
   return f;
 }
 function wspStatFile(name) { const it = wspItem(name); return it && !it.dir ? {name: it.name, size: it.size || 0} : null; }
-async function wspGetFile(name) { const it = wspItem(name); if (!it || it.dir) return null; try { return await wspFileOf(it); } catch (_) { return null; } }
+async function wspGetFile(name, prog) { const it = wspItem(name); if (!it || it.dir) return null; try { return await wspFileOf(it, prog); } catch (_) { return null; } }
 const wspCanWrite = () => WSP.mode === 'handle' && WSP.writeOk;
 async function wspWriteIn(dirH, name, blob) {
   const fh = await dirH.getFileHandle(name, {create: true}), w = await fh.createWritable(); await w.write(blob); await w.close();
@@ -237,7 +237,7 @@ async function wspOpenItem(item, how) {
   if (item.dir) return wspInto(item);
   const t = wspType(item.name);
   if (t.k === 'm') return wspOpenM(item, how === 'run');
-  let f; try { f = await busy('Okunuyor: ' + item.name, () => wspFileOf(item)); } catch (e) { toast('Okunamadı: ' + item.name); return; }
+  let f; try { f = await busy('Okunuyor: ' + item.name, prog => wspFileOf(item, prog)); } catch (e) { toast('Okunamadı: ' + item.name); return; }
   if (!f) return;
   if (t.k === 'fig') { codeBuildView(); switchView('code'); return figFileOpen(f); }
   if (t.k === 'mat' && (how === 'ws' || (!how && S.view === 'code'))) return codeLoadMatFiles([f]);

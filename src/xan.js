@@ -10,7 +10,7 @@ let _ct = null;
 async function controlRun() {
   const ctl = roleChs('ctl'), resp = roleChs('resp'); if (!ctl.length) return toast('Önce kontrol kanallarını atayın');
   await busy('Kontrol / cevap analizi…', async prog => {
-    const all = [...ctl, ...resp], ax = activeAxes(), sc = sv('ctScope'); for (const c of all) await ensureLoaded(c);
+    const all = [...ctl, ...resp], ax = activeAxes(), sc = sv('ctScope'), n0 = all.length + ctl.length; prog.n(n0 + 2 * resp.length); for (const c of all) await ensureLoaded(c);
     const fs = ctl[0].fs; for (const c of all) if (Math.abs(c.fs - fs) > 1e-4 * fs) throw new Error(`Örnekleme hızları aynı olmalı: ${ctl[0].name} ${fmtNum(fs, 6)} Hz, ${c.name} ${fmtNum(c.fs, 6)} Hz (Araçlar ▸ yeniden örnekleme ile eşitleyin)`);
     const AL = anaAlign(all, all.map(c => ctRange(c, ax, sc))), segs = AL.segs.map(s => s.x), m = AL.n; if (m < 512) throw new Error('Ortak zaman aralığı çok kısa'); anaWarn(all.map((c, i) => [c.name, AL.segs[i]]));
     const nfft = Math.min(+sv('ctN'), DSP.nextPow2(m)), f1 = num('ctF1'), f2 = num('ctF2'), o = {nfft, win: 'hann', overlap: 0.5, scale: 'psd', bad: AL.bad};
@@ -27,12 +27,13 @@ async function controlRun() {
     if (resp.length) {
       const xavg = new Float64Array(m); for (let i = 0; i < ctl.length; i++) for (let k = 0; k < m; k++) xavg[k] += segs[i][k] / ctl.length; const aT = P.addAxes({xlog: true, ylog: true, title: 'Transmisibilite |cevap / kontrol|'}); aT.xlim = [1, 1000]; aT.ylim = [0.01, 100]; aT.ylabel = 'Transmisibilite'; aT.hw = 2;
       const useH1 = sv('ctMeth') === 'h1', aCo = useH1 ? P.addAxes({xlog: true, ylog: false, title: 'Koherans'}) : null; if (aCo) { aCo.ylabel = 'γ²'; aCo.xlabel = 'Frekans (Hz)'; } else aT.xlabel = 'Frekans (Hz)';
-      let k2 = 0; for (let j = 0; j < resp.length; j++) {
+      for (let j = 0; j < resp.length; j++) {
+        prog.at(n0 + 2 * j); await prog.tick();
         const y = segs[ctl.length + j].subarray(0, m), col = SUBPAL[(j + 3) % SUBPAL.length]; let f, T, coh = null;
         if (useH1) { const r = await DSPW.run('frf', [xavg, y, fs, {nfft, win: 'hann', overlap: 0.5, bad: AL.bad}]); f = r.f; T = r.h1; coh = r.coh; } else { const r = DSP.welch(y, fs, o); f = r.f; T = new Float64Array(nb); for (let k = 0; k < nb; k++) T[k] = Math.sqrt(r.y[k] / (avg[k] || 1e-300)); }
         const rp = DSP.welch(y, fs, o), gR = bandGrms(rp.f, rp.y, f1, f2); aT.traces.push({kind: 'xy', x: f, y: T, label: resp[j].name, color: col, width: 1.2, visible: true, raw: T, scale: 'frf', srcKind: 'frf'}); if (aCo) aCo.traces.push({kind: 'xy', x: f, y: coh, label: resp[j].name, color: col, width: 1, visible: true, raw: coh, scale: 'frf', srcKind: 'frf'});
         const Tb = new Float64Array(f.length); for (let k = 0; k < f.length; k++) Tb[k] = f[k] >= f1 && f[k] <= f2 ? T[k] : 0; const pk = findPeaks(f, Tb, 3).filter(p => p.y > 0), cm = coh ? (() => { let s = 0, n = 0; for (let k = 0; k < f.length; k++) if (f[k] >= f1 && f[k] <= f2) { s += coh[k]; n++; } return s / (n || 1); })() : null;
-        rowsT.push([resp[j].name, fmtNum(gR, 4), (gR / gAvg).toFixed(2), pk.map(p => fmtNum(p.x, 5) + ' Hz → ' + p.y.toFixed(2)).join('; ') || '-', cm == null ? '-' : cm.toFixed(2)]); prog(++k2 / resp.length);
+        rowsT.push([resp[j].name, fmtNum(gR, 4), (gR / gAvg).toFixed(2), pk.map(p => fmtNum(p.x, 5) + ' Hz → ' + p.y.toFixed(2)).join('; ') || '-', cm == null ? '-' : cm.toFixed(2)]);
       }
       head2 = ['Cevap kanalı', 'Grms', 'Grms oranı (cevap/kontrol)', 'En büyük 3 tepe (frekans → T)', 'Ort. koherans'];
       for (const q of P.axes) if (q.xlim[0] <= 0) q.xlim[0] = cp[0].f[1];
@@ -64,8 +65,8 @@ function specInterp(lines, fc) { const pts = lines.map(l => l.trim().split(/[\s;
 async function acTableRun() {
   const ax = activeAxes(); if (!ax) return toast('Önce Zaman grafiğine mikrofon kanallarını ekleyin'); const trs = ax.traces.filter(t => t.ch && t.visible); if (!trs.length) return toast('Görünür iz yok');
   await busy('Akustik bant tablosu…', async prog => {
-    const frac = +sv('atFrac'), W = sv('atW'), ref = +sv('atRef'), f1 = num('atF1'), f2 = num('atF2'), res = []; let k = 0;
-    for (const tr of trs) { await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('atScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; } const sg = anaSeg(tr.ch, a, b); anaWarn([[tr.label, sg]]); res.push({tr, r: await DSPW.run('octaveBands', [sg.x, sg.fs, {bad: sg.bad, frac, fmin: f1, fmax: f2, ref, weight: W}])}); prog(++k / trs.length); await sleep(0); }
+    const frac = +sv('atFrac'), W = sv('atW'), ref = +sv('atRef'), f1 = num('atF1'), f2 = num('atF2'), res = []; let k = 0; prog.n(2 * trs.length);
+    for (const tr of trs) { prog.at(2 * k++); await ensureLoaded(tr.ch); const [a, b] = specRange(tr, ax, sv('atScope')); if (b - a < 256) { toast('Aralık çok kısa: ' + tr.label); continue; } const sg = anaSeg(tr.ch, a, b); anaWarn([[tr.label, sg]]); res.push({tr, r: await DSPW.run('octaveBands', [sg.x, sg.fs, {bad: sg.bad, frac, fmin: f1, fmax: f2, ref, weight: W}])}); await sleep(0); }
     if (!res.length) return; const fc = res[0].r.fc, nb = fc.length; for (const x of res) if (x.r.fc.length !== nb) throw new Error('Kanalların bant sayısı farklı (örnekleme hızları farklı olabilir)');
     const avg = new Float64Array(nb); for (let i = 0; i < nb; i++) { let s = 0; for (const x of res) s += Math.pow(10, x.r.L[i] / 10); avg[i] = 10 * Math.log10(s / res.length); } let oa = 0; for (const x of res) oa += Math.pow(10, x.r.overall / 10); oa = 10 * Math.log10(oa / res.length);
     const spec = specInterp(sv('atSpec').split('\n'), Array.from(fc)), tol = num('atTol'), oaSpec = num('atOA'), oaTol = num('atOATol');

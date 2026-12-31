@@ -57,11 +57,24 @@ function requestCancel() {
   if (typeof DSPW !== 'undefined' && DSPW.cancel) DSPW.cancel();
   if (S.cancelWake) S.cancelWake();
 }
+const pctTxt = p => '%' + Math.floor(Math.max(0, Math.min(1, p || 0)) * 100 + 1e-9);
+// uzun süren işte kalan süre: en az 3 s geçtikten ve %3 bittikten sonra
+const leftTxt = (t0, p) => { const e = (performance.now() - t0) / 1000; if (e < 3 || !(p > 0.03) || p >= 1) return ''; const s = e * (1 - p) / p; return s < 1 ? '' : ' · kalan ' + (s >= 3600 ? (s / 3600).toFixed(1) + ' sa' : s >= 90 ? Math.round(s / 60) + ' dk' : Math.ceil(s) + ' s'); };
+/* İlerleme yüzdesi. prog(p): 0–1. prog.n(N): iş N birimden oluşur; her kanal yüklemesi (ensureLoaded) ve her arka plan hesabı (DSPW.run)
+   bir birimdir ve birimin içindeki yüzde kendiliğinden gelir. prog.at(k): k birim bitti. await prog.tick(): ekranın yenilenmesi için ara verir. */
+function busyProg() {
+  let N = 0, K = 0, top = 0, last = 0; const t0 = performance.now(), paint = () => { if (S.prog !== f) return; $('#busybar').style.width = (top * 100).toFixed(1) + '%'; $('#busypct').textContent = pctTxt(top) + leftTxt(t0, top); };
+  const show = p => { if (p > top) { top = Math.min(1, p); paint(); } }, f = p => { if (S.cancel) throw new Cancelled(); show(p); };
+  return Object.assign(f, {paint, n(k) { N = Math.max(1, k); K = 0; return f; }, on() { return N > 0; }, unit(p) { if (N) show((Math.min(K, N - 1) + Math.max(0, Math.min(1, p))) / N); }, next() { if (N) { K = Math.min(N, K + 1); show(K / N); } }, at(k) { if (S.cancel) throw new Cancelled(); if (N) { K = Math.min(N, k); show(K / N); } }, async tick() { if (S.cancel) throw new Cancelled(); const q = performance.now(); if (q - last > 60) { last = q; await sleep(0); } }});
+}
+// dosyayı parça parça okur (yüzde için); küçük dosyada tek seferde
+async function fileBuf(file, prog) {
+  const C = 32 << 20; if (!prog || file.size <= C * 1.5) { const b = await file.arrayBuffer(); if (prog) prog(1); return b; } const o = new Uint8Array(file.size); for (let i = 0; i < file.size; i += C) { o.set(new Uint8Array(await file.slice(i, Math.min(file.size, i + C)).arrayBuffer()), i); prog(Math.min(1, (i + C) / file.size)); } return o.buffer;
+}
 async function busy(txt, fn, opt) {
-  opt = opt || {};
-  const setP = p => { if (S.cancel) throw new Cancelled(); $('#busybar').style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + '%'; };
-  if (S.busyDepth) { $('#busytxt').textContent = txt; S.busyDepth++; try { return await fn(setP); } finally { S.busyDepth--; } }
-  const b = $('#busy'); $('#busytxt').textContent = txt; $('#busybar').style.width = '0%'; b.classList.remove('hidden');
+  opt = opt || {}; const setP = busyProg();
+  if (S.busyDepth) { const up = S.prog, t0 = $('#busytxt').textContent; $('#busytxt').textContent = txt; $('#busybar').style.width = '0%'; $('#busypct').textContent = '%0'; S.prog = setP; S.busyDepth++; try { return await fn(setP); } finally { S.busyDepth--; S.prog = up; $('#busytxt').textContent = t0; if (up) up.paint(); } }
+  const b = $('#busy'); $('#busytxt').textContent = txt; $('#busybar').style.width = '0%'; $('#busypct').textContent = '%0'; S.prog = setP; b.classList.remove('hidden');
   S.cancel = false; S.cancelHooks = []; S.busyDepth = 1;
   const cb = $('#busycancel'), btn = $('#busyCancelBtn'); cb.style.display = 'none'; btn.disabled = false; btn.textContent = 'İptal';
   const showT = opt.cancel === false ? 0 : setTimeout(() => { cb.style.display = ''; }, opt.cancel ? 0 : 500);
@@ -75,7 +88,7 @@ async function busy(txt, fn, opt) {
   } catch (e) {
     if (S.cancel || isCancel(e)) { toast('İşlem iptal edildi', 3500); return; }
     console.error(e); if (typeof logErr === 'function') logErr('işlem', (e && e.message) || e, e && e.stack); toast('Hata: ' + (e.message || e) + errHint(e.message || e), 9000);
-  } finally { clearTimeout(showT); S.busyDepth = 0; S.cancelHooks = []; S.cancelWake = null; b.classList.add('hidden'); }
+  } finally { clearTimeout(showT); S.busyDepth = 0; S.prog = null; S.cancelHooks = []; S.cancelWake = null; b.classList.add('hidden'); }
 }
 function modal(title, body, buttons) {
   $('#modal').classList.remove('mx-modal'); $('#mtitle').textContent = title; const mb = $('#mbody'); mb.replaceChildren(body); const f = $('#mfoot'); f.replaceChildren();
@@ -94,15 +107,17 @@ async function nativeSaveBlob(blob, name) {
   const fi = await window.mvFsInfo(), step = 16 << 20;
   const put = async (body, a) => { const r = await fetch('http://127.0.0.1:' + fi.port + '/write?t=' + fi.token + '&a=' + a + '&p=' + encodeURIComponent(p), {method: 'PUT', body}); if (!r.ok) throw new Error('Yerel yazma hatası (' + r.status + '): ' + (await r.text())); };
   if (!blob.size) await put(new Uint8Array(0), 0);
-  try { for (let o = 0; o < blob.size; o += step) { checkCancel(); await put(blob.slice(o, o + step), o ? 1 : 0); } checkCancel(); }
-  catch (e) { try { await fetch('http://127.0.0.1:' + fi.port + '/remove?t=' + fi.token + '&p=' + encodeURIComponent(p), {method: 'POST'}); } catch (_) {} throw e; }
+  const wr = async pr => { for (let o = 0; o < blob.size; o += step) { if (S.busyDepth) checkCancel(); await put(blob.slice(o, o + step), o ? 1 : 0); if (pr) pr(Math.min(1, (o + step) / blob.size)); } if (S.busyDepth) checkCancel(); };
+  const rm = async () => { try { await fetch('http://127.0.0.1:' + fi.port + '/remove?t=' + fi.token + '&p=' + encodeURIComponent(p), {method: 'POST'}); } catch (_) {} }; let ok = true;
+  try { if (blob.size > step) { ok = false; await busy('Kaydediliyor: ' + name, async pr => { await wr(pr); ok = true; }); } else await wr(); }
+  catch (e) { await rm(); throw e; } if (!ok) { await rm(); return false; }
   await nativeClose(fi, p); toast((SAF(fi) ? p.replace(/^.*\//, '') : p) + ' kaydedildi', 5000); return true;
 }
 async function saveBlob(blob, name) {
   blob = await blob;   // zip yazıcıları Promise<Blob> döndürür
   if (typeof window.mvSaveFile === 'function' && typeof window.mvFsInfo === 'function') return nativeSaveBlob(blob, name);
   try {
-    if (window.showSaveFilePicker) { const hd = await showSaveFilePicker({suggestedName: name}); const w = await hd.createWritable(); await w.write(blob); await w.close(); return true; }
+    if (window.showSaveFilePicker) { const hd = await showSaveFilePicker({suggestedName: name}); const w = await hd.createWritable(), C = 16 << 20; if (blob.size > 2 * C) { let done = false; await busy('Kaydediliyor: ' + name, async pr => { for (let o = 0; o < blob.size; o += C) { pr(o / blob.size); await w.write(blob.slice(o, o + C)); } done = true; }); if (!done) { try { await w.abort(); } catch (_) {} return false; } } else await w.write(blob); await w.close(); return true; }
   } catch (e) { if (e && e.name === 'AbortError') return false; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); return true;
 }
@@ -111,20 +126,23 @@ const fmtCnt = n => n.toLocaleString('tr-TR');
 
 /* ---------- veri yükleme ---------- */
 async function ensureLoaded(ch) {
-  if (ch.data) return;
+  const P = S.prog && S.prog.on() ? S.prog : null, up = p => { if (P && S.prog === P) P.unit(p); if (p >= (ch._lp || 0) + 0.02) { ch._lp = p; if (S.plot) S.plot.invalidate(); } };
+  try { if (!ch.data) await loadCh(ch, up); } finally { if (P) P.next(); }
+}
+function loadCh(ch, up) {
   if (ch.loading) return ch.loading;
-  ch.loading = (async () => {
-    if (ch.binLoad) { ch.data = await ch.binLoad(); ch.n = ch.data.length; uiChanged(); return; }
+  ch._lp = 0; return ch.loading = loadCh0(ch, up).finally(() => { ch.loading = null; uiChanged(); });
+}
+async function loadCh0(ch, up) {
+    if (ch.binLoad) { ch.data = await ch.binLoad(up); ch.n = ch.data.length; uiChanged(); return; }
     const f = ch.file, v = f.vars[ch.varIdx];
     if (ch.row != null) {
-      let m = f.mcache.get(ch.varIdx); if (!m) { m = await MAT.load(f.mat, v); f.mcache.set(ch.varIdx, m); }
+      let m = f.mcache.get(ch.varIdx); if (!m) { m = await MAT.load(f.mat, v, up); f.mcache.set(ch.varIdx, m); }
       const out = new Float64Array(ch.n);
       if (ch.rowMode === 'row') for (let j = 0; j < ch.n; j++) out[j] = m[ch.row + ch.R * j]; else out.set(m.subarray(ch.row * ch.R, (ch.row + 1) * ch.R));
       ch.data = out;
-    } else ch.data = await MAT.load(f.mat, v);
+    } else ch.data = await MAT.load(f.mat, v, up);
     ch.n = ch.data.length;
-  })();
-  try { await ch.loading; } finally { ch.loading = null; uiChanged(); }
 }
 
 /* ---------- ağaç ---------- */
@@ -385,8 +403,8 @@ async function openFiles(files) {
   if (other.length && FS.def && !other.some(f => /\.xlsx$/i.test(f.name))) { frmDropBin(other); other = []; }
   if (other.length) await binFilesIn(other);
   for (const file of files) {
-    await busy('Dosya taranıyor: ' + file.name, async () => {
-      const f = await importFile(file);
+    await busy('Dosya taranıyor: ' + file.name, async prog => {
+      const f = await importFile(file, prog);
       S.files.push(f); for (const d of new Set(f.channels.map(c => f.id + '/' + c.dev))) { if (S.files.length === 1 && f.channels.length < 400) S.open.add(d); }
       toast(file.name + ': ' + f.channels.length + ' kanal');
     });
@@ -450,7 +468,7 @@ function replacePlot(chs, one) { clearPlot(); S.plot.invalidate(); return addToN
 const addGroup = list => addToNewAxes(list, true);
 async function loadForPlot(chs, fit) {
   await busy('Veri yükleniyor…', async prog => {
-    let k = 0; for (const c of chs) { if (S.cancel) break; await ensureLoaded(c); prog(++k / chs.length); }
+    prog.n(chs.length); for (const c of chs) { if (S.cancel) break; await ensureLoaded(c); }
   }, {cancel: chs.length > 1});
   if (S.cancel) { const miss = new Set(chs.filter(c => !c.data)); if (miss.size) { for (const ax of [...S.plot.axes]) { ax.traces = ax.traces.filter(t => !miss.has(t.ch)); if (!ax.traces.length) S.plot.removeAxes(ax); } toast('Yükleme iptal edildi: ' + miss.size + ' kanal grafiğe eklenmedi'); } }
   if (fit || S.plot.axes.length) { if (fit || S.plot.axes.every(a => a.xlim[0] === 0 && a.xlim[1] === 1)) S.plot.fitAll(); }
