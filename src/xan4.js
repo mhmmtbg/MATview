@@ -53,6 +53,16 @@ window.addEventListener('error', e => logErr('hata', e.message, e.error && e.err
 window.addEventListener('unhandledrejection', e => logErr('söz', e.reason && e.reason.message || e.reason, e.reason && e.reason.stack));
 
 const CHANGELOG = [
+  {v: '3.14', d: 'Model: test verisine uydurma, Monte Carlo, Bode, PID ayarı, sim()', items: [
+    'Model ▸ Analiz ▸ Parametre taraması / Monte Carlo: seçilen değişkenler ve blok parametreleri dağılımlarıyla (normal, düzgün, üçgen, log-normal) ya da değer listeleriyle değiştirilir, model bütün işlemci çekirdeklerinde koşut çalıştırılır. Tamamlanma yüzdesi, biten / toplam ve kalan süre yazar; durdurulunca yapılanlar kalır',
+    'Sonuçta zarf (en küçük – en büyük, %5 – %95, ortanca), ölçüt dağılımı, hangi parametrenin etkili olduğu ve çalıştırma tablosu vardır. Ölçüt konursa (ör. aşım ≤ %10) başarı yüzdesi ve güven aralığı verilir; tablodan bir çalıştırma açılabilir; CSV, kanal ve rapor çıkışı var',
+    'Model ▸ Analiz ▸ Test verisine uydur: model sinyali ölçülen kanalla eşlenir, seçilen parametreler ölçüme en iyi uyacak biçimde bulunur. Önce / sonra grafiği, kalan fark, uyum yüzdesi ve her değerin belirsizliği gösterilir; birbirini telafi eden ya da sınırda kalan parametreler yazılır. Değerler tek düğmeyle modele yazılır',
+    'Model ▸ Analiz ▸ Doğrusallaştır, Bode: model istenen anda (ya da denge noktasında) doğrusallaştırılır; Bode, Nyquist, basamak yanıtı, kutuplar, faz / kazanç / gecikme payı. Saf gecikme yaklaşık alınmaz. Örneklemeli modeller de çalışır; durum uzayı matrisleri Kod sekmesine aktarılır',
+    'Model ▸ Analiz ▸ PID ayarla: hız ve dayanıklılık sürgüleriyle P, I, D değerleri anında bulunur; şimdiki ve yeni ayar yan yana karşılaştırılır, değerler bloğa (ya da bloğun kullandığı değişkenlere) yazılıp model çalıştırılır',
+    'Model: MATView kanalı bloğu artık grafikte görünen zamanı kullanır (zaman ekseni yapılan parametre ve kaydırma dahil; önceden dosyanın ham zamanı alınıyordu) ve “model t = 0 anı” verilebilir: 120 s’de başlayan kayıt modele 0’dan başlatılır',
+    'Kod: sim(\'model\', …) ile model betikten çalıştırılır (out.tout, out.yout, To Workspace ve Scope verileri). Model sekmesindeki model ya da klasördeki .slx / .mdl kullanılır. set_param, get_param, find_system, Simulink.SimulationInput ve parsim de çalışır',
+    'Kod düzeltmesi: V(end+1,:) = {…} ile boş hücre dizisine satır eklemek sessizce boş dizi veriyordu; artık satır eklenir',
+  ]},
   {v: '3.13', d: 'Model: S-Function, matris, uçuş blokları; her yerde yüzde', items: [
     'İlerleme gösterilen her yerde tamamlanma yüzdesi ve uzun işlerde kalan süre yazar: dosya açma, kanal yükleme, spektrum ve diğer bütün analizler, temizleme, akustik, dışa aktarma, kaydetme, rapor, istatistik ve model simülasyonu. Kod sekmesinde en dıştaki for döngüsünün, ode45 çözümünün ya da waitbar’ın yüzdesi Durdur düğmesinin yanında görünür',
     'Model: .m S-Function (Level-1 ve Level-2) çalışır; Simulink dosyasındaki S-Function blokları .m kaynaklarıyla açılır. Çoğu doğrudan çevrilir (hızlı çalışır, C koduna girer); çevrilemeyen yorumlayıcıyla çalışır ve bu yazılır. Derlenmiş .mex çalışmaz',

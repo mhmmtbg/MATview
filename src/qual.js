@@ -90,7 +90,7 @@ function buildQual() {
 }
 // Dosya açılınca küçük dosyalar için otomatik denetim; yalnızca sorun varsa bildirir
 async function qualAuto(files) {
-  try { if (!files.length) return; const el = $('#qAuto'); if (el ? !el.checked : QCFG.auto === false) return; const chs = []; let tot = 0; for (const f of files) for (const c of f.channels) { tot += c.n || 0; chs.push(c); } if (!chs.length || tot > 40e6) return;
+  try { files = files.filter(f => !f.calc); if (!files.length) return; const el = $('#qAuto'); if (el ? !el.checked : QCFG.auto === false) return; const chs = []; let tot = 0; for (const f of files) for (const c of f.channels) { tot += c.n || 0; chs.push(c); } if (!chs.length || tot > 40e6) return;
     const res = await qualRun(chs.filter(c => c.n < 8e6), null); const bad = res.filter(r => r.lvl > 0); if (!bad.length) return; _qRes = res;
     toast(`Veri kalitesi: ${bad.length} kanalda sorun (${bad.filter(r => r.lvl === 2).length} hata)`, 9000, {t: 'Göster', fn: () => { setTab('qual'); if ($('#qBox')) qualShow(_qRes); }}); } catch (e) { console.warn('qualAuto', e); }
 }

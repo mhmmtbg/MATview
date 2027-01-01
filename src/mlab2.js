@@ -462,7 +462,10 @@
       }
       return out;
     }
-    execAssign(s, sc) {
+    // pins: [{root, st, v}] — temel çalışma alanında sabitlenen değişkenler (parametre taraması): atandıktan hemen sonra istenen değer geri yazılır, böylece ondan türetilenler de değişir
+    applyPins(s) { const P = this.pins; let R = null; if (s) { R = new Set(); for (const l of s.lhs) { let b = l; while (b && b.t !== 'id') b = b.f && b.f.t ? b.f : b.a; if (b) R.add(b.n); } } this.pins = null; try { for (const q of P) if (!R || R.has(q.root)) { if (q.raw) { q.raw._o = null; this.base.vars.set(q.root, q.raw); } else this.execAssign0(q.st, this.base); } } finally { this.pins = P; } }
+    execAssign(s, sc) { const r = this.execAssign0(s, sc); if (this.pins && sc === this.base) this.applyPins(s); return r; }
+    execAssign0(s, sc) {
       const lhs = this.expandLhs(s.lhs, sc);
       if (!lhs.length) { this.evalMulti(s.rhs, sc, 0); return 0; }
       if (lhs.length === 1) {
@@ -540,7 +543,8 @@
       if (cur instanceof M && cur.re.length === 0 && accs[i + 1] && accs[i + 1].k === 'field') cur = {sa: true, r: 0, c: 0, v: [], _o: tok};
       if (isCell(cur)) {
         if (!last) { const pos = this.cellPos(cur, idx), sub = {cell: true, r: 1, c: 1, v: [cur.v[pos]], _o: tok}; cur.v[pos] = this.setPath(sub, accs, i + 1, rhs, sc, tok).v[0]; return cur; }
-        if (isCell(rhs)) { this.assignCellParen(cur, idx, rhs); return cur; }
+        // V = {}; V(end+1, :) = {…}: boş boyuttaki ':' sağ tarafın boyutunu alır
+        if (isCell(rhs)) { if (idx.length === 2) for (const k of [0, 1]) if (idx[k] === COLON && !(k ? cur.c : cur.r)) { const n = k ? rhs.c : rhs.r; idx[k] = new M(1, n, Float64Array.from({length: n}, (_, i) => i + 1), null, 'd'); } this.assignCellParen(cur, idx, rhs); return cur; }
         if (rhs instanceof M && rhs.re.length === 0 && !rhs.s) { this.delCell(cur, idx); return cur; } this.assignCellParen(cur, idx, {cell: true, r: 1, c: 1, v: [rhs]}); return cur;   // c(i) = x → hücreye çevrilir
       }
       if (isSA(cur)) {

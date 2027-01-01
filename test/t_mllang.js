@@ -103,5 +103,6 @@ T('isa','disp(isa(5,"numeric")); disp(isa(int8(5),"integer")); disp(isa(5,"float
 T('yapı repmat',"p=struct('x',1); a=repmat(p,1,3); b=[p p]; c=a([1 1]); a(1).x=5; b(2).x=6; c(1).x=7; disp([a.x b.x c.x p.x])",'5 1 1 1 6 7 1 1');
 T('yapı iç içe',"p.q.r=1; a=[p p]; a(1).q.r=9; d=a; d(2).q.r=4; e(2)=a(1); a(1).q.r=2; disp([a(1).q.r a(2).q.r d(1).q.r d(2).q.r e(2).q.r p.q.r])",'2 1 9 4 9 1');
 T('yapı devrik',"p=struct('x',{1,2,3}); q=fliplr(p); r=p'; q(1).x=8; r(1).x=5; disp([size(r) size(reshape(p,3,1)) p.x q.x r.x])",'3 1 3 1 1 2 3 8 2 1 5 2 3');
+T('hücreye satır ekleme',"V={}; V(end+1,:)={'a',3}; V(end+1,:)={'b',4}; W={}; W(:,end+1)={1;2;3}; s.v={}; s.v(end+1,:)={5,6}; disp([size(V) V{2,2} size(W) W{3} size(s.v)])",'2 2 4 3 1 3 1 2');
 module.exports.done();
 }
